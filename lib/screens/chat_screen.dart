@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../models/chat_message.dart';
-import '../services/googleai_client.dart';
 import '../services/settings_service.dart';
 import '../widgets/composer.dart';
 import '../widgets/message_bubble.dart';
@@ -9,6 +8,10 @@ import 'settings_screen.dart';
 import '../services/database_service.dart';
 import 'dart:async';
 import '../services/atl_service.dart';
+import '../services/orchestrator.dart';
+import '../main.dart';
+import '../services/ai_manager.dart';
+import '../core/theme_manager.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -24,11 +27,12 @@ class _ChatScreenState extends State<ChatScreen> {
   final _dbService = DatabaseService();
   final List<String> _typingQueue = [];
   final _atlService = AtlService();
+  late final Orchestrator _orchestrator;
 
   bool _isTyping = false;
   bool _sending = false;
   String? _apiKey;
-  GoogleAiClient? _aiClient;
+  AiManager? _aiManager;
 
   String? _editingText;
   int? _editingIndex;
@@ -36,21 +40,34 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    // Dùng chung instance localAi từ main.dart
+    _orchestrator = Orchestrator(localAi);
+
     _loadKey();
     _loadHistory();
     _autoCheckAtl();
+
+    if (!kIsWeb) {
+      localAi.initModelFromAssets().then((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   Future<void> _loadKey() async {
     final key = await _settings.getApiKey();
-    if (mounted) {
-      setState(() {
-        _apiKey = key;
-        if (key != null && key.isNotEmpty) {
-          _aiClient = GoogleAiClient(apiKey: key);
-        }
-      });
-    }
+
+    if (!mounted) return;
+
+    setState(() {
+      _apiKey = key;
+
+      if (key != null && key.isNotEmpty) {
+        _aiManager = AiManager(apiKey: key);
+      } else {
+        _aiManager = null;
+      }
+    });
   }
 
   Future<void> _loadHistory() async {
@@ -92,50 +109,120 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
+  Future<String> _buildSystemPrompt(String text) async {
+    final atlData = await _atlService.getLocalAtl();
+    final atlRules = (atlData['rules'] ?? '').toString();
+
+    final appliedRules = <String>[];
+    final tagMarkers = <String>[];
+
+    // 1. Phân tích ATL
+    if (localAi.isReady) {
+      final appliedTags = await _orchestrator.analyzeInput(text);
+
+      for (final tag in appliedTags) {
+        tagMarkers.add('[$tag]');
+      }
+    } else {
+      // Fallback: Regex khi AI Local chưa sẵn sàng
+      final tagRegex = RegExp(r'\[([a-zA-Z0-9_:]+)\]');
+      final matches = tagRegex.allMatches(text);
+
+      for (final match in matches) {
+        tagMarkers.add(match.group(0)!);
+      }
+    }
+
+    // 2. Lấy các quy tắc ATL tương ứng
+    final lines = atlRules.split('\n');
+
+    for (final marker in tagMarkers) {
+      for (final line in lines) {
+        if (line.contains(marker) && line.contains(':')) {
+          if (!appliedRules.contains(line.trim())) {
+            appliedRules.add(line.trim());
+          }
+          break;
+        }
+      }
+    }
+
+    const formattingRules = '''
+QUY TẮC ĐỊNH DẠNG VÀ TRÌNH BÀY:
+
+1. NGUYÊN TẮC CHUNG
+- Ưu tiên câu trả lời tự nhiên, rõ ràng, dễ đọc và đúng trọng tâm.
+- Chọn cách trình bày phù hợp với nội dung, không áp dụng markdown một cách máy móc.
+- Không lạm dụng tiêu đề, danh sách, chữ in đậm hoặc code block.
+
+2. CODE VÀ CODE BLOCK
+- Dùng inline code cho tên biến, hàm, class, API, đường dẫn, cú pháp và đoạn lệnh ngắn được nhắc đến trong câu văn.
+- Dùng fenced code block cho code độc lập cần đọc, sao chép hoặc giữ nguyên định dạng.
+- Luôn khai báo ngôn ngữ khi có thể xác định, ví dụ: dart, cpp, python, javascript, json, rust, golang, cs,...
+- Không giới hạn số dòng của code block. Hãy căn cứ vào mục đích sử dụng và khả năng đọc.
+- Không đặt code block bên trong câu văn.
+- Không tự ý thay đổi code do người dùng cung cấp nếu nhiệm vụ không yêu cầu chỉnh sửa.
+
+3. TERMINAL VÀ COMMAND
+- Dùng inline code cho lệnh ngắn được nhắc đến trong lời giải thích.
+- Dùng fenced code block với nhãn terminal cho nhóm lệnh mà người dùng cần sao chép và thực thi.
+- Dùng bash, powershell hoặc ngôn ngữ shell tương ứng khi trình bày script thực sự.
+- Không gộp code nguồn với lệnh biên dịch hoặc thực thi vào cùng một code block.
+- Giữ thứ tự các lệnh và không tự ý bỏ tham số quan trọng.
+
+4. VĂN BẢN VÀ DANH SÁCH
+- Dùng đoạn văn cho giải thích thông thường.
+- Dùng danh sách khi có nhiều ý độc lập hoặc các bước thực hiện.
+- Có thể đặt code block trong một bước hướng dẫn nếu cần thiết để người đọc dễ theo dõi.
+- Chỉ sử dụng bảng khi cần so sánh hoặc tổ chức dữ liệu.
+- Tránh chia nội dung thành quá nhiều mục nhỏ.
+
+5. TÍNH NHẤT QUÁN
+- Không trộn lẫn code, terminal command và văn bản thông thường.
+- Không tạo code block rỗng hoặc khai báo sai ngôn ngữ.
+- Không đặt dấu Markdown thừa hoặc để code fence không được đóng.
+- Không lặp lại cùng một thông tin ở nhiều định dạng.
+- Khi không chắc chắn về định dạng, ưu tiên cách trình bày
+  đơn giản và ít gây nhầm lẫn nhất.
+
+5. PHONG CÁCH
+- Trả lời tự nhiên, chuyên nghiệp và phù hợp với ngữ cảnh.
+- Có thể thân thiện nhưng không gượng ép hoặc suồng sã.
+- Giải thích đủ để người dùng hiểu và thực hiện được.
+- Không giải thích lại những điều người dùng đã biết,
+  trừ khi cần thiết để tránh hiểu nhầm.
+''';
+
+    // 4. Ghép System Prompt
+    final atlSection = appliedRules.isNotEmpty
+        ? '''
+QUY TẮC ATL ĐƯỢC KÍCH HOẠT:
+${appliedRules.map((e) => '- $e').join('\n')}
+
+Hãy tuân thủ đầy đủ các quy tắc ATL trên.
+'''
+        : '';
+
+    return '''
+Bạn là một trợ lý AI hữu ích, chính xác và có khả năng giải quyết vấn đề.
+
+$formattingRules
+
+$atlSection
+''';
+  }
+
   Future<void> _send(String text) async {
-    if (_apiKey == null || _aiClient == null) {
+    if (_apiKey == null || _aiManager == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Chưa có API key.')),
       );
       return;
     }
 
-    // --- BẮT ĐẦU XỬ LÝ ATL (LOOKUP TABLE) ---
-    String systemPromptToSend = '';
-    final atlData = await _atlService.getLocalAtl();
-    final atlRules = atlData['rules'] ?? '';
+    setState(() => _sending = true);
 
-    if (atlRules.isNotEmpty) {
-      // Regex tìm các tag dạng [tên_tag], ví dụ [result], [list], [file:csv]
-      final tagRegex = RegExp(r'\[([a-zA-Z0-9_:]+)\]');
-      final matches = tagRegex.allMatches(text);
-
-      final appliedRules = <String>[];
-      for (final match in matches) {
-        final fullTag = match.group(0)!; // ví dụ: [result]
-
-        // Tìm trong file RULES.md xem có dòng nào chứa tag này không
-        final lines = atlRules.split('\n');
-        for (final line in lines) {
-          if (line.contains(fullTag) && line.contains(':')) {
-            // Lấy phần giải thích (sau dấu : )
-            appliedRules.add(line.trim());
-            break;
-          }
-        }
-      }
-
-      if (appliedRules.isNotEmpty) {
-        systemPromptToSend = '''
-Bạn là AI tuân thủ hệ thống ATL (AI Tag Language).
-Người dùng đã sử dụng các tag sau trong câu lệnh:
-${appliedRules.map((e) => '- $e').join('\n')}
-
-Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu có [result] thì chỉ trả kết quả, không giải thích).
-''';
-      }
-    }
-    // --- KẾT THÚC XỬ LÝ ATL ---
+    final systemPromptToSend = await _buildSystemPrompt(text);
 
     // TRƯỜNG HỢP 1: ĐANG SỬA TIN NHẮN CŨ
     if (_editingIndex != null) {
@@ -156,16 +243,12 @@ Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu c
           }
         }
 
-        _sending = true;
         _editingText = null;
         _editingIndex = null;
       });
 
-      // Gọi API sinh lại, truyền theo system prompt
       await _regenerateFrom(startIndex,
           systemPromptOverride: systemPromptToSend);
-
-      // Cập nhật dây chuyền cho các prompt bên dưới
       await _cascadeRegenerate(startIndex + 1);
       return;
     }
@@ -174,21 +257,19 @@ Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu c
     final parentId = _messages.isNotEmpty ? _messages.last.id : null;
     final userMsg = ChatMessage(
       role: ChatRole.user,
-      content: text, // UI hiển thị text gốc (có chứa [result])
+      content: text,
       parentId: parentId,
     );
 
     setState(() {
       _messages.add(userMsg);
-      _sending = true;
     });
     _scrollToBottom();
 
     if (!kIsWeb) {
-      await _dbService.saveMessage(userMsg);
+      _dbService.saveMessage(userMsg);
     }
 
-    // Gọi API sinh câu trả lời, truyền system prompt
     await _regenerateFrom(_messages.length - 1,
         systemPromptOverride: systemPromptToSend);
 
@@ -224,7 +305,7 @@ Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu c
     _scrollToBottom();
 
     if (!kIsWeb) {
-      await _dbService.saveMessage(assistantMsg);
+      _dbService.saveMessage(assistantMsg);
     }
 
     _typingQueue.clear();
@@ -236,13 +317,11 @@ Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu c
           .where((m) => m.content.isNotEmpty)
           .toList();
 
-      // Truyền systemPrompt vào client
-      await for (final chunk in _aiClient!.sendStream(
+      await for (final chunk in _aiManager!.sendStream(
         historyToSend,
         systemPrompt: systemPromptOverride,
       )) {
         _typingQueue.add(chunk);
-
         if (!_isTyping) {
           _typeOutText(assistantIndex);
         }
@@ -273,28 +352,7 @@ Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu c
       if (_messages[i].role == ChatRole.user) {
         if (i + 1 >= _messages.length ||
             _messages[i + 1].role == ChatRole.user) {
-          // Lấy lại system prompt cho các câu bị cascade (nếu có tag)
-          String sysPrompt = '';
-          final atlData = await _atlService.getLocalAtl();
-          final atlRules = atlData['rules'] ?? '';
-          final tagRegex = RegExp(r'\[([a-zA-Z0-9_:]+)\]');
-          final matches = tagRegex.allMatches(_messages[i].content);
-          final appliedRules = <String>[];
-          for (final match in matches) {
-            final fullTag = match.group(0)!;
-            final lines = atlRules.split('\n');
-            for (final line in lines) {
-              if (line.contains(fullTag) && line.contains(':')) {
-                appliedRules.add(line.trim());
-                break;
-              }
-            }
-          }
-          if (appliedRules.isNotEmpty) {
-            sysPrompt =
-                'Bạn là AI tuân thủ ATL. Áp dụng luật:\n${appliedRules.join('\n')}';
-          }
-
+          final sysPrompt = await _buildSystemPrompt(_messages[i].content);
           await _regenerateFrom(i, systemPromptOverride: sysPrompt);
           i += 2;
           continue;
@@ -356,6 +414,7 @@ Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu c
   @override
   void dispose() {
     _scrollController.dispose();
+    // Không gọi localAi.dispose() ở đây vì nó dùng chung cho toàn app
     super.dispose();
   }
 
@@ -370,6 +429,44 @@ Hãy THỰC HIỆN ĐÚNG các quy tắc này khi trả lời (ví dụ: nếu c
       appBar: AppBar(
         title: const Text('Alpha_AI'),
         actions: [
+          ValueListenableBuilder<AppThemeMode>(
+            valueListenable: ThemeManager().themeMode,
+            builder: (context, mode, _) {
+              final icon = switch (mode) {
+                AppThemeMode.light => Icons.light_mode_rounded,
+                AppThemeMode.dark => Icons.dark_mode_rounded,
+                AppThemeMode.gray => Icons.contrast_rounded,
+              };
+
+              return IconButton(
+                tooltip: switch (mode) {
+                  AppThemeMode.light => 'Light Mode',
+                  AppThemeMode.dark => 'Dark Mode',
+                  AppThemeMode.gray => 'Gray Mode',
+                },
+                icon: Icon(icon),
+                onPressed: () {
+                  final nextMode = switch (mode) {
+                    AppThemeMode.light => AppThemeMode.dark,
+                    AppThemeMode.dark => AppThemeMode.gray,
+                    AppThemeMode.gray => AppThemeMode.light,
+                  };
+
+                  ThemeManager().setTheme(nextMode);
+                },
+              );
+            },
+          ),
+          if (!kIsWeb && !localAi.isReady)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16.0),
+              child: Center(
+                child: Text(
+                  'Đang tải AI Local...',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ),
+            ),
           IconButton(
             tooltip: 'Xóa lịch sử',
             icon: const Icon(Icons.delete_outline),

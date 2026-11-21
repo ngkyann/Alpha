@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../services/settings_service.dart';
 import '../services/atl_service.dart';
+import '../core/theme_manager.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -27,6 +29,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _load() async {
     final key = await _service.getApiKey();
+
     if (key != null && mounted) {
       setState(() => _controller.text = key);
     }
@@ -34,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadAtlVersion() async {
     final atl = await _atlService.getLocalAtl();
+
     if (mounted) {
       setState(() {
         _atlVersion = atl['version'] ?? 'Chưa có (chưa từng tải)';
@@ -42,34 +46,98 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _manualUpdateAtl() async {
+    if (_isUpdatingAtl) return;
+
     setState(() => _isUpdatingAtl = true);
 
-    // Gọi service tải
-    final hasUpdate = await _atlService.checkAndDownload(
-      onStatus: (status) {
-        if (mounted) {
+    try {
+      final hasUpdate = await _atlService.checkAndDownload(
+        onStatus: (status) {
+          if (!mounted) return;
+
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-                content: Text(status), duration: const Duration(seconds: 1)),
+              content: Text(status),
+              duration: const Duration(seconds: 1),
+            ),
           );
-        }
-      },
-    );
+        },
+      );
 
-    if (mounted) {
-      await _loadAtlVersion(); // Load lại version mới
-      setState(() => _isUpdatingAtl = false);
+      if (!mounted) return;
+
+      await _loadAtlVersion();
+
+      if (!mounted) return;
 
       if (!hasUpdate) {
-        // Có thể hiển thị thêm thông báo nếu cần
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không có bản cập nhật mới.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Cập nhật ATL thất bại: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isUpdatingAtl = false);
       }
     }
   }
 
   Future<void> _save() async {
     await _service.saveApiKey(_controller.text.trim());
+
     if (!mounted) return;
+
     Navigator.pop(context, true);
+  }
+
+  Future<void> _selectTheme(AppThemeMode mode) async {
+    await ThemeManager().setTheme(mode);
+  }
+
+  Widget _buildThemeOption({
+    required AppThemeMode mode,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required Color color,
+  }) {
+    return ValueListenableBuilder<AppThemeMode>(
+      valueListenable: ThemeManager().themeMode,
+      builder: (context, selectedMode, _) {
+        final selected = selectedMode == mode;
+
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: color,
+              child: Icon(
+                icon,
+                color: Colors.white,
+              ),
+            ),
+            title: Text(title),
+            subtitle: Text(subtitle),
+            trailing: selected
+                ? Icon(
+                    Icons.check_circle_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  )
+                : const Icon(Icons.circle_outlined),
+            selected: selected,
+            onTap: () => _selectTheme(mode),
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -81,14 +149,52 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(
+        title: const Text('Settings'),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // PHẦN 1: API KEY
-          const Text('Gemini API Key',
-              style: TextStyle(fontWeight: FontWeight.bold)),
+          // APPEARANCE
+          const Text(
+            'Appearance',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
+
+          _buildThemeOption(
+            mode: AppThemeMode.light,
+            title: 'Light Mode',
+            subtitle: 'Giao diện sáng',
+            icon: Icons.light_mode_rounded,
+            color: const Color(0xFFDAA520),
+          ),
+
+          _buildThemeOption(
+            mode: AppThemeMode.dark,
+            title: 'Dark Mode',
+            subtitle: 'Giao diện tối',
+            icon: Icons.dark_mode_rounded,
+            color: const Color(0xFF292929),
+          ),
+
+          _buildThemeOption(
+            mode: AppThemeMode.gray,
+            title: 'Gray Mode',
+            subtitle: 'Giao diện xám trung tính',
+            icon: Icons.contrast_rounded,
+            color: const Color(0xFF555961),
+          ),
+
+          const SizedBox(height: 24),
+
+          // API KEY
+          const Text(
+            'Gemini API Key',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+
           TextField(
             controller: _controller,
             obscureText: _obscure,
@@ -96,17 +202,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
               border: const OutlineInputBorder(),
               hintText: 'AIza...',
               suffixIcon: IconButton(
-                icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
-                onPressed: () => setState(() => _obscure = !_obscure),
+                icon: Icon(
+                  _obscure ? Icons.visibility : Icons.visibility_off,
+                ),
+                onPressed: () {
+                  setState(() => _obscure = !_obscure);
+                },
               ),
             ),
           ),
+
           const SizedBox(height: 24),
 
-          // PHẦN 2: ATL (AI Tag Language)
-          const Text('Hệ thống quy tắc ATL',
-              style: TextStyle(fontWeight: FontWeight.bold)),
+          // ATL
+          const Text(
+            'Hệ thống quy tắc ATL',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 8),
+
           Card(
             child: ListTile(
               leading: const Icon(Icons.rule),
@@ -116,7 +230,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? const SizedBox(
                       width: 24,
                       height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                      ),
+                    )
                   : IconButton(
                       icon: const Icon(Icons.download),
                       tooltip: 'Cập nhật thủ công',
@@ -124,9 +241,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
             ),
           ),
+
           const SizedBox(height: 32),
 
-          // NÚT LƯU
+          // SAVE
           FilledButton(
             onPressed: _save,
             child: const Text('Save'),

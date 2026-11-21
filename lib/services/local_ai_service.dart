@@ -17,14 +17,13 @@ class LocalAiService {
 
     try {
       final dir = await getApplicationSupportDirectory();
-      final modelPath = '${dir.path}/Qwen3-0.6B-Q8_0.gguf';
+      final modelPath = '${dir.path}/Monitor.gguf';
       final file = File(modelPath);
 
       if (!await file.exists()) {
         print(
             'Đang copy model từ assets ra bộ nhớ (lần đầu có thể mất vài giây)...');
-        final byteData =
-            await rootBundle.load('assets/models/Qwen3-0.6B-Q8_0.gguf');
+        final byteData = await rootBundle.load('assets/models/Monitor.gguf');
 
         await file.writeAsBytes(
           byteData.buffer

@@ -1,14 +1,9 @@
 import 'dart:io';
-
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-
-import 'screens/chat_screen.dart';
-import 'services/local_ai_service.dart';
+import 'screens/chat/chat_screen.dart';
 import 'core/theme_manager.dart';
-
-final LocalAiService localAi = LocalAiService();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

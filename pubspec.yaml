@@ -4,7 +4,8 @@ publish_to: "none"
 version: 0.1.0+1
 
 environment:
-  sdk: ">=3.6.0 <4.0.0"
+  sdk: ">=3.10.7 <4.0.0"
+  flutter: ">=3.38.6"
 dependencies:
   flutter:
     sdk: flutter
@@ -22,6 +23,9 @@ dependencies:
   flutter_highlight: ^0.7.0
   image_picker: ^1.2.4
   file_picker: ^13.4.0
+  archive: ^4.0.0
+  xml: ^6.5.0
+  pdfrx: ^1.0.0
 
 dev_dependencies:
   flutter_test:

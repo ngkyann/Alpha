@@ -3,41 +3,61 @@ import '../../services/atl_service.dart';
 class PromptService {
   final AtlService _atlService;
 
-  PromptService({
-    required AtlService atlService,
-  }) : _atlService = atlService;
+  PromptService({required AtlService atlService}) : _atlService = atlService;
 
   Future<String> buildSystemPrompt(String text) async {
-    // Lấy dữ liệu ATL
+    // Lấy dữ liệu ATL đang lưu trên thiết bị.
     final atlData = await _atlService.getLocalAtl();
-    final atlRules = (atlData['rules'] ?? '').toString();
+    final atlRules = (atlData['rules'] ?? '').trim();
 
     final appliedRules = <String>[];
 
-    // Nhận diện ATL tag bằng Regex, không gọi Local AI
-    final tagRegex = RegExp(r'\[([a-zA-Z0-9_:]+)\]');
+    // Nhận diện ATL tag bằng Regex, không gọi Local AI.
+    final tagRegex = RegExp(r'\[([a-zA-Z0-9_:.-]+)\]');
     final matches = tagRegex.allMatches(text);
 
-    final tagMarkers = matches.map((match) => match.group(0)!).toSet();
+    // Loại bỏ tag trùng lặp, giữ nguyên thứ tự xuất hiện.
+    final tagMarkers = <String>[];
+    final seenMarkers = <String>{};
 
-    // Tìm quy tắc ATL tương ứng
-    final lines = atlRules.split('\n');
+    for (final match in matches) {
+      final marker = match.group(0)!;
 
-    for (final marker in tagMarkers) {
-      for (final line in lines) {
-        if (line.contains(marker) && line.contains(':')) {
+      if (seenMarkers.add(marker)) {
+        tagMarkers.add(marker);
+      }
+    }
+
+    // Tìm quy tắc ATL tương ứng.
+    if (atlRules.isNotEmpty && tagMarkers.isNotEmpty) {
+      final lines = atlRules.split('\n');
+
+      for (final marker in tagMarkers) {
+        for (final line in lines) {
           final rule = line.trim();
 
-          if (rule.isNotEmpty && !appliedRules.contains(rule)) {
-            appliedRules.add(rule);
+          if (rule.isEmpty || !rule.contains(':')) {
+            continue;
           }
 
-          break;
+          // Chỉ khớp tag chính xác, tránh khớp nhầm tag con.
+          final escapedMarker = RegExp.escape(marker);
+          final markerRegex = RegExp(
+            r'(?<![a-zA-Z0-9_:.-])' + escapedMarker + r'(?![a-zA-Z0-9_:.-])',
+          );
+
+          if (markerRegex.hasMatch(rule)) {
+            if (!appliedRules.contains(rule)) {
+              appliedRules.add(rule);
+            }
+
+            break;
+          }
         }
       }
     }
 
-    // Quy tắc định dạng
+    // Quy tắc định dạng.
     const formattingRules = '''
 QUY TẮC ĐỊNH DẠNG VÀ TRÌNH BÀY:
 
@@ -82,7 +102,7 @@ QUY TẮC ĐỊNH DẠNG VÀ TRÌNH BÀY:
 - Không giải thích lại những điều người dùng đã biết, trừ khi cần thiết để tránh hiểu nhầm.
 ''';
 
-    // Tạo phần ATL được kích hoạt
+    // Tạo phần ATL được kích hoạt.
     final atlSection = appliedRules.isNotEmpty
         ? '''
 QUY TẮC ATL ĐƯỢC KÍCH HOẠT:
@@ -92,7 +112,7 @@ Hãy tuân thủ đầy đủ các quy tắc ATL trên.
 '''
         : '';
 
-    // Trả về system prompt
+    // Trả về system prompt.
     return '''
 Bạn là một trợ lý AI hữu ích, chính xác và có khả năng giải quyết vấn đề.
 

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'local_ai_service.dart';
 import 'atl_service.dart';
+import 'package:flutter/foundation.dart';
 
 class Orchestrator {
   final LocalAiService _localAi;
@@ -42,10 +43,14 @@ KHÔNG giải thích, KHÔNG viết code block, KHÔNG thêm bất kỳ văn b�
       final cleanJson =
           response.replaceAll('```json', '').replaceAll('```', '').trim();
 
-      final List<dynamic> tags = jsonDecode(cleanJson);
-      return tags.map((e) => e.toString()).toList();
+      final decoded = jsonDecode(cleanJson);
+
+      if (decoded is! List) return [];
+
+      return decoded.whereType<String>().toList();
     } catch (e) {
-      print('Orchestrator parse lỗi: $e. Phản hồi gốc: $response');
+      debugPrint('Orchestrator parse lỗi: $e');
+      debugPrint('Phản hồi gốc: $response');
       return []; // Lỗi thì trả về rỗng, chat bình thường
     }
   }

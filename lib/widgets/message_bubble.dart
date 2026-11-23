@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smooth_markdown/flutter_smooth_markdown.dart';
@@ -6,16 +8,14 @@ import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
 
 import '../models/chat_message.dart';
+import '../models/attachment.dart';
+import '../core/theme_manager.dart';
 
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback? onEdit;
 
-  const MessageBubble({
-    super.key,
-    required this.message,
-    this.onEdit,
-  });
+  const MessageBubble({super.key, required this.message, this.onEdit});
 
   Future<void> _copy(
     BuildContext context,
@@ -29,10 +29,7 @@ class MessageBubble extends StatelessWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          duration: const Duration(seconds: 1),
-        ),
+        SnackBar(content: Text(message), duration: const Duration(seconds: 1)),
       );
   }
 
@@ -41,14 +38,18 @@ class MessageBubble extends StatelessWidget {
     final isUser = message.role == ChatRole.user;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final codeBlockTheme = theme.extension<CodeBlockTheme>();
 
     final markdownStyle = MarkdownStyleSheet.fromTheme(theme).copyWith(
       codeBlockDecoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF6F8FA),
+        color:
+            codeBlockTheme?.background ??
+            (isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF6F8FA)),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color:
-              isDark ? Colors.white.withOpacity(0.16) : const Color(0xFFD8DEE4),
+          color: isDark
+              ? Colors.white.withOpacity(0.16)
+              : const Color(0xFFD8DEE4),
         ),
       ),
       codeBlockPadding: const EdgeInsets.all(16),
@@ -56,14 +57,17 @@ class MessageBubble extends StatelessWidget {
         fontFamily: 'Consolas',
         fontSize: 14,
         height: 1.65,
-        color: isDark ? const Color(0xFFD4D4D4) : const Color(0xFF24292F),
+        color:
+            codeBlockTheme?.foreground ??
+            (isDark ? const Color(0xFFD4D4D4) : const Color(0xFF24292F)),
       ),
       inlineCodeStyle: TextStyle(
         fontFamily: 'Consolas',
         fontSize: 13,
         color: isDark ? const Color(0xFFFFA198) : const Color(0xFFCF222E),
-        backgroundColor:
-            isDark ? Colors.white.withOpacity(0.10) : const Color(0xFFF0F1F3),
+        backgroundColor: isDark
+            ? Colors.white.withOpacity(0.10)
+            : const Color(0xFFF0F1F3),
       ),
     );
 
@@ -71,50 +75,69 @@ class MessageBubble extends StatelessWidget {
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         width: isUser ? null : double.infinity,
-        margin: const EdgeInsets.symmetric(
-          vertical: 6,
-          horizontal: 12,
-        ),
+        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
         constraints: BoxConstraints(
           maxWidth: MediaQuery.of(context).size.width * 0.92,
         ),
         child: Column(
-          crossAxisAlignment:
-              isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          crossAxisAlignment: isUser
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
           children: [
+            // ATTACHMENTS
+            if (message.attachments.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
+                  children: message.attachments
+                      .map(
+                        (attachment) =>
+                            _AttachmentPreview(attachment: attachment),
+                      )
+                      .toList(),
+                ),
+              ),
+
+            // MESSAGE CONTENT
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                vertical: 12,
-                horizontal: 14,
-              ),
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
               decoration: BoxDecoration(
                 color: isUser
                     ? theme.colorScheme.primaryContainer
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: theme.colorScheme.outlineVariant.withOpacity(0.45),
+                  width: 0.8,
+                ),
               ),
-              child: SmoothMarkdown(
-                data: message.content,
-                styleSheet: markdownStyle,
-                codeBuilder: (code, language) {
-                  return _CodeBlock(
-                    code: code,
-                    language: language,
-                    isDark: isDark,
-                  );
-                },
-                useEnhancedComponents: true,
-                selectable: true,
-                enableCache: true,
-              ),
+              child: message.content.isEmpty
+                  ? const SizedBox.shrink()
+                  : SmoothMarkdown(
+                      data: message.content,
+                      styleSheet: markdownStyle,
+                      codeBuilder: (code, language) {
+                        return _CodeBlock(
+                          code: code,
+                          language: language,
+                          isDark: isDark,
+                          codeTheme: codeBlockTheme,
+                        );
+                      },
+                      useEnhancedComponents: true,
+                      selectable: true,
+                      enableCache: true,
+                    ),
             ),
+
+            // USER ACTIONS
             if (isUser)
               Padding(
-                padding: const EdgeInsets.only(
-                  top: 3,
-                  right: 4,
-                ),
+                padding: const EdgeInsets.only(top: 3, right: 4),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -134,6 +157,112 @@ class MessageBubble extends StatelessWidget {
               ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ============================================================
+// ATTACHMENT PREVIEW
+// ============================================================
+
+class _AttachmentPreview extends StatelessWidget {
+  final Attachment attachment;
+
+  const _AttachmentPreview({required this.attachment});
+
+  String _formatSize(int? size) {
+    if (size == null) return '';
+
+    if (size < 1024) return '$size B';
+
+    if (size < 1024 * 1024) {
+      return '${(size / 1024).toStringAsFixed(1)} KB';
+    }
+
+    return '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  IconData _getIcon() {
+    final extension = attachment.name.split('.').last.toLowerCase();
+
+    return switch (extension) {
+      'pdf' => Icons.picture_as_pdf_outlined,
+      'docx' => Icons.description_outlined,
+      'xlsx' || 'csv' => Icons.table_chart_outlined,
+      'pptx' => Icons.slideshow_outlined,
+      'txt' || 'md' => Icons.text_snippet_outlined,
+      'png' ||
+      'jpg' ||
+      'jpeg' ||
+      'webp' ||
+      'gif' ||
+      'bmp' => Icons.image_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (attachment.isImage) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.file(
+          File(attachment.path),
+          width: 180,
+          height: 140,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) {
+            return _fileCard(context);
+          },
+        ),
+      );
+    }
+
+    return _fileCard(context);
+  }
+
+  Widget _fileCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final size = _formatSize(attachment.size);
+
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 220),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            attachment.isImage ? Icons.image_outlined : _getIcon(),
+            size: 30,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  attachment.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+                if (size.isNotEmpty)
+                  Text(size, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -160,10 +289,7 @@ class _ActionButton extends StatelessWidget {
       icon: Icon(icon, size: 17),
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints(
-        minWidth: 34,
-        minHeight: 34,
-      ),
+      constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
       onPressed: onPressed,
     );
   }
@@ -177,11 +303,13 @@ class _CodeBlock extends StatelessWidget {
   final String code;
   final String? language;
   final bool isDark;
+  final CodeBlockTheme? codeTheme;
 
   const _CodeBlock({
     required this.code,
     required this.language,
     required this.isDark,
+    required this.codeTheme,
   });
 
   String get _rawLanguage => (language ?? '').trim().toLowerCase();
@@ -250,6 +378,10 @@ class _CodeBlock extends StatelessWidget {
   }
 
   Color get _backgroundColor {
+    if (codeTheme != null && isDark) {
+      return codeTheme!.background;
+    }
+
     if (isDark) {
       return _isTerminal ? const Color(0xFF17191D) : const Color(0xFF1E1E1E);
     }
@@ -259,9 +391,7 @@ class _CodeBlock extends StatelessWidget {
 
   Color get _borderColor {
     if (isDark) {
-      return Colors.white.withOpacity(
-        _isTerminal ? 0.18 : 0.14,
-      );
+      return Colors.white.withOpacity(_isTerminal ? 0.18 : 0.14);
     }
 
     return const Color(0xFFD8DEE4);
@@ -270,16 +400,15 @@ class _CodeBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground =
-        isDark ? const Color(0xFFD4D4D4) : const Color(0xFF24292F);
+        codeTheme?.foreground ??
+        (isDark ? const Color(0xFFD4D4D4) : const Color(0xFF24292F));
 
     final highlightTheme = Map<String, TextStyle>.from(
       isDark ? atomOneDarkTheme : atomOneLightTheme,
     );
 
-    highlightTheme['root'] =
-        (highlightTheme['root'] ?? const TextStyle()).copyWith(
-      backgroundColor: Colors.transparent,
-    );
+    highlightTheme['root'] = (highlightTheme['root'] ?? const TextStyle())
+        .copyWith(backgroundColor: Colors.transparent, color: foreground);
 
     return Container(
       width: double.infinity,
@@ -311,19 +440,10 @@ class _CodeBlock extends StatelessWidget {
               IconButton(
                 tooltip: 'Sao chép',
                 visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(
-                  minWidth: 32,
-                  minHeight: 32,
-                ),
-                icon: Icon(
-                  Icons.copy_rounded,
-                  size: 16,
-                  color: foreground,
-                ),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icon(Icons.copy_rounded, size: 16, color: foreground),
                 onPressed: () async {
-                  await Clipboard.setData(
-                    ClipboardData(text: code),
-                  );
+                  await Clipboard.setData(ClipboardData(text: code));
 
                   if (!context.mounted) return;
 

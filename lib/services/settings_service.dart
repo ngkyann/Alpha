@@ -1,37 +1,35 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-class SettingsService {
-  static const _keyApiKey = 'gemini_api_key';
-  static const _keyAiMode = 'ai_mode';
-  static const _keyManualModel = 'manual_model';
+import '../core/constants.dart';
 
+class SettingsService {
   Future<String?> getApiKey() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyApiKey);
+    return prefs.getString(PreferenceKeys.apiKey);
   }
 
   Future<void> saveApiKey(String key) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyApiKey, key);
+    await prefs.setString(PreferenceKeys.apiKey, key);
   }
 
   Future<String> getAiMode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyAiMode) ?? 'auto';
+    return prefs.getString(PreferenceKeys.aiMode) ?? AiConstants.autoMode;
   }
 
   Future<void> saveAiMode(String mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyAiMode, mode);
+    await prefs.setString(PreferenceKeys.aiMode, mode);
   }
 
   Future<String?> getManualModel() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_keyManualModel);
+    return prefs.getString(PreferenceKeys.manualModel);
   }
 
   Future<void> saveManualModel(String model) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyManualModel, model);
+    await prefs.setString(PreferenceKeys.manualModel, model);
   }
 }

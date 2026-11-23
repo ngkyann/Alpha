@@ -4,20 +4,11 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum ModelCategory {
-  textOut,
-  image,
-  video,
-  audio,
-  embedding,
-  other,
-}
+import '../core/constants.dart';
 
-enum ModelStatus {
-  available,
-  unavailable,
-  notTested,
-}
+enum ModelCategory { textOut, image, video, audio, embedding, other }
+
+enum ModelStatus { available, unavailable, notTested }
 
 class AvailableAiModel {
   final String name;
@@ -67,14 +58,14 @@ class AvailableAiModel {
   }
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'displayName': displayName,
-        'description': description,
-        'category': category.name,
-        'status': status.name,
-        'methods': methods,
-        'rpd': rpd,
-      };
+    'name': name,
+    'displayName': displayName,
+    'description': description,
+    'category': category.name,
+    'status': status.name,
+    'methods': methods,
+    'rpd': rpd,
+  };
 
   factory AvailableAiModel.fromJson(Map<String, dynamic> json) {
     return AvailableAiModel(
@@ -110,37 +101,18 @@ class AvailableAiModel {
 }
 
 class ModelDiscoveryService {
-  static const String _baseUrl =
-      'https://generativelanguage.googleapis.com/v1beta/models';
+  static const String _baseUrl = AiConstants.modelsApiUrl;
+  static const String _cachePrefix = AiConstants.modelCachePrefix;
+  static const Duration _cacheDuration = AiConstants.modelCacheDuration;
 
-  static const String _cachePrefix = 'discovered_models_cache_v2_';
-  static const Duration _cacheDuration = Duration(hours: 24);
-
-  // Danh sách model Text-out mà app chủ động hỗ trợ.
-  // Các model này được xếp vào Text-out trước khi xét keyword/method khác.
-  static const List<String> freeModels = [
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
-    'gemini-2.5-flash-lite',
-    'gemini-3-flash',
-    'gemini-3.6-flash',
-    'gemini-3.7-flash',
-    'gemini-3.8-flash',
-    'gemini-4-hydrogen',
-  ];
+  // Giữ API public nội bộ để không đổi tên và cho phép module tiếp tục sử dụng.
+  static const List<String> freeModels = AiConstants.freeModels;
 
   static const Map<String, int> _rpdByModel = {};
 
-  static const List<String> _imageKeywords = [
-    'imagen',
-    'image',
-    'nano-banana',
-  ];
+  static const List<String> _imageKeywords = ['imagen', 'image', 'nano-banana'];
 
-  static const List<String> _videoKeywords = [
-    'veo',
-    'video',
-  ];
+  static const List<String> _videoKeywords = ['veo', 'video'];
 
   static const List<String> _audioKeywords = [
     'tts',
@@ -163,18 +135,16 @@ class ModelDiscoveryService {
     'robotics',
   ];
 
-  // Ngăn nhiều nơi gọi getModels cùng lúc tạo nhiều lượt test cho cùng API key.
   final Map<String, Future<List<AvailableAiModel>>> _inFlight = {};
 
-  String _fingerprint(String value) {
-    var hash = 0xcbf29ce484222325;
+  String _fingerprint(String apiKey) {
+    var hash = 0;
 
-    for (final byte in utf8.encode(value)) {
-      hash ^= byte;
-      hash = (hash * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF;
+    for (final unit in apiKey.codeUnits) {
+      hash = (hash * 31 + unit) % 0x100000000;
     }
 
-    return hash.toRadixString(16);
+    return hash.toRadixString(16).padLeft(8, '0');
   }
 
   String _normalizeName(String name) {
@@ -259,9 +229,7 @@ class ModelDiscoveryService {
 
       return rawModels
           .map(
-            (item) => AvailableAiModel.fromJson(
-              item as Map<String, dynamic>,
-            ),
+            (item) => AvailableAiModel.fromJson(item as Map<String, dynamic>),
           )
           .toList();
     } catch (_) {
@@ -269,10 +237,7 @@ class ModelDiscoveryService {
     }
   }
 
-  Future<void> _saveCache(
-    String apiKey,
-    List<AvailableAiModel> models,
-  ) async {
+  Future<void> _saveCache(String apiKey, List<AvailableAiModel> models) async {
     final prefs = await SharedPreferences.getInstance();
     final cacheKey = '$_cachePrefix${_fingerprint(apiKey)}';
 
@@ -328,10 +293,9 @@ class ModelDiscoveryService {
         },
       );
 
-      final response = await http.get(
-        uri,
-        headers: {'x-goog-api-key': apiKey},
-      ).timeout(const Duration(seconds: 20));
+      final response = await http
+          .get(uri, headers: {'x-goog-api-key': apiKey})
+          .timeout(AiConstants.modelListRequestTimeout);
 
       if (response.statusCode != 200) {
         throw Exception(
@@ -415,15 +379,13 @@ class ModelDiscoveryService {
 
     // Test tối đa 3 model cùng lúc để giảm thời gian chờ nhưng không tạo
     // một đợt request quá lớn.
-    const batchSize = 3;
+    const batchSize = AiConstants.modelTestBatchSize;
 
     for (var start = 0; start < textIndexes.length; start += batchSize) {
       final batchIndexes = textIndexes.skip(start).take(batchSize).toList();
 
       final statuses = await Future.wait(
-        batchIndexes.map(
-          (index) => _testTextModel(apiKey, result[index].name),
-        ),
+        batchIndexes.map((index) => _testTextModel(apiKey, result[index].name)),
       );
 
       for (var i = 0; i < batchIndexes.length; i++) {
@@ -435,10 +397,7 @@ class ModelDiscoveryService {
     return result;
   }
 
-  Future<ModelStatus> _testTextModel(
-    String apiKey,
-    String modelName,
-  ) async {
+  Future<ModelStatus> _testTextModel(String apiKey, String modelName) async {
     try {
       final uri = Uri.parse('$_baseUrl/$modelName:generateContent');
 
@@ -454,16 +413,16 @@ class ModelDiscoveryService {
                 {
                   'role': 'user',
                   'parts': [
-                    {'text': 'Reply with OK.'}
+                    {'text': 'Reply with OK.'},
                   ],
-                }
+                },
               ],
               'generationConfig': {
-                'maxOutputTokens': 2,
+                'maxOutputTokens': AiConstants.modelTestMaxOutputTokens,
               },
             }),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(AiConstants.modelTestRequestTimeout);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;

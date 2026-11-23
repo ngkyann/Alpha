@@ -1,8 +1,11 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
 import 'screens/chat/chat_screen.dart';
+import 'core/constants.dart';
 import 'core/theme_manager.dart';
 
 Future<void> main() async {
@@ -29,14 +32,11 @@ class AlphaApp extends StatelessWidget {
       valueListenable: themeManager.themeMode,
       builder: (context, mode, _) {
         return MaterialApp(
-          title: 'Alpha_AI',
+          title: AppConstants.appName,
           debugShowCheckedModeBanner: false,
-          theme: themeManager.lightTheme,
-          darkTheme: mode == AppThemeMode.gray
-              ? themeManager.grayTheme
-              : themeManager.darkTheme,
-          themeMode:
-              mode == AppThemeMode.light ? ThemeMode.light : ThemeMode.dark,
+          theme: themeManager.getTheme(mode),
+          themeAnimationDuration: const Duration(milliseconds: 350),
+          themeAnimationCurve: Curves.easeInOut,
           home: const ChatScreen(),
         );
       },

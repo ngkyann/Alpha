@@ -16,6 +16,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _service = SettingsService();
   final _atlService = AtlService();
 
+  final ThemeManager _themeManager = ThemeManager();
+
   bool _obscure = true;
   String? _atlVersion;
   bool _isUpdatingAtl = false;
@@ -31,7 +33,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final key = await _service.getApiKey();
 
     if (key != null && mounted) {
-      setState(() => _controller.text = key);
+      _controller.text = key;
     }
   }
 
@@ -81,7 +83,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Cập nhật ATL thất bại: $e')),
+        SnackBar(
+          content: Text('Cập nhật ATL thất bại: $e'),
+        ),
       );
     } finally {
       if (mounted) {
@@ -99,55 +103,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _selectTheme(AppThemeMode mode) async {
-    await ThemeManager().setTheme(mode);
+    await _themeManager.setTheme(mode);
   }
 
   Widget _buildThemeOption({
     required AppThemeMode mode,
+    required AppThemeMode selectedMode,
     required String title,
     required String subtitle,
     required IconData icon,
     required Color color,
   }) {
-    return ValueListenableBuilder<AppThemeMode>(
-      valueListenable: ThemeManager().themeMode,
-      builder: (context, selectedMode, _) {
-        final selected = selectedMode == mode;
+    final selected = selectedMode == mode;
+    final theme = Theme.of(context);
 
-        return Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: color,
-              child: Icon(
-                icon,
-                color: Colors.white,
-              ),
-            ),
-            title: Text(title),
-            subtitle: Text(subtitle),
-            trailing: selected
-                ? Icon(
-                    Icons.check_circle_rounded,
-                    color: Theme.of(context).colorScheme.primary,
-                  )
-                : const Icon(Icons.circle_outlined),
-            selected: selected,
-            onTap: () => _selectTheme(mode),
-          ),
-        );
-      },
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      color: theme.colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide.none,
+      ),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: color,
+          child: Icon(icon, color: Colors.white),
+        ),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: selected
+            ? Icon(
+                Icons.check_circle_rounded,
+                color: theme.colorScheme.primary,
+              )
+            : const Icon(Icons.circle_outlined),
+        selected: selected,
+        onTap: () => _selectTheme(mode),
+      ),
     );
   }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildSettingsContent(AppThemeMode selectedMode) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Settings'),
@@ -158,12 +155,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // APPEARANCE
           const Text(
             'Appearance',
-            style: TextStyle(fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 8),
 
           _buildThemeOption(
             mode: AppThemeMode.light,
+            selectedMode: selectedMode,
             title: 'Light Mode',
             subtitle: 'Giao diện sáng',
             icon: Icons.light_mode_rounded,
@@ -172,6 +172,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           _buildThemeOption(
             mode: AppThemeMode.dark,
+            selectedMode: selectedMode,
             title: 'Dark Mode',
             subtitle: 'Giao diện tối',
             icon: Icons.dark_mode_rounded,
@@ -180,6 +181,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           _buildThemeOption(
             mode: AppThemeMode.gray,
+            selectedMode: selectedMode,
             title: 'Gray Mode',
             subtitle: 'Giao diện xám trung tính',
             icon: Icons.contrast_rounded,
@@ -191,7 +193,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // API KEY
           const Text(
             'Gemini API Key',
-            style: TextStyle(fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 8),
 
@@ -199,8 +203,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
             controller: _controller,
             obscureText: _obscure,
             decoration: InputDecoration(
-              border: const OutlineInputBorder(),
-              hintText: 'AIza...',
+              filled: true,
+              fillColor: Theme.of(context).colorScheme.surface,
+              hintText: 'AIzaSyD-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
               suffixIcon: IconButton(
                 icon: Icon(
                   _obscure ? Icons.visibility : Icons.visibility_off,
@@ -217,15 +238,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // ATL
           const Text(
             'Hệ thống quy tắc ATL',
-            style: TextStyle(fontWeight: FontWeight.bold),
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+            ),
           ),
           const SizedBox(height: 8),
 
           Card(
+            elevation: 0,
+            color: Theme.of(context).colorScheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide.none,
+            ),
             child: ListTile(
               leading: const Icon(Icons.rule),
               title: const Text('Phiên bản ATL hiện tại'),
-              subtitle: Text(_atlVersion ?? 'Đang tải...'),
+              subtitle: Text(
+                _atlVersion ?? 'Đang tải...',
+              ),
               trailing: _isUpdatingAtl
                   ? const SizedBox(
                       width: 24,
@@ -251,6 +282,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AppThemeMode>(
+      valueListenable: _themeManager.themeMode,
+      builder: (context, mode, _) {
+        return _buildSettingsContent(mode);
+      },
     );
   }
 }

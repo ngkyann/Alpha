@@ -1,72 +1,124 @@
+import 'dart:async';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:llamadart/llamadart.dart';
 
+import '../core/constants.dart';
+
 class LocalAiService {
   LlamaEngine? _engine;
+
+  Future<void>? _initializationFuture;
+
   bool _isReady = false;
-  bool _isInitializing = false; // Chốt chặn
+  String? _initializationError;
 
   bool get isReady => _isReady;
+  String? get initializationError => _initializationError;
 
-  Future<void> initModelFromAssets() async {
-    // Nếu đang load hoặc đã load xong thì bỏ qua, không làm gì cả
-    if (_isInitializing || _isReady) return;
-    _isInitializing = true;
+  Future<void> initModelFromAssets() {
+    if (_isReady) return Future.value();
+
+    // Các nơi gọi đồng thời sẽ chờ cùng một lần khởi tạo.
+    return _initializationFuture ??= _initialize();
+  }
+
+  Future<void> _initialize() async {
+    LlamaEngine? engine;
 
     try {
       final dir = await getApplicationSupportDirectory();
-      final modelPath = '${dir.path}/Monitor.gguf';
+      final modelPath = '${dir.path}/${LocalAiConstants.modelFileName}';
       final file = File(modelPath);
 
-      if (!await file.exists()) {
-        print(
-            'Đang copy model từ assets ra bộ nhớ (lần đầu có thể mất vài giây)...');
-        final byteData = await rootBundle.load('assets/models/Monitor.gguf');
+      if (!await file.exists() || await file.length() == 0) {
+        debugPrint('Đang copy model từ assets...');
+
+        final byteData = await rootBundle.load(LocalAiConstants.modelAssetPath);
 
         await file.writeAsBytes(
-          byteData.buffer
-              .asUint8List(byteData.offsetInBytes, byteData.lengthInBytes),
+          byteData.buffer.asUint8List(
+            byteData.offsetInBytes,
+            byteData.lengthInBytes,
+          ),
           flush: true,
         );
-        print('Copy model thành công!');
       }
 
-      print('Đang load model vào RAM...');
-      _engine = LlamaEngine(LlamaBackend());
-      await _engine!.loadModel(modelPath);
+      if (await file.length() == 0) {
+        throw Exception('File model không hợp lệ hoặc rỗng.');
+      }
+
+      debugPrint('Đang load model vào RAM...');
+
+      engine = LlamaEngine(LlamaBackend());
+      await engine.loadModel(modelPath);
+
+      _engine = engine;
       _isReady = true;
-      print('Model Qwen3-0.6B đã sẵn sàng!');
-    } catch (e) {
-      print('Lỗi khởi tạo AI Local: $e');
+      _initializationError = null;
+
+      debugPrint('Model ${LocalAiConstants.modelName} đã sẵn sàng.');
+    } catch (e, stackTrace) {
+      debugPrint('Lỗi khởi tạo AI Local: $e');
+      debugPrintStack(stackTrace: stackTrace);
+
+      _initializationError = e.toString();
       _isReady = false;
+
+      engine?.dispose();
+      _engine = null;
     } finally {
-      _isInitializing = false;
+      _initializationFuture = null;
     }
   }
 
-  Future<String> generateResponse(String prompt,
-      {double temperature = 0.0}) async {
-    if (_engine == null || !_isReady) return 'AI Local chưa sẵn sàng.';
+  Future<String> generateResponse(
+    String prompt, {
+    double temperature = 0.0,
+  }) async {
+    final engine = _engine;
 
-    final session = ChatSession(_engine!);
+    if (!_isReady || engine == null) {
+      return 'AI Local chưa sẵn sàng.';
+    }
+
+    if (prompt.trim().isEmpty) return '';
+
+    final session = ChatSession(engine);
     final buffer = StringBuffer();
 
     try {
-      await for (final chunk in session.create([LlamaTextContent(prompt)])) {
+      await for (final chunk in session.create(
+        [LlamaTextContent(prompt)],
+        params: GenerationParams(temp: temperature.clamp(0.0, 2.0).toDouble()),
+      )) {
+        if (chunk.choices.isEmpty) continue;
+
         final text = chunk.choices.first.delta.content;
         if (text != null) buffer.write(text);
       }
-    } catch (e) {
+
+      return buffer.toString();
+    } catch (e, stackTrace) {
+      debugPrint('Lỗi AI Local: $e');
+      debugPrintStack(stackTrace: stackTrace);
+
       return 'Lỗi AI Local: $e';
     }
-
-    return buffer.toString();
   }
 
-  void dispose() {
-    _engine?.dispose();
+  Future<void> dispose() async {
+    final engine = _engine;
+
+    _engine = null;
     _isReady = false;
+
+    if (engine != null) {
+      await engine.dispose();
+    }
   }
 }

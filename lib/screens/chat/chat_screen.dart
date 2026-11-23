@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-
+import '../../services/attachment/attachment_service.dart';
+import '../../core/constants.dart';
 import '../../models/chat_message.dart';
+import '../../models/conversation.dart';
+import 'widgets/conversation_sidebar.dart';
 import '../../services/settings_service.dart';
 import '../../widgets/composer.dart';
 import '../../widgets/message_bubble.dart';
@@ -26,6 +29,9 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scrollController = ScrollController();
   final _settings = SettingsService();
   final _dbService = DatabaseService();
+  final _attachmentService = AttachmentService();
+  final List<Conversation> _conversations = [];
+  String? _currentConversationId;
   final List<String> _typingQueue = [];
   final _atlService = AtlService();
 
@@ -35,8 +41,6 @@ class _ChatScreenState extends State<ChatScreen> {
 
   AiMode _aiMode = AiMode.auto;
   String? _manualModel;
-  AiMode _sheetSelectedMode = AiMode.auto;
-  String? _sheetSelectedModel;
 
   List<AvailableAiModel> _models = [];
   bool _loadingModels = false;
@@ -55,12 +59,10 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
 
-    _promptService = PromptService(
-      atlService: _atlService,
-    );
+    _promptService = PromptService(atlService: _atlService);
 
     _loadKey();
-    _loadHistory();
+    _loadConversations();
     _autoCheckAtl();
 
     if (!kIsWeb) {
@@ -89,7 +91,8 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _apiKey = newKey;
 
-      _aiMode = mode == 'manual' && model != null && model.isNotEmpty
+      _aiMode =
+          mode == AiConstants.manualMode && model != null && model.isNotEmpty
           ? AiMode.manual
           : AiMode.auto;
 
@@ -177,9 +180,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_apiKey == null || _apiKey!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Vui lòng nhập Gemini API Key trong Settings.',
-          ),
+          content: Text('Vui lòng nhập Gemini API Key trong Settings.'),
         ),
       );
       return;
@@ -209,9 +210,7 @@ class _ChatScreenState extends State<ChatScreen> {
         return StatefulBuilder(
           builder: (context, setSheetState) {
             final categories = ModelCategory.values.where(
-              (category) => _models.any(
-                (model) => model.category == category,
-              ),
+              (category) => _models.any((model) => model.category == category),
             );
 
             return SafeArea(
@@ -249,7 +248,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         onChanged: (value) async {
                           if (value == null) return;
 
-                          await _settings.saveAiMode('auto');
+                          await _settings.saveAiMode(AiConstants.autoMode);
 
                           if (!mounted) return;
 
@@ -298,9 +297,10 @@ class _ChatScreenState extends State<ChatScreen> {
                         else
                           DropdownButtonFormField<String>(
                             isExpanded: true,
-                            value: selectableModels.any(
-                              (m) => m.name == selectedModel,
-                            )
+                            value:
+                                selectableModels.any(
+                                  (m) => m.name == selectedModel,
+                                )
                                 ? selectedModel
                                 : null,
                             decoration: const InputDecoration(
@@ -315,8 +315,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                   'TEXT-OUT / CHAT',
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
-                                    color:
-                                        Theme.of(context).colorScheme.primary,
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
                                   ),
                                 ),
                               ),
@@ -353,15 +354,17 @@ class _ChatScreenState extends State<ChatScreen> {
                                 children: [
                                   Text(
                                     model.description,
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
                                   ),
                                   const SizedBox(height: 4),
                                   Text(
                                     '${model.categoryLabel} • '
                                     '${model.statusLabel}',
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
                                   ),
                                 ],
                               );
@@ -371,13 +374,16 @@ class _ChatScreenState extends State<ChatScreen> {
                         SizedBox(
                           width: double.infinity,
                           child: FilledButton(
-                            onPressed: selectedModel == null ||
+                            onPressed:
+                                selectedModel == null ||
                                     !selectableModels.any(
                                       (m) => m.name == selectedModel,
                                     )
                                 ? null
                                 : () async {
-                                    await _settings.saveAiMode('manual');
+                                    await _settings.saveAiMode(
+                                      AiConstants.manualMode,
+                                    );
 
                                     await _settings.saveManualModel(
                                       selectedModel!,
@@ -410,9 +416,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       // CÁC NHÓM MODEL KHÁC
                       const Text(
                         'Các nhóm model khác',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                        ),
+                        style: TextStyle(fontWeight: FontWeight.bold),
                       ),
 
                       const SizedBox(height: 8),
@@ -421,16 +425,14 @@ class _ChatScreenState extends State<ChatScreen> {
                         if (category != ModelCategory.textOut) ...[
                           ExpansionTile(
                             tilePadding: EdgeInsets.zero,
-                            title: Text(
-                              switch (category) {
-                                ModelCategory.image => 'Image Generation',
-                                ModelCategory.video => 'Video Generation',
-                                ModelCategory.audio => 'Audio / Live',
-                                ModelCategory.embedding => 'Embedding',
-                                ModelCategory.other => 'Other / Specialized',
-                                ModelCategory.textOut => 'Text-out / Chat',
-                              },
-                            ),
+                            title: Text(switch (category) {
+                              ModelCategory.image => 'Image Generation',
+                              ModelCategory.video => 'Video Generation',
+                              ModelCategory.audio => 'Audio / Live',
+                              ModelCategory.embedding => 'Embedding',
+                              ModelCategory.other => 'Other / Specialized',
+                              ModelCategory.textOut => 'Text-out / Chat',
+                            }),
                             subtitle: Text(
                               '${_models.where((m) => m.category == category).length} model',
                             ),
@@ -441,9 +443,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                     dense: true,
                                     title: Text(model.displayName),
                                     subtitle: Text(model.statusLabel),
-                                    leading: const Icon(
-                                      Icons.memory_outlined,
-                                    ),
+                                    leading: const Icon(Icons.memory_outlined),
                                   ),
                                 )
                                 .toList(),
@@ -495,26 +495,141 @@ class _ChatScreenState extends State<ChatScreen> {
   // CHAT HISTORY
   // ============================================================
 
-  Future<void> _loadHistory() async {
+  Future<void> _loadConversations() async {
     if (kIsWeb) return;
-
-    final savedMessages = await _dbService.getAllMessages();
-
-    if (savedMessages.isNotEmpty && mounted) {
+    try {
+      final items = await _dbService.getConversations(includeArchived: true);
+      if (!mounted) return;
       setState(() {
-        _messages.addAll(savedMessages);
+        _conversations
+          ..clear()
+          ..addAll(items);
       });
-
-      _scrollToBottom();
+      final active = items.where((item) => !item.isArchived).toList();
+      if (active.isNotEmpty) {
+        await _openConversation(active.first);
+      }
+    } catch (e, st) {
+      debugPrint('[Chat] Load conversations: $e');
+      debugPrintStack(stackTrace: st);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Không tải được lịch sử: $e')));
+      }
     }
+  }
+
+  Future<void> _refreshConversations() async {
+    if (kIsWeb) return;
+    final items = await _dbService.getConversations(includeArchived: true);
+    if (!mounted) return;
+    setState(() {
+      _conversations
+        ..clear()
+        ..addAll(items);
+    });
+  }
+
+  Future<void> _openConversation(Conversation conversation) async {
+    if (_sending) return;
+    final messages = await _dbService.getMessages(conversation.id);
+    if (!mounted) return;
+    setState(() {
+      _currentConversationId = conversation.id;
+      _messages
+        ..clear()
+        ..addAll(messages);
+      _editingText = null;
+      _editingIndex = null;
+    });
+    _scrollToBottom();
+  }
+
+  void _startNewChat() {
+    if (_sending) return;
+    setState(() {
+      _currentConversationId = null;
+      _messages.clear();
+      _editingText = null;
+      _editingIndex = null;
+    });
+    _scrollToBottom();
+  }
+
+  String _makeConversationTitle(String text) {
+    final value = text.trim();
+    if (value.isEmpty) return 'Cuộc trò chuyện mới';
+    return value.length <= 40 ? value : '${value.substring(0, 40)}...';
+  }
+
+  Future<String> _ensureCurrentConversation(String firstMessage) async {
+    if (_currentConversationId != null) return _currentConversationId!;
+    final conversation = await _dbService.createConversation(
+      title: _makeConversationTitle(firstMessage),
+    );
+    if (mounted) {
+      setState(() => _currentConversationId = conversation.id);
+      await _refreshConversations();
+    }
+    return conversation.id;
+  }
+
+  Future<void> _renameConversation(String id, String title) async {
+    await _dbService.renameConversation(id, title);
+    await _refreshConversations();
+  }
+
+  Future<void> _toggleArchiveConversation(Conversation conversation) async {
+    await _dbService.setConversationArchived(
+      conversation.id,
+      !conversation.isArchived,
+    );
+    if (!mounted) return;
+    if (!conversation.isArchived && _currentConversationId == conversation.id) {
+      _startNewChat();
+    }
+    await _refreshConversations();
+  }
+
+  Future<void> _togglePinConversation(Conversation conversation) async {
+    await _dbService.setConversationPinned(
+      conversation.id,
+      !conversation.isPinned,
+    );
+    await _refreshConversations();
+  }
+
+  Future<void> _deleteConversation(Conversation conversation) async {
+    await _dbService.deleteConversation(conversation.id);
+    if (!mounted) return;
+    if (_currentConversationId == conversation.id) _startNewChat();
+    await _refreshConversations();
+  }
+
+  Widget _buildConversationSidebar({VoidCallback? closeDrawer}) {
+    return ConversationSidebar(
+      conversations: _conversations,
+      selectedConversationId: _currentConversationId,
+      onNewChat: () {
+        _startNewChat();
+        closeDrawer?.call();
+      },
+      onSelect: (conversation) async {
+        await _openConversation(conversation);
+        closeDrawer?.call();
+      },
+      onRename: (id, title) => _renameConversation(id, title),
+      onArchive: _toggleArchiveConversation,
+      onPin: _togglePinConversation,
+      onDelete: _deleteConversation,
+    );
   }
 
   Future<void> _openSettings() async {
     final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(
-        builder: (_) => const SettingsScreen(),
-      ),
+      MaterialPageRoute(builder: (_) => const SettingsScreen()),
     );
 
     if (saved == true) {
@@ -551,32 +666,61 @@ class _ChatScreenState extends State<ChatScreen> {
   // SEND MESSAGE
   // ============================================================
 
-  Future<void> _send(String text) async {
-    if (_apiKey == null || _aiManager == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Chưa có API key.'),
-        ),
-      );
-      return;
-    }
+  Future<void> _send(ComposerSubmission submission) async {
+    final text = submission.text.trim();
+    final files = submission.files;
 
     if (_sending) return;
+
+    if (text.isEmpty && files.isEmpty) return;
+
+    if (_apiKey == null || _aiManager == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Chưa có API key.')));
+      return;
+    }
 
     setState(() => _sending = true);
 
     try {
-      // Tạo system prompt.
+      // 1. Xử lý các tệp đính kèm.
+      final processedFiles = await _attachmentService.processFiles(files);
+
+      if (!mounted) return;
+
+      final newAttachments = processedFiles
+          .map((item) => item.attachment)
+          .toList();
+
+      final titleSeed = text.isNotEmpty
+          ? text
+          : (files.isNotEmpty ? files.first.name : 'Cuộc trò chuyện mới');
+      final conversationId = await _ensureCurrentConversation(titleSeed);
+      if (!mounted) return;
+
+      // 2. Tạo system prompt.
       final systemPromptToSend = await _promptService.buildSystemPrompt(text);
 
       if (!mounted) return;
 
-      // TRƯỜNG HỢP 1: ĐANG SỬA TIN NHẮN CŨ
+      // 3. Trường hợp đang chỉnh sửa tin nhắn cũ.
       if (_editingIndex != null) {
         final startIndex = _editingIndex!;
 
+        final oldMessage = _messages[startIndex];
+
+        // Giữ các tệp cũ và bổ sung tệp mới.
+        final mergedAttachments = [
+          ...oldMessage.attachments,
+          ...newAttachments,
+        ];
+
         setState(() {
-          _messages[startIndex] = _messages[startIndex].copyWith(content: text);
+          _messages[startIndex] = oldMessage.copyWith(
+            content: text,
+            attachments: mergedAttachments,
+          );
 
           // Xóa câu trả lời ngay sau tin nhắn đang sửa.
           if (startIndex + 1 < _messages.length &&
@@ -596,6 +740,15 @@ class _ChatScreenState extends State<ChatScreen> {
           _editingIndex = null;
         });
 
+        if (!kIsWeb) {
+          await _dbService.saveMessage(
+            _messages[startIndex],
+            conversationId: conversationId,
+          );
+        }
+
+        if (!mounted) return;
+
         await _regenerateFrom(
           startIndex,
           systemPromptOverride: systemPromptToSend,
@@ -607,13 +760,14 @@ class _ChatScreenState extends State<ChatScreen> {
         return;
       }
 
-      // TRƯỜNG HỢP 2: GỬI TIN NHẮN MỚI
+      // 4. Tạo tin nhắn mới.
       final parentId = _messages.isNotEmpty ? _messages.last.id : null;
 
       final userMsg = ChatMessage(
         role: ChatRole.user,
         content: text,
         parentId: parentId,
+        attachments: newAttachments,
       );
 
       setState(() {
@@ -622,12 +776,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
       _scrollToBottom();
 
+      // 5. Lưu tin nhắn vào SQLite.
       if (!kIsWeb) {
-        await _dbService.saveMessage(userMsg);
+        await _dbService.saveMessage(userMsg, conversationId: conversationId);
       }
 
       if (!mounted) return;
 
+      // 6. Gửi tin nhắn và tệp đến AI.
       await _regenerateFrom(
         _messages.length - 1,
         systemPromptOverride: systemPromptToSend,
@@ -663,9 +819,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (hasUpdate && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Đã tự động cập nhật bộ quy tắc ATL mới nhất!',
-          ),
+          content: Text('Đã tự động cập nhật bộ quy tắc ATL mới nhất!'),
           duration: Duration(seconds: 2),
         ),
       );
@@ -695,8 +849,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
     _scrollToBottom();
 
-    if (!kIsWeb) {
-      _dbService.saveMessage(assistantMsg);
+    if (!kIsWeb && _currentConversationId != null) {
+      await _dbService.saveMessage(
+        assistantMsg,
+        conversationId: _currentConversationId!,
+      );
     }
 
     _typingQueue.clear();
@@ -705,9 +862,8 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       final historyToSend = _messages
           .sublist(0, assistantIndex)
-          .where((m) => m.content.isNotEmpty)
+          .where((m) => m.content.isNotEmpty || m.attachments.isNotEmpty)
           .toList();
-
       await for (final chunk in _aiManager!.sendStream(
         historyToSend,
         systemPrompt: systemPromptOverride,
@@ -720,28 +876,28 @@ class _ChatScreenState extends State<ChatScreen> {
       }
 
       while (_isTyping) {
-        await Future.delayed(
-          const Duration(milliseconds: 50),
-        );
+        await Future.delayed(const Duration(milliseconds: 50));
       }
 
       if (!kIsWeb) {
         await _dbService.saveMessage(
           _messages[assistantIndex],
+          conversationId: _currentConversationId!,
         );
       }
     } catch (e) {
       if (mounted) {
-        final errorMsg = _messages[assistantIndex].copyWith(
-          content: 'Lỗi: $e',
-        );
+        final errorMsg = _messages[assistantIndex].copyWith(content: 'Lỗi: $e');
 
         setState(() {
           _messages[assistantIndex] = errorMsg;
         });
 
         if (!kIsWeb) {
-          await _dbService.saveMessage(errorMsg);
+          await _dbService.saveMessage(
+            errorMsg,
+            conversationId: _currentConversationId!,
+          );
         }
       }
     }
@@ -762,10 +918,7 @@ class _ChatScreenState extends State<ChatScreen> {
             _messages[i].content,
           );
 
-          await _regenerateFrom(
-            i,
-            systemPromptOverride: sysPrompt,
-          );
+          await _regenerateFrom(i, systemPromptOverride: sysPrompt);
 
           i += 2;
           continue;
@@ -785,12 +938,18 @@ class _ChatScreenState extends State<ChatScreen> {
   // ============================================================
 
   Future<void> _clearHistory() async {
+    final id = _currentConversationId;
+    if (id == null) {
+      _startNewChat();
+      return;
+    }
+
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Xóa lịch sử?'),
+        title: const Text('Xóa cuộc trò chuyện?'),
         content: const Text(
-          'Toàn bộ cuộc trò chuyện sẽ bị xóa vĩnh viễn.',
+          'Toàn bộ tin nhắn trong cuộc trò chuyện này sẽ bị xóa vĩnh viễn.',
         ),
         actions: [
           TextButton(
@@ -804,14 +963,11 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
     );
-
-    if (confirm == true) {
-      if (!kIsWeb) {
-        await _dbService.clearAll();
-      }
-
-      setState(() => _messages.clear());
-    }
+    if (confirm != true || kIsWeb) return;
+    await _dbService.deleteConversation(id);
+    if (!mounted) return;
+    _startNewChat();
+    await _refreshConversations();
   }
 
   // ============================================================
@@ -836,9 +992,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _scrollToBottom();
       }
 
-      await Future.delayed(
-        const Duration(milliseconds: 20),
-      );
+      await Future.delayed(const Duration(milliseconds: 20));
     }
 
     _isTyping = false;
@@ -864,25 +1018,105 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isWaitingFirstChunk = _sending &&
+    final isWaitingFirstChunk =
+        _sending &&
         _messages.isNotEmpty &&
         _messages.last.role == ChatRole.assistant &&
         _messages.last.content.isEmpty;
+    final isDesktop = MediaQuery.sizeOf(context).width >= 850;
+
+    final chatBody = Column(
+      children: [
+        Expanded(
+          child: _messages.isEmpty
+              ? const Center(
+                  child: Text(
+                    'Nhập API key ở Settings, sau đó bắt đầu chat.',
+                    textAlign: TextAlign.center,
+                  ),
+                )
+              : ListView.builder(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  itemCount: _messages.length + (isWaitingFirstChunk ? 1 : 0),
+                  itemBuilder: (_, i) {
+                    if (isWaitingFirstChunk && i == _messages.length) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 16,
+                        ),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      );
+                    }
+                    final msg = _messages[i];
+                    return RepaintBoundary(
+                      child: MessageBubble(
+                        message: msg,
+                        onEdit:
+                            msg.role == ChatRole.user &&
+                                !_sending &&
+                                _editingIndex == null
+                            ? () => _handleEditMessage(i)
+                            : null,
+                      ),
+                    );
+                  },
+                ),
+        ),
+        Composer(
+          onSend: _send,
+          enabled: !_sending,
+          initialText: _editingText,
+          onClearInitialText: () => _editingText = null,
+        ),
+      ],
+    );
+
+    final currentConversation = _conversations.where(
+      (c) => c.id == _currentConversationId,
+    );
+    final currentTitle = currentConversation.isEmpty
+        ? AppConstants.appName
+        : currentConversation.first.title;
 
     return Scaffold(
+      drawer: isDesktop
+          ? null
+          : Drawer(
+              width: 300,
+              child: _buildConversationSidebar(
+                closeDrawer: () => Navigator.of(context).pop(),
+              ),
+            ),
       appBar: AppBar(
-        title: const Text('Alpha_AI'),
+        leading: isDesktop
+            ? null
+            : Builder(
+                builder: (context) => IconButton(
+                  tooltip: 'Danh sách hội thoại',
+                  icon: const Icon(Icons.menu),
+                  onPressed: () => Scaffold.of(context).openDrawer(),
+                ),
+              ),
+        title: Text(currentTitle),
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(side: BorderSide.none),
         actions: [
-          // CHỌN AI MODEL
           TextButton.icon(
             onPressed: _sending ? null : _openModelSelector,
             icon: const Icon(Icons.memory_rounded),
-            label: Text(
-              _aiMode == AiMode.auto ? 'Auto' : 'Manual',
-            ),
+            label: Text(_aiMode == AiMode.auto ? 'Auto' : 'Manual'),
           ),
-
-          // ĐỔI GIAO DIỆN
           ValueListenableBuilder<AppThemeMode>(
             valueListenable: ThemeManager().themeMode,
             builder: (context, mode, _) {
@@ -891,7 +1125,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 AppThemeMode.dark => Icons.dark_mode_rounded,
                 AppThemeMode.gray => Icons.contrast_rounded,
               };
-
               return IconButton(
                 tooltip: switch (mode) {
                   AppThemeMode.light => 'Light Mode',
@@ -905,21 +1138,16 @@ class _ChatScreenState extends State<ChatScreen> {
                     AppThemeMode.dark => AppThemeMode.gray,
                     AppThemeMode.gray => AppThemeMode.light,
                   };
-
                   ThemeManager().setTheme(nextMode);
                 },
               );
             },
           ),
-
-          // XÓA LỊCH SỬ
           IconButton(
-            tooltip: 'Xóa lịch sử',
+            tooltip: 'Xóa cuộc trò chuyện',
             icon: const Icon(Icons.delete_outline),
             onPressed: _messages.isEmpty ? null : _clearHistory,
           ),
-
-          // SETTINGS
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings),
@@ -927,67 +1155,15 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ],
       ),
-
-      // CHAT BODY
-      body: Column(
-        children: [
-          Expanded(
-            child: _messages.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Nhập API key ở Settings, sau đó bắt đầu chat.',
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                : ListView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                    ),
-                    itemCount: _messages.length + (isWaitingFirstChunk ? 1 : 0),
-                    itemBuilder: (_, i) {
-                      if (isWaitingFirstChunk && i == _messages.length) {
-                        return const Padding(
-                          padding: EdgeInsets.symmetric(
-                            vertical: 12,
-                            horizontal: 16,
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-
-                      final msg = _messages[i];
-
-                      return RepaintBoundary(
-                        child: MessageBubble(
-                          message: msg,
-                          onEdit: msg.role == ChatRole.user &&
-                                  !_sending &&
-                                  _editingIndex == null
-                              ? () => _handleEditMessage(i)
-                              : null,
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          Composer(
-            onSend: _send,
-            enabled: !_sending,
-            initialText: _editingText,
-            onClearInitialText: () => _editingText = null,
-          ),
-        ],
-      ),
+      body: isDesktop
+          ? Row(
+              children: [
+                SizedBox(width: 290, child: _buildConversationSidebar()),
+                const VerticalDivider(width: 1),
+                Expanded(child: chatBody),
+              ],
+            )
+          : chatBody,
     );
   }
 }

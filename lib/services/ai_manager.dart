@@ -1,5 +1,6 @@
-import 'dart:async';
+import 'package:flutter/foundation.dart';
 
+import '../core/constants.dart';
 import '../models/chat_message.dart';
 import 'ai_client.dart';
 import 'googleai_client.dart';
@@ -7,16 +8,7 @@ import 'googleai_client.dart';
 enum AiMode { auto, manual }
 
 class AiManager implements AiClient {
-  static const List<String> freeModels = [
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
-    'gemini-2.5-flash-lite',
-    'gemini-3-flash',
-    'gemini-3.6-flash',
-    'gemini-3.7-flash',
-    'gemini-3.8-flash',
-    'gemini-4-hydrogen',
-  ];
+  static const List<String> freeModels = AiConstants.freeModels;
 
   final String apiKey;
   final AiMode mode;
@@ -24,30 +16,26 @@ class AiManager implements AiClient {
 
   final List<GoogleAiClient> _clients;
 
-  // Chỉ khởi tạo khi dùng Manual.
+  // Chỉ sử dụng trong Manual mode.
   late final GoogleAiClient _manualClient = GoogleAiClient(
     apiKey: apiKey,
     model: manualModel!,
-    firstChunkTimeout: const Duration(seconds: 10),
+    firstChunkTimeout: AiConstants.manualFirstChunkTimeout,
   );
 
   String? _activeModel;
   String? _preferredModel;
 
-  AiManager({
-    required this.apiKey,
-    this.mode = AiMode.auto,
-    this.manualModel,
-  }) : _clients = freeModels
-            .map(
-              (model) => GoogleAiClient(
-                apiKey: apiKey,
-                model: model,
-              ),
-            )
-            .toList() {
+  AiManager({required this.apiKey, this.mode = AiMode.auto, this.manualModel})
+    : _clients = freeModels
+          .map((model) => GoogleAiClient(apiKey: apiKey, model: model))
+          .toList() {
+    if (apiKey.trim().isEmpty) {
+      throw ArgumentError('API key must not be empty.');
+    }
+
     if (mode == AiMode.manual &&
-        (manualModel == null || manualModel!.isEmpty)) {
+        (manualModel == null || manualModel!.trim().isEmpty)) {
       throw ArgumentError('Manual mode requires a model name.');
     }
   }
@@ -58,8 +46,13 @@ class AiManager implements AiClient {
 
   int get modelCount => freeModels.length;
 
-  // Giữ nguyên điều kiện fallback cũ.
+  /// Xác định các lỗi cho phép Auto chuyển sang model tiếp theo.
   bool _shouldFallback(Object error) {
+    // Timeout riêng từ GoogleAiClient.
+    if (error is AiRequestTimeoutException) {
+      return true;
+    }
+
     final message = error.toString().toLowerCase();
 
     return message.contains('429') ||
@@ -77,6 +70,7 @@ class AiManager implements AiClient {
         message.contains('not supported');
   }
 
+  /// Đưa model thành công gần nhất lên đầu danh sách thử.
   List<int> _getAttemptOrder() {
     final preferredIndex = freeModels.indexOf(_preferredModel ?? '');
 
@@ -86,11 +80,14 @@ class AiManager implements AiClient {
 
     return [
       preferredIndex,
-      ...List.generate(_clients.length, (index) => index)
-          .where((index) => index != preferredIndex),
+      ...List.generate(
+        _clients.length,
+        (index) => index,
+      ).where((index) => index != preferredIndex),
     ];
   }
 
+  /// Gửi yêu cầu bằng model được chọn thủ công.
   Stream<String> _sendManual(
     List<ChatMessage> messages, {
     String? systemPrompt,
@@ -110,12 +107,14 @@ class AiManager implements AiClient {
         yield chunk;
       }
 
-      print(
+      debugPrint(
         '[AI] $manualModel - Completed: '
         '${stopwatch.elapsedMilliseconds} ms',
       );
     } catch (error) {
-      print(
+      _activeModel = null;
+
+      debugPrint(
         '[AI] $manualModel - Failed after '
         '${stopwatch.elapsedMilliseconds} ms: $error',
       );
@@ -124,6 +123,7 @@ class AiManager implements AiClient {
     }
   }
 
+  /// Tự động thử lần lượt các model.
   Stream<String> _sendAuto(
     List<ChatMessage> messages, {
     String? systemPrompt,
@@ -155,7 +155,7 @@ class AiManager implements AiClient {
           if (!loggedFirstChunk) {
             loggedFirstChunk = true;
 
-            print(
+            debugPrint(
               '[AI] $model - First token: '
               '${stopwatch.elapsedMilliseconds} ms',
             );
@@ -164,25 +164,33 @@ class AiManager implements AiClient {
           yield chunk;
         }
 
-        print(
+        debugPrint(
           '[AI] $model - Completed: '
           '${stopwatch.elapsedMilliseconds} ms',
         );
 
         return;
       } catch (error) {
-        print(
+        debugPrint(
           '[AI] $model - Failed after '
           '${stopwatch.elapsedMilliseconds} ms: $error',
         );
 
         errors.add('$model: $error');
 
-        // Không fallback nếu đã có một phần câu trả lời.
-        if (receivedChunk) rethrow;
+        // Không fallback nếu đã nhận một phần nội dung.
+        if (receivedChunk) {
+          rethrow;
+        }
 
-        // Giữ nguyên logic fallback cũ.
-        if (!_shouldFallback(error)) rethrow;
+        // Chỉ fallback với các lỗi được cho phép.
+        if (!_shouldFallback(error)) {
+          _activeModel = null;
+          rethrow;
+        }
+
+        // Chuẩn bị thử model tiếp theo.
+        _activeModel = null;
       }
     }
 
@@ -200,15 +208,9 @@ class AiManager implements AiClient {
     String? systemPrompt,
   }) {
     if (mode == AiMode.manual) {
-      return _sendManual(
-        messages,
-        systemPrompt: systemPrompt,
-      );
+      return _sendManual(messages, systemPrompt: systemPrompt);
     }
 
-    return _sendAuto(
-      messages,
-      systemPrompt: systemPrompt,
-    );
+    return _sendAuto(messages, systemPrompt: systemPrompt);
   }
 }

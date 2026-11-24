@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../../models/conversation.dart';
 
+typedef RenameConversationCallback = void Function(String id, String title);
+
 class ConversationSidebar extends StatefulWidget {
   final List<Conversation> conversations;
   final String? selectedConversationId;
+
   final VoidCallback onNewChat;
   final ValueChanged<Conversation> onSelect;
-  final void Function(String id, String title) onRename;
+  final RenameConversationCallback onRename;
   final ValueChanged<Conversation> onArchive;
   final ValueChanged<Conversation> onPin;
   final ValueChanged<Conversation> onDelete;
@@ -29,7 +32,8 @@ class ConversationSidebar extends StatefulWidget {
 }
 
 class _ConversationSidebarState extends State<ConversationSidebar> {
-  final _searchController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
+
   bool _showArchived = false;
   String _query = '';
 
@@ -40,44 +44,62 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
   }
 
   List<Conversation> get _filteredConversations {
-    final query = _query.trim().toLowerCase();
     return widget.conversations.where((conversation) {
-      if (conversation.isArchived != _showArchived) return false;
-      return query.isEmpty || conversation.title.toLowerCase().contains(query);
+      if (conversation.isArchived != _showArchived) {
+        return false;
+      }
+
+      if (_query.trim().isEmpty) return true;
+
+      return conversation.title.toLowerCase().contains(
+        _query.trim().toLowerCase(),
+      );
     }).toList();
   }
 
   Future<void> _renameConversation(Conversation conversation) async {
     final controller = TextEditingController(text: conversation.title);
-    final title = await showDialog<String>(
+
+    final newTitle = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Đổi tên cuộc trò chuyện'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 80,
-          decoration: const InputDecoration(
-            hintText: 'Tên cuộc trò chuyện',
-            border: OutlineInputBorder(),
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Đổi tên cuộc trò chuyện'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLength: 80,
+            decoration: const InputDecoration(
+              hintText: 'Tên cuộc trò chuyện',
+              border: OutlineInputBorder(),
+            ),
+            onSubmitted: (value) {
+              Navigator.pop(dialogContext, value);
+            },
           ),
-          onSubmitted: (value) => Navigator.pop(dialogContext, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Hủy'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
-            child: const Text('Lưu'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Hủy'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, controller.text);
+              },
+              child: const Text('Lưu'),
+            ),
+          ],
+        );
+      },
     );
+
     controller.dispose();
-    if (title == null || title.trim().isEmpty) return;
-    widget.onRename(conversation.id, title.trim());
+
+    if (newTitle == null || newTitle.trim().isEmpty) {
+      return;
+    }
+
+    widget.onRename(conversation.id, newTitle.trim());
   }
 
   Future<void> _confirmDelete(Conversation conversation) async {
@@ -86,48 +108,59 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Xóa cuộc trò chuyện?'),
         content: Text(
-          'Toàn bộ tin nhắn trong "${conversation.title}" sẽ bị xóa vĩnh viễn.',
+          'Toàn bộ tin nhắn trong "${conversation.title}" '
+          'sẽ bị xóa vĩnh viễn.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
+            onPressed: () {
+              Navigator.pop(dialogContext, false);
+            },
             child: const Text('Hủy'),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
             ),
-            onPressed: () => Navigator.pop(dialogContext, true),
+            onPressed: () {
+              Navigator.pop(dialogContext, true);
+            },
             child: const Text('Xóa'),
           ),
         ],
       ),
     );
-    if (confirmed == true) widget.onDelete(conversation);
+
+    if (confirmed == true) {
+      widget.onDelete(conversation);
+    }
   }
 
-  Widget _sectionTitle(String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
-    child: Text(
-      title,
-      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-        fontWeight: FontWeight.w600,
+  Widget _sectionTitle(String title) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _conversationTile(Conversation conversation) {
     final selected = conversation.id == widget.selectedConversationId;
+
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       child: Material(
-        color: selected
-            ? Theme.of(context).colorScheme.secondaryContainer
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        color: selected ? colorScheme.secondaryContainer : Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           onTap: () => widget.onSelect(conversation),
           child: Padding(
             padding: const EdgeInsets.only(
@@ -143,7 +176,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                       ? Icons.push_pin_outlined
                       : Icons.chat_bubble_outline,
                   size: 17,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  color: colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -151,22 +184,31 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     conversation.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 ),
                 PopupMenuButton<String>(
                   tooltip: 'Tùy chọn',
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+
+                  elevation: 8,
                   icon: const Icon(Icons.more_horiz, size: 20),
                   onSelected: (action) {
                     switch (action) {
                       case 'rename':
                         _renameConversation(conversation);
                         break;
+
                       case 'pin':
                         widget.onPin(conversation);
                         break;
+
                       case 'archive':
                         widget.onArchive(conversation);
                         break;
+
                       case 'delete':
                         _confirmDelete(conversation);
                         break;
@@ -229,24 +271,49 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
   @override
   Widget build(BuildContext context) {
     final conversations = _filteredConversations;
+
     final pinned = conversations.where((item) => item.isPinned).toList();
+
     final recent = conversations.where((item) => !item.isPinned).toList();
 
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Material(
-      color: Theme.of(context).colorScheme.surface,
+      color: colorScheme.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.only(
+          topRight: Radius.circular(20),
+          bottomRight: Radius.circular(20),
+        ),
+      ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
-              child: Text(
-                'Alpha_AI',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Alpha_AI',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tìm kiếm',
+                    onPressed: () {
+                      FocusScope.of(context).requestFocus(FocusNode());
+                    },
+                    icon: const Icon(Icons.search),
+                  ),
+                ],
               ),
             ),
+
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: FilledButton.tonalIcon(
@@ -262,11 +329,14 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 ),
               ),
             ),
+
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
               child: TextField(
                 controller: _searchController,
-                onChanged: (value) => setState(() => _query = value),
+                onChanged: (value) {
+                  setState(() => _query = value);
+                },
                 decoration: InputDecoration(
                   hintText: 'Tìm cuộc trò chuyện',
                   prefixIcon: const Icon(Icons.search, size: 19),
@@ -281,11 +351,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         ),
                   isDense: true,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
               ),
             ),
+
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: SegmentedButton<bool>(
@@ -302,11 +373,15 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                   ),
                 ],
                 selected: {_showArchived},
-                onSelectionChanged: (selection) =>
-                    setState(() => _showArchived = selection.first),
+                onSelectionChanged: (selection) {
+                  setState(() {
+                    _showArchived = selection.first;
+                  });
+                },
                 showSelectedIcon: false,
               ),
             ),
+
             Expanded(
               child: conversations.isEmpty
                   ? Center(

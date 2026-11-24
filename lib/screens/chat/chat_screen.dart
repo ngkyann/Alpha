@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import '../../services/attachment/attachment_service.dart';
 import '../../core/constants.dart';
 import '../../models/chat_message.dart';
+import '../../models/attachment.dart';
 import '../../models/conversation.dart';
 import 'widgets/conversation_sidebar.dart';
 import '../../services/settings_service.dart';
@@ -69,6 +73,48 @@ class _ChatScreenState extends State<ChatScreen> {
       localAi.initModelFromAssets().then((_) {
         if (mounted) setState(() {});
       });
+    }
+  }
+
+  // ============================================================
+  // DOWNLOAD ATTACHMENTS
+  // ============================================================
+
+  Future<void> _downloadAttachment(Attachment attachment) async {
+    try {
+      final source = File(attachment.path);
+
+      if (!await source.exists()) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Không tìm thấy tệp: ${attachment.name}')),
+        );
+        return;
+      }
+
+      final bytes = await source.readAsBytes();
+      if (!mounted) return;
+
+      final savedUri = await FilePicker.saveFile(
+        dialogTitle: 'Lưu tệp đính kèm',
+        fileName: attachment.name,
+        bytes: bytes,
+        mimeType: attachment.mimeType ?? 'application/octet-stream',
+      );
+
+      if (!mounted || savedUri == null) return;
+
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Đã lưu tệp: ${attachment.name}')));
+    } catch (error, stackTrace) {
+      debugPrint('[Chat] Download attachment error: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Không thể tải tệp: $error')));
     }
   }
 
@@ -1066,6 +1112,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                 _editingIndex == null
                             ? () => _handleEditMessage(i)
                             : null,
+                        onDownloadAttachment: _downloadAttachment,
                       ),
                     );
                   },

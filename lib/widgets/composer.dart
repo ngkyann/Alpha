@@ -28,196 +28,264 @@ class Composer extends StatefulWidget {
 
 class _ComposerState extends State<Composer> {
   final _controller = TextEditingController();
+  final _focusNode = FocusNode();
   final List<PlatformFile> _selectedFiles = [];
+
+  bool get _canSubmit =>
+      widget.enabled &&
+      (_controller.text.trim().isNotEmpty || _selectedFiles.isNotEmpty);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onChanged);
+  }
 
   @override
   void didUpdateWidget(covariant Composer oldWidget) {
     super.didUpdateWidget(oldWidget);
-
     if (widget.initialText != null &&
         widget.initialText != oldWidget.initialText) {
-      _controller.text = widget.initialText!;
-      _controller.selection = TextSelection.fromPosition(
-        TextPosition(offset: _controller.text.length),
+      _controller.value = TextEditingValue(
+        text: widget.initialText!,
+        selection: TextSelection.collapsed(offset: widget.initialText!.length),
       );
       widget.onClearInitialText?.call();
+      _focusNode.requestFocus();
     }
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _pickFiles() async {
     if (!widget.enabled) return;
-
-    final files = await FilePicker.pickFiles();
-
-    if (!mounted || files.isEmpty) return;
+    final result = await FilePicker.pickFiles();
+    if (!mounted || result.isEmpty) return;
 
     setState(() {
-      for (final file in files) {
-        final alreadySelected = _selectedFiles.any(
+      for (final file in result) {
+        final duplicate = _selectedFiles.any(
           (item) => item.path == file.path && item.name == file.name,
         );
-
-        if (!alreadySelected) {
-          _selectedFiles.add(file);
-        }
+        if (!duplicate) _selectedFiles.add(file);
       }
     });
   }
 
   void _removeFile(int index) {
-    setState(() {
-      _selectedFiles.removeAt(index);
-    });
+    setState(() => _selectedFiles.removeAt(index));
   }
 
   void _submit() {
-    final text = _controller.text.trim();
-
-    if (!widget.enabled || (text.isEmpty && _selectedFiles.isEmpty)) {
-      return;
-    }
-
+    if (!_canSubmit) return;
     widget.onSend(
-      ComposerSubmission(text: text, files: List.unmodifiable(_selectedFiles)),
+      ComposerSubmission(
+        text: _controller.text.trim(),
+        files: List.unmodifiable(_selectedFiles),
+      ),
     );
-
     _controller.clear();
-
-    setState(() {
-      _selectedFiles.clear();
-    });
+    setState(_selectedFiles.clear);
   }
 
   String _formatSize(int? bytes) {
-    if (bytes == null) return 'Không rõ dung lượng';
+    if (bytes == null) return 'Dung lượng không rõ';
     if (bytes < 1024) return '$bytes B';
-
     if (bytes < 1024 * 1024) {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
     }
-
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  IconData _fileIcon(String name) {
+    final ext = name.split('.').last.toLowerCase();
+    return switch (ext) {
+      'pdf' => Icons.picture_as_pdf_rounded,
+      'doc' || 'docx' || 'txt' || 'md' => Icons.description_rounded,
+      'xls' || 'xlsx' || 'csv' => Icons.table_chart_rounded,
+      'ppt' || 'pptx' => Icons.slideshow_rounded,
+      'png' || 'jpg' || 'jpeg' || 'webp' || 'gif' => Icons.image_rounded,
+      _ => Icons.insert_drive_file_rounded,
+    };
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_onChanged);
     _controller.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
 
     return SafeArea(
+      top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_selectedFiles.isNotEmpty)
-              SizedBox(
-                height: 76,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _selectedFiles.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final file = _selectedFiles[index];
-
-                    return Container(
-                      width: 190,
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.insert_drive_file_outlined,
-                            color: colors.primary,
-                            size: 28,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  file.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                Text(
-                                  _formatSize(file.lengthSync()),
-                                  style: Theme.of(context).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: widget.enabled
-                                ? () => _removeFile(index)
-                                : null,
-                            icon: const Icon(Icons.close, size: 18),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1040),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  onPressed: widget.enabled ? _pickFiles : null,
-                  icon: const Icon(Icons.attach_file),
-                  tooltip: 'Đính kèm tệp',
-                ),
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    minLines: 1,
-                    maxLines: 5,
-                    enabled: widget.enabled,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      hintText: 'Nhập tin nhắn...',
-                      filled: true,
-                      fillColor: colors.surface,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(24),
-                        borderSide: BorderSide.none,
-                      ),
+                if (_selectedFiles.isNotEmpty) ...[
+                  SizedBox(
+                    height: 76,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _selectedFiles.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) {
+                        final file = _selectedFiles[index];
+                        return Container(
+                          width: 220,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: colors.outlineVariant),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _fileIcon(file.name),
+                                color: colors.primary,
+                                size: 25,
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      file.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                    FutureBuilder<int?>(
+                                      future: file.length(),
+                                      builder: (context, snapshot) {
+                                        return Text(
+                                          _formatSize(snapshot.data),
+                                          style: theme.textTheme.bodySmall,
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Bỏ tệp',
+                                onPressed: widget.enabled
+                                    ? () => _removeFile(index)
+                                    : null,
+                                icon: const Icon(Icons.close_rounded, size: 17),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ),
+                  const SizedBox(height: 8),
+                ],
+                Container(
+                  padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: _focusNode.hasFocus
+                          ? colors.primary.withOpacity(0.75)
+                          : colors.outlineVariant,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(
+                          theme.brightness == Brightness.dark ? 0.12 : 0.045,
+                        ),
+                        blurRadius: 18,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      IconButton(
+                        tooltip: 'Đính kèm tệp',
+                        onPressed: widget.enabled ? _pickFiles : null,
+                        icon: const Icon(Icons.add_rounded),
+                        style: IconButton.styleFrom(
+                          foregroundColor: colors.onSurfaceVariant,
+                        ),
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          minLines: 1,
+                          maxLines: 6,
+                          enabled: widget.enabled,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: (_) => _submit(),
+                          decoration: const InputDecoration(
+                            hintText: 'Nhắn tin cho Alpha_AI...',
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 13,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: IconButton.filled(
+                          tooltip: 'Gửi tin nhắn',
+                          onPressed: _canSubmit ? _submit : null,
+                          icon: const Icon(Icons.arrow_upward_rounded),
+                          style: IconButton.styleFrom(
+                            backgroundColor: colors.primary,
+                            foregroundColor: colors.onPrimary,
+                            disabledBackgroundColor:
+                                colors.surfaceContainerHighest,
+                            disabledForegroundColor: colors.onSurfaceVariant,
+                            fixedSize: const Size(42, 42),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed:
-                      widget.enabled &&
-                          (_controller.text.trim().isNotEmpty ||
-                              _selectedFiles.isNotEmpty)
-                      ? _submit
-                      : null,
-                  icon: const Icon(Icons.send),
+                const SizedBox(height: 5),
+                Text(
+                  'Alpha_AI có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
                 ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );

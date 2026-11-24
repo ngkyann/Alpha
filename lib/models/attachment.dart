@@ -1,12 +1,24 @@
 enum AttachmentType { image, document, file }
 
+/// Nguồn tạo ra tệp đính kèm.
+enum AttachmentSource { user, assistant }
+
 class Attachment {
   final String id;
   final String name;
+
+  /// Đường dẫn lưu trữ thực tế của file.
   final String path;
+
   final AttachmentType type;
   final String? mimeType;
   final int? size;
+
+  /// Người dùng gửi hoặc AI tạo ra.
+  final AttachmentSource source;
+
+  /// Thời điểm tạo attachment.
+  final DateTime? createdAt;
 
   const Attachment({
     required this.id,
@@ -15,16 +27,19 @@ class Attachment {
     required this.type,
     this.mimeType,
     this.size,
+    this.source = AttachmentSource.user,
+    this.createdAt,
   });
 
-  /// Kiểm tra tệp có phải hình ảnh hay không.
   bool get isImage => type == AttachmentType.image;
 
-  /// Kiểm tra tệp có phải tài liệu hay không.
   bool get isDocument => type == AttachmentType.document;
 
-  /// Kiểm tra tệp có phải tệp thông thường hay không.
   bool get isFile => type == AttachmentType.file;
+
+  bool get isGenerated => source == AttachmentSource.assistant;
+
+  bool get isUserUploaded => source == AttachmentSource.user;
 
   /// Chuyển Attachment thành Map để lưu trữ.
   Map<String, dynamic> toMap() {
@@ -35,11 +50,16 @@ class Attachment {
       'type': type.name,
       'mimeType': mimeType,
       'size': size,
+      'source': source.name,
+      'createdAt': createdAt?.millisecondsSinceEpoch,
     };
   }
 
   /// Tạo Attachment từ Map.
+  /// Tương thích với dữ liệu cũ chưa có source và createdAt.
   factory Attachment.fromMap(Map<String, dynamic> map) {
+    final sourceName = map['source'] as String?;
+
     return Attachment(
       id: map['id'] as String,
       name: map['name'] as String,
@@ -49,7 +69,16 @@ class Attachment {
         orElse: () => AttachmentType.file,
       ),
       mimeType: map['mimeType'] as String?,
-      size: map['size'] as int?,
+      size: (map['size'] as num?)?.toInt(),
+      source: AttachmentSource.values.firstWhere(
+        (value) => value.name == sourceName,
+        orElse: () => AttachmentSource.user,
+      ),
+      createdAt: map['createdAt'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              (map['createdAt'] as num).toInt(),
+            ),
     );
   }
 
@@ -60,14 +89,21 @@ class Attachment {
     AttachmentType? type,
     String? mimeType,
     int? size,
+    AttachmentSource? source,
+    DateTime? createdAt,
+    bool clearMimeType = false,
+    bool clearSize = false,
+    bool clearCreatedAt = false,
   }) {
     return Attachment(
       id: id,
       name: name ?? this.name,
       path: path ?? this.path,
       type: type ?? this.type,
-      mimeType: mimeType ?? this.mimeType,
-      size: size ?? this.size,
+      mimeType: clearMimeType ? null : mimeType ?? this.mimeType,
+      size: clearSize ? null : size ?? this.size,
+      source: source ?? this.source,
+      createdAt: clearCreatedAt ? null : createdAt ?? this.createdAt,
     );
   }
 }

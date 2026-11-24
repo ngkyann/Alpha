@@ -14,8 +14,14 @@ import '../core/theme_manager.dart';
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback? onEdit;
+  final Future<void> Function(Attachment attachment)? onDownloadAttachment;
 
-  const MessageBubble({super.key, required this.message, this.onEdit});
+  const MessageBubble({
+    super.key,
+    required this.message,
+    this.onEdit,
+    this.onDownloadAttachment,
+  });
 
   Future<void> _copy(
     BuildContext context,
@@ -74,10 +80,11 @@ class MessageBubble extends StatelessWidget {
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
+        // Tin nhắn người dùng gọn hơn; phản hồi AI có thêm không gian đọc.
         width: isUser ? null : double.infinity,
         margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.92,
+          maxWidth: MediaQuery.of(context).size.width * (isUser ? 0.72 : 0.88),
         ),
         child: Column(
           crossAxisAlignment: isUser
@@ -85,19 +92,28 @@ class MessageBubble extends StatelessWidget {
               : CrossAxisAlignment.start,
           children: [
             // ATTACHMENTS
+            // Align positions the intrinsic-width Wrap against the full
+            // available width. A Row + Flexible can leave the Wrap at the
+            // left when its child only takes its intrinsic width.
             if (message.attachments.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
-                  children: message.attachments
-                      .map(
-                        (attachment) =>
-                            _AttachmentPreview(attachment: attachment),
-                      )
-                      .toList(),
+              SizedBox(
+                width: double.infinity,
+                child: Align(
+                  alignment: isUser
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.start,
+                    children: message.attachments.map((attachment) {
+                      return _AttachmentPreview(
+                        attachment: attachment,
+                        onDownload: onDownloadAttachment,
+                        alignRight: isUser,
+                      );
+                    }).toList(),
+                  ),
                 ),
               ),
 
@@ -168,8 +184,14 @@ class MessageBubble extends StatelessWidget {
 
 class _AttachmentPreview extends StatelessWidget {
   final Attachment attachment;
+  final Future<void> Function(Attachment attachment)? onDownload;
+  final bool alignRight;
 
-  const _AttachmentPreview({required this.attachment});
+  const _AttachmentPreview({
+    required this.attachment,
+    this.onDownload,
+    this.alignRight = false,
+  });
 
   String _formatSize(int? size) {
     if (size == null) return '';
@@ -205,17 +227,29 @@ class _AttachmentPreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (attachment.isImage) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: Image.file(
-          File(attachment.path),
-          width: 180,
-          height: 140,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) {
-            return _fileCard(context);
-          },
-        ),
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: alignRight
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.file(
+              File(attachment.path),
+              width: 180,
+              height: 140,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return _fileCard(context);
+              },
+            ),
+          ),
+          if (onDownload != null) ...[
+            const SizedBox(height: 2),
+            _downloadButton(context),
+          ],
+        ],
       );
     }
 
@@ -227,7 +261,7 @@ class _AttachmentPreview extends StatelessWidget {
     final size = _formatSize(attachment.size);
 
     return Container(
-      constraints: const BoxConstraints(maxWidth: 220),
+      constraints: const BoxConstraints(maxWidth: 260),
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest,
@@ -259,10 +293,27 @@ class _AttachmentPreview extends StatelessWidget {
                 ),
                 if (size.isNotEmpty)
                   Text(size, style: theme.textTheme.bodySmall),
+                if (onDownload != null) _downloadButton(context),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _downloadButton(BuildContext context) {
+    return Align(
+      alignment: alignRight ? Alignment.centerRight : Alignment.centerLeft,
+      child: TextButton.icon(
+        onPressed: onDownload == null ? null : () => onDownload!(attachment),
+        icon: const Icon(Icons.download_outlined, size: 16),
+        label: const Text('Tải xuống'),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
       ),
     );
   }

@@ -10,11 +10,17 @@ enum AiMode { auto, manual }
 class AiManager implements AiClient {
   static const List<String> freeModels = AiConstants.freeModels;
 
+  /// Thời gian tạm ngưng model sau lỗi tạm thời.
+  static const Duration modelCooldownDuration = Duration(minutes: 1);
+
   final String apiKey;
   final AiMode mode;
   final String? manualModel;
 
   final List<GoogleAiClient> _clients;
+
+  /// Lưu thời điểm model được phép hoạt động trở lại.
+  final Map<String, DateTime> _modelCooldowns = {};
 
   // Chỉ sử dụng trong Manual mode.
   late final GoogleAiClient _manualClient = GoogleAiClient(
@@ -46,9 +52,57 @@ class AiManager implements AiClient {
 
   int get modelCount => freeModels.length;
 
-  /// Xác định các lỗi cho phép Auto chuyển sang model tiếp theo.
+  /// Kiểm tra model có đang trong thời gian cooldown không.
+  bool isModelCoolingDown(String model) {
+    final until = _modelCooldowns[model];
+
+    if (until == null) return false;
+
+    if (!DateTime.now().isBefore(until)) {
+      _modelCooldowns.remove(model);
+      return false;
+    }
+
+    return true;
+  }
+
+  /// Thời gian còn lại của cooldown.
+  Duration? getModelCooldownRemaining(String model) {
+    final until = _modelCooldowns[model];
+
+    if (until == null) return null;
+
+    final remaining = until.difference(DateTime.now());
+
+    if (remaining <= Duration.zero) {
+      _modelCooldowns.remove(model);
+      return null;
+    }
+
+    return remaining;
+  }
+
+  /// Đánh dấu model lỗi và tạm ngưng trong một khoảng thời gian.
+  void _markModelError(String model) {
+    final until = DateTime.now().add(modelCooldownDuration);
+
+    _modelCooldowns[model] = until;
+
+    debugPrint(
+      '[AI] $model - Cooldown for '
+      '${modelCooldownDuration.inSeconds}s',
+    );
+  }
+
+  /// Xóa trạng thái cooldown khi model hoạt động thành công.
+  void _clearModelError(String model) {
+    if (_modelCooldowns.remove(model) != null) {
+      debugPrint('[AI] $model - Cooldown cleared');
+    }
+  }
+
+  /// Xác định lỗi có cho phép Auto chuyển sang model tiếp theo không.
   bool _shouldFallback(Object error) {
-    // Timeout riêng từ GoogleAiClient.
     if (error is AiRequestTimeoutException) {
       return true;
     }
@@ -70,20 +124,51 @@ class AiManager implements AiClient {
         message.contains('not supported');
   }
 
-  /// Đưa model thành công gần nhất lên đầu danh sách thử.
+  /// Chỉ cooldown các lỗi có khả năng tạm thời.
+  bool _shouldCooldown(Object error) {
+    if (error is AiRequestTimeoutException) {
+      return true;
+    }
+
+    final message = error.toString().toLowerCase();
+
+    return message.contains('429') ||
+        message.contains('resource_exhausted') ||
+        message.contains('quota exceeded') ||
+        message.contains('rate_limit') ||
+        message.contains('500') ||
+        message.contains('502') ||
+        message.contains('503') ||
+        message.contains('504') ||
+        message.contains('unavailable') ||
+        message.contains('overloaded') ||
+        message.contains('timeout') ||
+        message.contains('socketexception') ||
+        message.contains('connection reset') ||
+        message.contains('connection refused');
+  }
+
+  /// Xác định thứ tự thử model.
+  /// Model đang cooldown sẽ bị loại khỏi danh sách.
   List<int> _getAttemptOrder() {
+    final now = DateTime.now();
+
+    // Dọn các cooldown đã hết hạn.
+    _modelCooldowns.removeWhere((model, until) => !now.isBefore(until));
+
+    final availableIndexes = List.generate(_clients.length, (index) => index)
+        .where((index) => !_modelCooldowns.containsKey(freeModels[index]))
+        .toList();
+
     final preferredIndex = freeModels.indexOf(_preferredModel ?? '');
 
-    if (preferredIndex <= 0) {
-      return List.generate(_clients.length, (index) => index);
+    if (preferredIndex < 0 || !availableIndexes.contains(preferredIndex)) {
+      return availableIndexes;
     }
 
     return [
       preferredIndex,
-      ...List.generate(
-        _clients.length,
-        (index) => index,
-      ).where((index) => index != preferredIndex),
+      ...availableIndexes.where((index) => index != preferredIndex),
     ];
   }
 
@@ -132,7 +217,27 @@ class AiManager implements AiClient {
 
     _activeModel = null;
 
-    for (final index in _getAttemptOrder()) {
+    final attemptOrder = _getAttemptOrder();
+
+    if (attemptOrder.isEmpty) {
+      final coolingModels = _modelCooldowns.entries
+          .map((entry) {
+            final seconds = entry.value
+                .difference(DateTime.now())
+                .inSeconds
+                .clamp(0, 999999);
+
+            return '${entry.key}: ${seconds}s remaining';
+          })
+          .join('\n');
+
+      throw Exception(
+        'All AI models are currently in cooldown.\n'
+        '$coolingModels',
+      );
+    }
+
+    for (final index in attemptOrder) {
       final client = _clients[index];
       final model = freeModels[index];
 
@@ -152,6 +257,9 @@ class AiManager implements AiClient {
           _activeModel = model;
           _preferredModel = model;
 
+          // Model hoạt động thành công.
+          _clearModelError(model);
+
           if (!loggedFirstChunk) {
             loggedFirstChunk = true;
 
@@ -169,6 +277,7 @@ class AiManager implements AiClient {
           '${stopwatch.elapsedMilliseconds} ms',
         );
 
+        _clearModelError(model);
         return;
       } catch (error) {
         debugPrint(
@@ -189,6 +298,11 @@ class AiManager implements AiClient {
           rethrow;
         }
 
+        // Đưa model lỗi tạm thời vào cooldown.
+        if (_shouldCooldown(error)) {
+          _markModelError(model);
+        }
+
         // Chuẩn bị thử model tiếp theo.
         _activeModel = null;
       }
@@ -197,7 +311,7 @@ class AiManager implements AiClient {
     _activeModel = null;
 
     throw Exception(
-      'All configured AI models are unavailable.\n'
+      'All available AI models failed.\n'
       '${errors.join('\n')}',
     );
   }

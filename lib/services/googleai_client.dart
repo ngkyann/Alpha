@@ -7,7 +7,6 @@ import '../models/chat_message.dart';
 import '../services/attachment/file_extractor.dart';
 import 'ai_client.dart';
 
-/// Exception timeout riêng, tránh xung đột với googleai_dart.
 class AiRequestTimeoutException implements Exception {
   final String message;
   final Duration timeout;
@@ -24,14 +23,8 @@ class AiRequestTimeoutException implements Exception {
 class GoogleAiClient implements AiClient {
   final String apiKey;
   final String model;
-
-  /// Chỉ Manual mới truyền giá trị này.
-  /// Auto để null, không giới hạn thời gian chờ chunk đầu tiên.
   final Duration? firstChunkTimeout;
-
   final FileExtractor _fileExtractor;
-
-  /// Áp dụng cho cả Auto và Manual sau khi nhận chunk đầu tiên.
   static const Duration idleTimeout = AiConstants.idleTimeout;
 
   late final GoogleAIClient _client;
@@ -49,9 +42,6 @@ class GoogleAiClient implements AiClient {
 
   Future<Content?> _buildContent(ChatMessage message) async {
     final parts = <Part>[];
-
-    // Đưa tệp đính kèm lên trước nội dung yêu cầu.
-    // Gemini khuyến nghị đặt PDF trước prompt văn bản.
     for (final attachment in message.attachments) {
       if (attachment.path.trim().isEmpty) {
         throw Exception('Không có đường dẫn của tệp "${attachment.name}".');
@@ -86,7 +76,6 @@ class GoogleAiClient implements AiClient {
       }
     }
 
-    // Nội dung người dùng gửi.
     if (message.content.trim().isNotEmpty) {
       parts.add(Part.text(message.content));
     }
@@ -105,8 +94,6 @@ class GoogleAiClient implements AiClient {
     String? systemPrompt,
   }) async* {
     final contents = <Content>[];
-
-    // Thêm system prompt nếu có.
     if (systemPrompt != null && systemPrompt.isNotEmpty) {
       contents.add(Content(role: 'user', parts: [Part.text(systemPrompt)]));
 
@@ -117,8 +104,6 @@ class GoogleAiClient implements AiClient {
         ),
       );
     }
-
-    // Chuyển lịch sử hội thoại sang định dạng Gemini.
     for (final message in messages) {
       final content = await _buildContent(message);
 
@@ -139,7 +124,6 @@ class GoogleAiClient implements AiClient {
       ),
     );
 
-    // Chỉ lấy các chunk có nội dung.
     final textStream = responseStream
         .map((response) => response.text)
         .where((text) => text != null && text.isNotEmpty)
@@ -151,12 +135,6 @@ class GoogleAiClient implements AiClient {
 
     try {
       while (true) {
-        // Chunk đầu tiên:
-        // - Manual: dùng firstChunkTimeout.
-        // - Auto: null, không giới hạn.
-        //
-        // Các chunk tiếp theo:
-        // - Auto và Manual đều dùng idleTimeout.
         final Duration? timeout = receivedFirstChunk
             ? idleTimeout
             : firstChunkTimeout;
@@ -180,7 +158,6 @@ class GoogleAiClient implements AiClient {
             },
           );
         } else {
-          // Auto chờ chunk đầu tiên mà không giới hạn thời gian.
           hasNext = await iterator.moveNext();
         }
 

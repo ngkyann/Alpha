@@ -80,11 +80,10 @@ class MessageBubble extends StatelessWidget {
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
-        // Tin nhắn người dùng gọn hơn; phản hồi AI có thêm không gian đọc.
         width: isUser ? null : double.infinity,
         margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * (isUser ? 0.72 : 0.88),
+          maxWidth: MediaQuery.of(context).size.width * 0.92,
         ),
         child: Column(
           crossAxisAlignment: isUser
@@ -92,28 +91,21 @@ class MessageBubble extends StatelessWidget {
               : CrossAxisAlignment.start,
           children: [
             // ATTACHMENTS
-            // Align positions the intrinsic-width Wrap against the full
-            // available width. A Row + Flexible can leave the Wrap at the
-            // left when its child only takes its intrinsic width.
             if (message.attachments.isNotEmpty)
-              SizedBox(
-                width: double.infinity,
-                child: Align(
-                  alignment: isUser
-                      ? Alignment.centerRight
-                      : Alignment.centerLeft,
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.start,
-                    children: message.attachments.map((attachment) {
-                      return _AttachmentPreview(
-                        attachment: attachment,
-                        onDownload: onDownloadAttachment,
-                        alignRight: isUser,
-                      );
-                    }).toList(),
-                  ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
+                  children: message.attachments
+                      .map(
+                        (attachment) => _AttachmentPreview(
+                          attachment: attachment,
+                          onDownload: onDownloadAttachment,
+                        ),
+                      )
+                      .toList(),
                 ),
               ),
 
@@ -150,25 +142,28 @@ class MessageBubble extends StatelessWidget {
                     ),
             ),
 
-            // USER ACTIONS
-            if (isUser)
+            // MESSAGE ACTIONS
+            if (message.content.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 3, right: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _ActionButton(
-                      icon: Icons.copy_rounded,
-                      tooltip: 'Sao chép',
-                      onPressed: () => _copy(context, message.content),
-                    ),
-                    if (onEdit != null)
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       _ActionButton(
-                        icon: Icons.edit_outlined,
-                        tooltip: 'Chỉnh sửa',
-                        onPressed: onEdit!,
+                        icon: Icons.copy_rounded,
+                        tooltip: 'Sao chép',
+                        onPressed: () => _copy(context, message.content),
                       ),
-                  ],
+                      if (isUser && onEdit != null)
+                        _ActionButton(
+                          icon: Icons.edit_outlined,
+                          tooltip: 'Chỉnh sửa',
+                          onPressed: onEdit!,
+                        ),
+                    ],
+                  ),
                 ),
               ),
           ],
@@ -185,13 +180,8 @@ class MessageBubble extends StatelessWidget {
 class _AttachmentPreview extends StatelessWidget {
   final Attachment attachment;
   final Future<void> Function(Attachment attachment)? onDownload;
-  final bool alignRight;
 
-  const _AttachmentPreview({
-    required this.attachment,
-    this.onDownload,
-    this.alignRight = false,
-  });
+  const _AttachmentPreview({required this.attachment, this.onDownload});
 
   String _formatSize(int? size) {
     if (size == null) return '';
@@ -229,9 +219,7 @@ class _AttachmentPreview extends StatelessWidget {
     if (attachment.isImage) {
       return Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: alignRight
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
@@ -304,7 +292,7 @@ class _AttachmentPreview extends StatelessWidget {
 
   Widget _downloadButton(BuildContext context) {
     return Align(
-      alignment: alignRight ? Alignment.centerRight : Alignment.centerLeft,
+      alignment: Alignment.centerLeft,
       child: TextButton.icon(
         onPressed: onDownload == null ? null : () => onDownload!(attachment),
         icon: const Icon(Icons.download_outlined, size: 16),

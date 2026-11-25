@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../services/attachment/attachment_service.dart';
 import '../../core/constants.dart';
@@ -20,6 +23,7 @@ import '../../core/theme_manager.dart';
 import '../../core/app_dependencies.dart';
 import 'prompt_service.dart';
 import '../../services/model_discovery_service.dart';
+import '../../services/keyboard_shortcuts_service.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -31,6 +35,19 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _messages = <ChatMessage>[];
   final _scrollController = ScrollController();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _composerKey = GlobalKey<ComposerState>();
+  final _shortcutsService = KeyboardShortcutsService();
+  Map<String, String> _shortcuts = {
+    'find': 'Ctrl + F',
+    'search': 'Ctrl + K',
+    'new': 'Ctrl + N',
+    'delete': 'Ctrl + D',
+    'sidebar': 'Esc',
+    'keymap': r'Ctrl + \\',
+    'stop': 'Ctrl + Enter',
+  };
+  bool _desktopSidebarVisible = true;
   final _settings = SettingsService();
   final _dbService = DatabaseService();
   final _attachmentService = AttachmentService();
@@ -53,6 +70,11 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _isTyping = false;
   bool _sending = false;
 
+  // Quản lý stream hiện tại để nút Stop có thể hủy nhận dữ liệu.
+  StreamSubscription<String>? _generationSubscription;
+  Completer<void>? _generationCompleter;
+  bool _generationCancelled = false;
+
   String? _apiKey;
   AiManager? _aiManager;
 
@@ -62,10 +84,12 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleGlobalHardwareKey);
 
     _promptService = PromptService(atlService: _atlService);
 
     _loadKey();
+    _loadShortcuts();
     _loadConversations();
     _autoCheckAtl();
 
@@ -537,6 +561,208 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Future<void> _loadShortcuts() async {
+    final values = await _shortcutsService.load();
+    if (mounted) setState(() => _shortcuts = values);
+  }
+
+  bool _matchesShortcut(String id, KeyEvent event) {
+    final configured = _shortcuts[id];
+    if (configured == null) return false;
+    final keys = HardwareKeyboard.instance;
+    final actual = KeyboardShortcutsService.formatCombination(
+      key: KeyboardShortcutsService.normalizeKey(event.logicalKey),
+      control: keys.isControlPressed,
+      shift: keys.isShiftPressed,
+      alt: keys.isAltPressed,
+    );
+    return actual.toLowerCase() == configured.toLowerCase();
+  }
+
+  bool _handleGlobalHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    final isDesktop =
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+    if (!isDesktop) return false;
+
+    if (_matchesShortcut('stop', event)) {
+      if (_sending) _stopGeneration();
+      return true;
+    }
+    if (_matchesShortcut('new', event)) {
+      _startNewChat();
+      return true;
+    }
+    if (_matchesShortcut('delete', event)) {
+      if (_messages.isNotEmpty && !_sending) _clearHistory();
+      return true;
+    }
+    if (_matchesShortcut('find', event)) {
+      _composerKey.currentState?.pickFiles();
+      return true;
+    }
+    if (_matchesShortcut('search', event)) {
+      _showMessageSearch();
+      return true;
+    }
+    if (_matchesShortcut('keymap', event)) {
+      _showKeymap();
+      return true;
+    }
+    if (_matchesShortcut('sidebar', event)) {
+      _toggleSidebar();
+      return true;
+    }
+    return false;
+  }
+
+  void _toggleSidebar() {
+    if (!mounted) return;
+    if (MediaQuery.sizeOf(context).width >= 850) {
+      setState(() => _desktopSidebarVisible = !_desktopSidebarVisible);
+      return;
+    }
+    final scaffold = _scaffoldKey.currentState;
+    if (scaffold == null) return;
+    if (scaffold.isDrawerOpen) {
+      Navigator.of(context).pop();
+    } else {
+      scaffold.openDrawer();
+    }
+  }
+
+  Future<void> _showMessageSearch() async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final query = controller.text.trim().toLowerCase();
+          final matches = <int>[];
+          for (var i = 0; i < _messages.length; i++) {
+            if (query.isNotEmpty &&
+                _messages[i].content.toLowerCase().contains(query)) {
+              matches.add(i);
+            }
+          }
+          return AlertDialog(
+            title: const Text('Tìm tin nhắn trong cuộc trò chuyện'),
+            content: SizedBox(
+              width: 520,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: controller,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      hintText: 'Nhập nội dung cần tìm...',
+                      prefixIcon: Icon(Icons.search),
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  if (query.isNotEmpty)
+                    SizedBox(
+                      height: 280,
+                      child: matches.isEmpty
+                          ? const Center(
+                              child: Text('Không tìm thấy tin nhắn.'),
+                            )
+                          : ListView.builder(
+                              itemCount: matches.length,
+                              itemBuilder: (_, index) {
+                                final messageIndex = matches[index];
+                                final message = _messages[messageIndex];
+                                final preview = message.content.replaceAll(
+                                  '\n',
+                                  ' ',
+                                );
+                                return ListTile(
+                                  dense: true,
+                                  leading: Icon(
+                                    message.role == ChatRole.user
+                                        ? Icons.person_outline
+                                        : Icons.smart_toy_outlined,
+                                  ),
+                                  title: Text(
+                                    preview,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: () {
+                                    Navigator.pop(dialogContext);
+                                    if (_scrollController.hasClients) {
+                                      _scrollController.animateTo(
+                                        (messageIndex * 180.0).clamp(
+                                          0.0,
+                                          _scrollController
+                                              .position
+                                              .maxScrollExtent,
+                                        ),
+                                        duration: const Duration(
+                                          milliseconds: 250,
+                                        ),
+                                        curve: Curves.easeOut,
+                                      );
+                                    }
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Đóng'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+  }
+
+  Future<void> _showKeymap() async {
+    final current = await _shortcutsService.load();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Keyboard Shortcuts'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: KeyboardShortcutsService.definitions
+                .map(
+                  (definition) => ListTile(
+                    dense: true,
+                    title: Text(definition.label),
+                    trailing: Text(
+                      current[definition.id] ?? definition.defaultKey,
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Đóng'),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ============================================================
   // CHAT HISTORY
   // ============================================================
@@ -669,6 +895,7 @@ class _ChatScreenState extends State<ChatScreen> {
       onArchive: _toggleArchiveConversation,
       onPin: _togglePinConversation,
       onDelete: _deleteConversation,
+      onClose: closeDrawer ?? _toggleSidebar,
     );
   }
 
@@ -680,6 +907,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (saved == true) {
       await _loadKey();
+      await _loadShortcuts();
     }
   }
 
@@ -709,6 +937,32 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   // ============================================================
+  // STOP GENERATION
+  // ============================================================
+
+  void _stopGeneration() {
+    if (!_sending || _generationCancelled) return;
+
+    _generationCancelled = true;
+    _typingQueue.clear();
+    _isTyping = false;
+
+    // cancel() ngừng nhận chunk và yêu cầu stream đóng subscription.
+    final subscription = _generationSubscription;
+    _generationSubscription = null;
+    if (subscription != null) {
+      unawaited(subscription.cancel());
+    }
+
+    final completer = _generationCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+
+    if (mounted) setState(() {});
+  }
+
+  // ============================================================
   // SEND MESSAGE
   // ============================================================
 
@@ -727,13 +981,14 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
+    _generationCancelled = false;
     setState(() => _sending = true);
 
     try {
       // 1. Xử lý các tệp đính kèm.
       final processedFiles = await _attachmentService.processFiles(files);
 
-      if (!mounted) return;
+      if (!mounted || _generationCancelled) return;
 
       final newAttachments = processedFiles
           .map((item) => item.attachment)
@@ -743,12 +998,12 @@ class _ChatScreenState extends State<ChatScreen> {
           ? text
           : (files.isNotEmpty ? files.first.name : 'Cuộc trò chuyện mới');
       final conversationId = await _ensureCurrentConversation(titleSeed);
-      if (!mounted) return;
+      if (!mounted || _generationCancelled) return;
 
       // 2. Tạo system prompt.
       final systemPromptToSend = await _promptService.buildSystemPrompt(text);
 
-      if (!mounted) return;
+      if (!mounted || _generationCancelled) return;
 
       // 3. Trường hợp đang chỉnh sửa tin nhắn cũ.
       if (_editingIndex != null) {
@@ -793,14 +1048,14 @@ class _ChatScreenState extends State<ChatScreen> {
           );
         }
 
-        if (!mounted) return;
+        if (!mounted || _generationCancelled) return;
 
         await _regenerateFrom(
           startIndex,
           systemPromptOverride: systemPromptToSend,
         );
 
-        if (!mounted) return;
+        if (!mounted || _generationCancelled) return;
 
         await _cascadeRegenerate(startIndex + 1);
         return;
@@ -827,7 +1082,7 @@ class _ChatScreenState extends State<ChatScreen> {
         await _dbService.saveMessage(userMsg, conversationId: conversationId);
       }
 
-      if (!mounted) return;
+      if (!mounted || _generationCancelled) return;
 
       // 6. Gửi tin nhắn và tệp đến AI.
       await _regenerateFrom(
@@ -880,9 +1135,10 @@ class _ChatScreenState extends State<ChatScreen> {
     int userIndex, {
     String? systemPromptOverride,
   }) async {
+    if (_generationCancelled || !mounted) return;
+
     final userMsg = _messages[userIndex];
     final assistantIndex = userIndex + 1;
-
     final assistantMsg = ChatMessage(
       role: ChatRole.assistant,
       content: '',
@@ -892,7 +1148,6 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _messages.insert(assistantIndex, assistantMsg);
     });
-
     _scrollToBottom();
 
     if (!kIsWeb && _currentConversationId != null) {
@@ -901,51 +1156,88 @@ class _ChatScreenState extends State<ChatScreen> {
         conversationId: _currentConversationId!,
       );
     }
+    if (_generationCancelled || !mounted) return;
 
     _typingQueue.clear();
     _isTyping = false;
+
+    final completer = Completer<void>();
+    _generationCompleter = completer;
+    Object? streamError;
+    StackTrace? streamStackTrace;
 
     try {
       final historyToSend = _messages
           .sublist(0, assistantIndex)
           .where((m) => m.content.isNotEmpty || m.attachments.isNotEmpty)
           .toList();
-      await for (final chunk in _aiManager!.sendStream(
+
+      final stream = _aiManager!.sendStream(
         historyToSend,
         systemPrompt: systemPromptOverride,
-      )) {
-        _typingQueue.add(chunk);
+      );
 
-        if (!_isTyping) {
-          _typeOutText(assistantIndex);
-        }
+      _generationSubscription = stream.listen(
+        (chunk) {
+          if (_generationCancelled || !mounted) return;
+          _typingQueue.add(chunk);
+          if (!_isTyping) {
+            unawaited(_typeOutText(assistantIndex));
+          }
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          streamError = error;
+          streamStackTrace = stackTrace;
+          if (!completer.isCompleted) completer.complete();
+        },
+        onDone: () {
+          if (!completer.isCompleted) completer.complete();
+        },
+        cancelOnError: false,
+      );
+
+      await completer.future;
+      _generationSubscription = null;
+
+      // Đợi phần hiển thị các chunk đã nhận xong, trừ khi người dùng Stop.
+      while (_isTyping && !_generationCancelled && mounted) {
+        await Future.delayed(const Duration(milliseconds: 40));
       }
 
-      while (_isTyping) {
-        await Future.delayed(const Duration(milliseconds: 50));
+      if (streamError != null && !_generationCancelled) {
+        Error.throwWithStackTrace(streamError!, streamStackTrace!);
       }
 
-      if (!kIsWeb) {
+      if (!kIsWeb && _currentConversationId != null && mounted) {
         await _dbService.saveMessage(
           _messages[assistantIndex],
           conversationId: _currentConversationId!,
         );
       }
-    } catch (e) {
-      if (mounted) {
-        final errorMsg = _messages[assistantIndex].copyWith(content: 'Lỗi: $e');
+    } catch (error, stackTrace) {
+      debugPrint('[Chat] Generation error: $error');
+      debugPrintStack(stackTrace: stackTrace);
 
-        setState(() {
-          _messages[assistantIndex] = errorMsg;
-        });
+      if (!_generationCancelled &&
+          mounted &&
+          assistantIndex < _messages.length) {
+        final errorMsg = _messages[assistantIndex].copyWith(
+          content: 'Lỗi: $error',
+        );
+        setState(() => _messages[assistantIndex] = errorMsg);
 
-        if (!kIsWeb) {
+        if (!kIsWeb && _currentConversationId != null) {
           await _dbService.saveMessage(
             errorMsg,
             conversationId: _currentConversationId!,
           );
         }
       }
+    } finally {
+      if (identical(_generationCompleter, completer)) {
+        _generationCompleter = null;
+      }
+      _generationSubscription = null;
     }
   }
 
@@ -956,7 +1248,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _cascadeRegenerate(int startIndex) async {
     int i = startIndex;
 
-    while (i < _messages.length) {
+    while (i < _messages.length && !_generationCancelled && mounted) {
       if (_messages[i].role == ChatRole.user) {
         if (i + 1 >= _messages.length ||
             _messages[i + 1].role == ChatRole.user) {
@@ -965,6 +1257,7 @@ class _ChatScreenState extends State<ChatScreen> {
           );
 
           await _regenerateFrom(i, systemPromptOverride: sysPrompt);
+          if (_generationCancelled || !mounted) return;
 
           i += 2;
           continue;
@@ -972,10 +1265,6 @@ class _ChatScreenState extends State<ChatScreen> {
       }
 
       i++;
-    }
-
-    if (mounted) {
-      setState(() => _sending = false);
     }
   }
 
@@ -1025,7 +1314,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     _isTyping = true;
 
-    while (_typingQueue.isNotEmpty) {
+    while (_typingQueue.isNotEmpty && !_generationCancelled && mounted) {
       final chunk = _typingQueue.removeAt(0);
 
       if (mounted) {
@@ -1050,6 +1339,11 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalHardwareKey);
+    unawaited(_generationSubscription?.cancel());
+    _generationSubscription = null;
+    final completer = _generationCompleter;
+    if (completer != null && !completer.isCompleted) completer.complete();
     _scrollController.dispose();
 
     // Không gọi localAi.dispose() ở đây
@@ -1119,8 +1413,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
         ),
         Composer(
+          key: _composerKey,
           onSend: _send,
-          enabled: !_sending,
+          onStop: _stopGeneration,
+          isGenerating: _sending,
+          enabled: true,
           initialText: _editingText,
           onClearInitialText: () => _editingText = null,
         ),
@@ -1135,6 +1432,7 @@ class _ChatScreenState extends State<ChatScreen> {
         : currentConversation.first.title;
 
     return Scaffold(
+      key: _scaffoldKey,
       drawer: isDesktop
           ? null
           : Drawer(
@@ -1153,7 +1451,21 @@ class _ChatScreenState extends State<ChatScreen> {
                   onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
               ),
-        title: Text(currentTitle),
+        title: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Text(
+            currentTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -1203,12 +1515,71 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
       body: isDesktop
-          ? Row(
-              children: [
-                SizedBox(width: 290, child: _buildConversationSidebar()),
-                const VerticalDivider(width: 1),
-                Expanded(child: chatBody),
-              ],
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                const sidebarWidth = 290.0;
+                const animationDuration = Duration(milliseconds: 280);
+
+                return ClipRect(
+                  child: Stack(
+                    children: [
+                      // Chat chiếm phần không gian còn lại và mở rộng đồng thời
+                      // với lúc sidebar trượt ra ngoài.
+                      AnimatedPositioned(
+                        duration: animationDuration,
+                        curve: Curves.easeInOutCubic,
+                        left: _desktopSidebarVisible ? sidebarWidth + 1 : 0,
+                        right: 0,
+                        top: 0,
+                        bottom: 0,
+                        child: chatBody,
+                      ),
+
+                      // Sidebar luôn giữ nguyên chiều rộng 290px; chỉ dịch
+                      // chuyển nguyên khối nên chữ/widget không bị ép hẹp.
+                      AnimatedPositioned(
+                        duration: animationDuration,
+                        curve: Curves.easeInOutCubic,
+                        left: _desktopSidebarVisible ? 0 : -sidebarWidth,
+                        top: 0,
+                        bottom: 0,
+                        width: sidebarWidth,
+                        child: Row(
+                          children: [
+                            Expanded(child: _buildConversationSidebar()),
+                            Container(
+                              width: 1,
+                              color: Theme.of(context).dividerColor,
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      if (!_desktopSidebarVisible)
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: 12,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: _toggleSidebar,
+                            child: Center(
+                              child: Container(
+                                width: 3,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.outline,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
             )
           : chatBody,
     );

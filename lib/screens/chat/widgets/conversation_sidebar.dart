@@ -14,6 +14,7 @@ class ConversationSidebar extends StatefulWidget {
   final ValueChanged<Conversation> onArchive;
   final ValueChanged<Conversation> onPin;
   final ValueChanged<Conversation> onDelete;
+  final VoidCallback? onClose;
 
   const ConversationSidebar({
     super.key,
@@ -25,6 +26,7 @@ class ConversationSidebar extends StatefulWidget {
     required this.onArchive,
     required this.onPin,
     required this.onDelete,
+    this.onClose,
   });
 
   @override
@@ -297,18 +299,16 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Alpha_AI',
+                      'Alpha',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Tìm kiếm',
-                    onPressed: () {
-                      FocusScope.of(context).requestFocus(FocusNode());
-                    },
-                    icon: const Icon(Icons.search),
+                    tooltip: 'Đóng thanh bên',
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.close),
                   ),
                 ],
               ),

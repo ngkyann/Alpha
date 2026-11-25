@@ -6,7 +6,7 @@ import 'package:path_provider/path_provider.dart';
 class AttachmentStorageService {
   static const String _storageFolder = 'attachments';
 
-  /// Lấy thư mục lưu trữ riêng của Alpha_AI.
+  /// Lấy thư mục lưu trữ riêng của ứng dụng.
   Future<Directory> getStorageDirectory() async {
     final appDirectory = await getApplicationSupportDirectory();
     final directory = Directory(p.join(appDirectory.path, _storageFolder));
@@ -83,7 +83,7 @@ class AttachmentStorageService {
     return file.length();
   }
 
-  /// Chỉ xóa file nằm trực tiếp bên trong thư mục attachments của Alpha_AI.
+  /// Chỉ xóa file nằm trực tiếp bên trong thư mục attachments của ứng dụng.
   /// Trả về false nếu đường dẫn thuộc nơi khác hoặc file không tồn tại.
   Future<bool> deleteManagedFile(String storedPath) async {
     if (storedPath.trim().isEmpty) return false;

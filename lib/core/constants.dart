@@ -5,7 +5,7 @@
 class AppConstants {
   AppConstants._();
 
-  static const String appName = 'Alpha_AI';
+  static const String appName = 'Alpha';
   static const String appVersion = '0.1.0';
 }
 
@@ -100,7 +100,7 @@ class LocalAiConstants {
 class DatabaseConstants {
   DatabaseConstants._();
 
-  static const String databaseName = 'alpha_ai.db';
+  static const String databaseName = 'alpha.db';
 
   static const int databaseVersion = 3;
 

@@ -1,5 +1,7 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class ComposerSubmission {
   final String text;
@@ -10,6 +12,8 @@ class ComposerSubmission {
 
 class Composer extends StatefulWidget {
   final ValueChanged<ComposerSubmission> onSend;
+  final VoidCallback? onStop;
+  final bool isGenerating;
   final bool enabled;
   final String? initialText;
   final VoidCallback? onClearInitialText;
@@ -17,23 +21,56 @@ class Composer extends StatefulWidget {
   const Composer({
     super.key,
     required this.onSend,
+    this.onStop,
+    this.isGenerating = false,
     this.enabled = true,
     this.initialText,
     this.onClearInitialText,
   });
 
   @override
-  State<Composer> createState() => _ComposerState();
+  State<Composer> createState() => ComposerState();
 }
 
-class _ComposerState extends State<Composer> {
+class ComposerState extends State<Composer> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   final List<PlatformFile> _selectedFiles = [];
 
   bool get _canSubmit =>
       widget.enabled &&
+      !widget.isGenerating &&
       (_controller.text.trim().isNotEmpty || _selectedFiles.isNotEmpty);
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter) return KeyEventResult.ignored;
+
+    final isDesktop =
+        defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS;
+    if (!isDesktop) return KeyEventResult.ignored;
+
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed && widget.isGenerating) {
+      widget.onStop?.call();
+      return KeyEventResult.handled;
+    }
+
+    if (keys.isShiftPressed) return KeyEventResult.ignored;
+
+    if (!keys.isControlPressed && !widget.isGenerating) {
+      _submit();
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.handled;
+  }
 
   @override
   void initState() {
@@ -59,8 +96,8 @@ class _ComposerState extends State<Composer> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _pickFiles() async {
-    if (!widget.enabled) return;
+  Future<void> pickFiles() async {
+    if (!widget.enabled || widget.isGenerating) return;
     final result = await FilePicker.pickFiles();
     if (!mounted || result.isEmpty) return;
 
@@ -190,7 +227,8 @@ class _ComposerState extends State<Composer> {
                               ),
                               IconButton(
                                 tooltip: 'Bỏ tệp',
-                                onPressed: widget.enabled
+                                onPressed:
+                                    widget.enabled && !widget.isGenerating
                                     ? () => _removeFile(index)
                                     : null,
                                 icon: const Icon(Icons.close_rounded, size: 17),
@@ -211,75 +249,94 @@ class _ComposerState extends State<Composer> {
                     borderRadius: BorderRadius.circular(22),
                     border: Border.all(
                       color: _focusNode.hasFocus
-                          ? colors.primary.withOpacity(0.75)
+                          ? colors.primary.withValues(alpha: 0.75)
                           : colors.outlineVariant,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(
-                          theme.brightness == Brightness.dark ? 0.12 : 0.045,
+                        color: Colors.black.withValues(
+                          alpha: theme.brightness == Brightness.dark
+                              ? 0.12
+                              : 0.045,
                         ),
                         blurRadius: 18,
                         offset: const Offset(0, 5),
                       ),
                     ],
                   ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      IconButton(
-                        tooltip: 'Đính kèm tệp',
-                        onPressed: widget.enabled ? _pickFiles : null,
-                        icon: const Icon(Icons.add_rounded),
-                        style: IconButton.styleFrom(
-                          foregroundColor: colors.onSurfaceVariant,
+                  child: Focus(
+                    onKeyEvent: _handleKeyEvent,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        IconButton(
+                          tooltip: 'Đính kèm tệp',
+                          onPressed: widget.enabled && !widget.isGenerating
+                              ? pickFiles
+                              : null,
+                          icon: const Icon(Icons.add_rounded),
+                          style: IconButton.styleFrom(
+                            foregroundColor: colors.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          minLines: 1,
-                          maxLines: 6,
-                          enabled: widget.enabled,
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: (_) => _submit(),
-                          decoration: const InputDecoration(
-                            hintText: 'Nhắn tin cho Alpha_AI...',
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 13,
+                        Expanded(
+                          child: TextField(
+                            controller: _controller,
+                            focusNode: _focusNode,
+                            minLines: 1,
+                            maxLines: 6,
+                            enabled: widget.enabled,
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.newline,
+                            decoration: const InputDecoration(
+                              hintText: 'Nhắn tin cho Alpha...',
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 13,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 2),
-                        child: IconButton.filled(
-                          tooltip: 'Gửi tin nhắn',
-                          onPressed: _canSubmit ? _submit : null,
-                          icon: const Icon(Icons.arrow_upward_rounded),
-                          style: IconButton.styleFrom(
-                            backgroundColor: colors.primary,
-                            foregroundColor: colors.onPrimary,
-                            disabledBackgroundColor:
-                                colors.surfaceContainerHighest,
-                            disabledForegroundColor: colors.onSurfaceVariant,
-                            fixedSize: const Size(42, 42),
+                        const SizedBox(width: 4),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: IconButton.filled(
+                            tooltip: widget.isGenerating
+                                ? 'Dừng phản hồi'
+                                : 'Gửi tin nhắn',
+                            onPressed: widget.isGenerating
+                                ? widget.onStop
+                                : (_canSubmit ? _submit : null),
+                            icon: Icon(
+                              widget.isGenerating
+                                  ? Icons.stop_rounded
+                                  : Icons.arrow_upward_rounded,
+                            ),
+                            style: IconButton.styleFrom(
+                              backgroundColor: widget.isGenerating
+                                  ? colors.error
+                                  : colors.primary,
+                              foregroundColor: widget.isGenerating
+                                  ? colors.onError
+                                  : colors.onPrimary,
+                              disabledBackgroundColor:
+                                  colors.surfaceContainerHighest,
+                              disabledForegroundColor: colors.onSurfaceVariant,
+                              fixedSize: const Size(42, 42),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'Alpha_AI có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.',
+                  'Alpha có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
                 ),

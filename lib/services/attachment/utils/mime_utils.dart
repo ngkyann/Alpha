@@ -26,6 +26,8 @@ class MimeUtils {
     'webp': 'image/webp',
     'gif': 'image/gif',
     'bmp': 'image/bmp',
+    'heic': 'image/heic',
+    'heif': 'image/heif',
     'tif': 'image/tiff',
     'tiff': 'image/tiff',
     'svg': 'image/svg+xml',
@@ -60,6 +62,8 @@ class MimeUtils {
       'bmp',
       'tif',
       'tiff',
+      'heic',
+      'heif',
     };
 
     return supported.contains(_normalizeExtension(extension));

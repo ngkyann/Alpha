@@ -10,6 +10,7 @@ import 'package:flutter_highlight/themes/atom-one-light.dart';
 import '../models/chat_message.dart';
 import '../models/attachment.dart';
 import '../core/theme_manager.dart';
+import '../l10n/app_localizations.dart';
 
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
@@ -23,19 +24,24 @@ class MessageBubble extends StatelessWidget {
     this.onDownloadAttachment,
   });
 
-  Future<void> _copy(
-    BuildContext context,
-    String text, {
-    String message = 'Đã sao chép',
-  }) async {
-    await Clipboard.setData(ClipboardData(text: text));
+  Future<void> _copy(BuildContext context, String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (error, stackTrace) {
+      debugPrint('MessageBubble: copy failed: $error\n$stackTrace');
+      return;
+    }
 
     if (!context.mounted) return;
 
+    final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text(message), duration: const Duration(seconds: 1)),
+        SnackBar(
+          content: Text(l10n.copied),
+          duration: const Duration(seconds: 1),
+        ),
       );
   }
 
@@ -54,7 +60,7 @@ class MessageBubble extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isDark
-              ? Colors.white.withOpacity(0.16)
+              ? Colors.white.withValues(alpha: 0.16)
               : const Color(0xFFD8DEE4),
         ),
       ),
@@ -72,103 +78,129 @@ class MessageBubble extends StatelessWidget {
         fontSize: 13,
         color: isDark ? const Color(0xFFFFA198) : const Color(0xFFCF222E),
         backgroundColor: isDark
-            ? Colors.white.withOpacity(0.10)
+            ? Colors.white.withValues(alpha: 0.10)
             : const Color(0xFFF0F1F3),
       ),
     );
 
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        width: isUser ? null : double.infinity,
-        margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.92,
-        ),
-        child: Column(
-          crossAxisAlignment: isUser
-              ? CrossAxisAlignment.end
-              : CrossAxisAlignment.start,
-          children: [
-            // ATTACHMENTS
-            if (message.attachments.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  alignment: isUser ? WrapAlignment.end : WrapAlignment.start,
-                  children: message.attachments
-                      .map(
-                        (attachment) => _AttachmentPreview(
-                          attachment: attachment,
-                          onDownload: onDownloadAttachment,
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final parentWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final isPhone = parentWidth < 600;
+        final horizontalMargin = isPhone ? 8.0 : 12.0;
+        final availableWidth = (parentWidth - horizontalMargin * 2).clamp(
+          0.0,
+          double.infinity,
+        );
+        // Tính theo vùng chat thực tế, không theo toàn bộ chiều rộng màn hình.
+        final maxBubbleWidth = isPhone ? availableWidth : parentWidth * 0.92;
 
-            // MESSAGE CONTENT
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
-              decoration: BoxDecoration(
-                color: isUser
-                    ? theme.colorScheme.primaryContainer
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: theme.colorScheme.outlineVariant.withOpacity(0.45),
-                  width: 0.8,
-                ),
-              ),
-              child: message.content.isEmpty
-                  ? const SizedBox.shrink()
-                  : SmoothMarkdown(
-                      data: message.content,
-                      styleSheet: markdownStyle,
-                      codeBuilder: (code, language) {
-                        return _CodeBlock(
-                          code: code,
-                          language: language,
-                          isDark: isDark,
-                          codeTheme: codeBlockTheme,
-                        );
-                      },
-                      useEnhancedComponents: true,
-                      selectable: true,
-                      enableCache: true,
-                    ),
+        return Align(
+          alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: isUser ? null : maxBubbleWidth,
+            margin: EdgeInsets.symmetric(
+              vertical: 6,
+              horizontal: horizontalMargin,
             ),
-
-            // MESSAGE ACTIONS
-            if (message.content.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 3, right: 4),
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _ActionButton(
-                        icon: Icons.copy_rounded,
-                        tooltip: 'Sao chép',
-                        onPressed: () => _copy(context, message.content),
-                      ),
-                      if (isUser && onEdit != null)
-                        _ActionButton(
-                          icon: Icons.edit_outlined,
-                          tooltip: 'Chỉnh sửa',
-                          onPressed: onEdit!,
-                        ),
-                    ],
+            constraints: BoxConstraints(
+              maxWidth: isUser ? maxBubbleWidth * 0.96 : maxBubbleWidth,
+            ),
+            child: Column(
+              crossAxisAlignment: isUser
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
+              children: [
+                // ATTACHMENTS
+                if (message.attachments.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: isUser
+                          ? WrapAlignment.end
+                          : WrapAlignment.start,
+                      children: message.attachments
+                          .map(
+                            (attachment) => _AttachmentPreview(
+                              attachment: attachment,
+                              onDownload: onDownloadAttachment,
+                            ),
+                          )
+                          .toList(),
+                    ),
                   ),
+
+                // MESSAGE CONTENT
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: isPhone ? 12 : 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isUser
+                        ? theme.colorScheme.primaryContainer
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: theme.colorScheme.outlineVariant.withValues(
+                        alpha: 0.45,
+                      ),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: message.content.isEmpty
+                      ? const SizedBox.shrink()
+                      : SmoothMarkdown(
+                          data: message.content,
+                          styleSheet: markdownStyle,
+                          codeBuilder: (code, language) {
+                            return _CodeBlock(
+                              code: code,
+                              language: language,
+                              isDark: isDark,
+                              codeTheme: codeBlockTheme,
+                            );
+                          },
+                          useEnhancedComponents: true,
+                          selectable: true,
+                          enableCache: true,
+                        ),
                 ),
-              ),
-          ],
-        ),
-      ),
+
+                // MESSAGE ACTIONS
+                if (message.content.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3, right: 4),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _ActionButton(
+                            icon: Icons.copy_rounded,
+                            tooltip: AppLocalizations.of(context).copy,
+                            onPressed: () => _copy(context, message.content),
+                          ),
+                          if (isUser && onEdit != null)
+                            _ActionButton(
+                              icon: Icons.edit_outlined,
+                              tooltip: AppLocalizations.of(context).edit,
+                              onPressed: onEdit!,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -209,7 +241,11 @@ class _AttachmentPreview extends StatelessWidget {
       'jpeg' ||
       'webp' ||
       'gif' ||
-      'bmp' => Icons.image_outlined,
+      'bmp' ||
+      'tif' ||
+      'tiff' ||
+      'heic' ||
+      'heif' => Icons.image_outlined,
       _ => Icons.insert_drive_file_outlined,
     };
   }
@@ -223,14 +259,21 @@ class _AttachmentPreview extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: Image.file(
-              File(attachment.path),
-              width: 180,
-              height: 140,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return _fileCard(context);
-              },
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => _openImage(context),
+                child: Image.file(
+                  File(attachment.path),
+                  width: 180,
+                  height: 140,
+                  cacheWidth: 360,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) {
+                    return _fileCard(context);
+                  },
+                ),
+              ),
             ),
           ),
           if (onDownload != null) ...[
@@ -242,6 +285,61 @@ class _AttachmentPreview extends StatelessWidget {
     }
 
     return _fileCard(context);
+  }
+
+  Future<void> _openImage(BuildContext context) async {
+    final imageFile = File(attachment.path);
+
+    try {
+      if (!await imageFile.exists() || !context.mounted) return;
+
+      await showDialog<void>(
+        context: context,
+        barrierColor: Colors.black87,
+        builder: (dialogContext) => Dialog(
+          backgroundColor: Colors.black,
+          insetPadding: const EdgeInsets.all(12),
+          child: SizedBox(
+            width: MediaQuery.sizeOf(dialogContext).width * 0.92,
+            height: MediaQuery.sizeOf(dialogContext).height * 0.84,
+            child: Stack(
+              children: [
+                SizedBox.expand(
+                  child: InteractiveViewer(
+                    minScale: 0.5,
+                    maxScale: 5,
+                    child: Center(
+                      child: Image.file(
+                        imageFile,
+                        fit: BoxFit.contain,
+                        cacheWidth: 1800,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white70,
+                              size: 56,
+                            ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: IconButton.filledTonal(
+                    tooltip: AppLocalizations.of(dialogContext).close,
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('MessageBubble: unable to open image: $error\n$stackTrace');
+    }
   }
 
   Widget _fileCard(BuildContext context) {
@@ -296,7 +394,7 @@ class _AttachmentPreview extends StatelessWidget {
       child: TextButton.icon(
         onPressed: onDownload == null ? null : () => onDownload!(attachment),
         icon: const Icon(Icons.download_outlined, size: 16),
-        label: const Text('Tải xuống'),
+        label: Text(AppLocalizations.of(context).download),
         style: TextButton.styleFrom(
           visualDensity: VisualDensity.compact,
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -430,10 +528,31 @@ class _CodeBlock extends StatelessWidget {
 
   Color get _borderColor {
     if (isDark) {
-      return Colors.white.withOpacity(_isTerminal ? 0.18 : 0.14);
+      return Colors.white.withValues(alpha: _isTerminal ? 0.18 : 0.14);
     }
 
     return const Color(0xFFD8DEE4);
+  }
+
+  Future<void> _copyCode(BuildContext context) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+    } catch (error, stackTrace) {
+      debugPrint('MessageBubble: code copy failed: $error\n$stackTrace');
+      return;
+    }
+
+    if (!context.mounted) return;
+
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(_isTerminal ? l10n.copiedCommand : l10n.copiedCode),
+          duration: const Duration(seconds: 1),
+        ),
+      );
   }
 
   @override
@@ -477,26 +596,11 @@ class _CodeBlock extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: 'Sao chép',
+                tooltip: AppLocalizations.of(context).copy,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 icon: Icon(Icons.copy_rounded, size: 16, color: foreground),
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: code));
-
-                  if (!context.mounted) return;
-
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          _isTerminal ? 'Đã sao chép lệnh' : 'Đã sao chép code',
-                        ),
-                        duration: const Duration(seconds: 1),
-                      ),
-                    );
-                },
+                onPressed: () => _copyCode(context),
               ),
             ],
           ),

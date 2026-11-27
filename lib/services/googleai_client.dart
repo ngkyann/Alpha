@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
 
-import 'package:googleai_dart/googleai_dart.dart';
+import 'package:googleai_dart/googleai_dart.dart' hide File;
 
 import '../core/constants.dart';
 import '../models/chat_message.dart';
 import '../services/attachment/file_extractor.dart';
+import '../services/attachment/models/extracted_file.dart';
 import 'ai_client.dart';
 
 class AiRequestTimeoutException implements Exception {
@@ -27,6 +30,14 @@ class GoogleAiClient implements AiClient {
   final FileExtractor _fileExtractor;
   static const Duration idleTimeout = AiConstants.idleTimeout;
 
+  // Repeatedly sending a long conversation should not re-parse every small
+  // attachment on every turn. Keep a bounded process-wide cache for small files.
+  static const int _maxCachedFileBytes = 8 * 1024 * 1024;
+  static const int _maxCacheBytes = 32 * 1024 * 1024;
+  static final LinkedHashMap<String, _AttachmentCacheEntry> _attachmentCache =
+      LinkedHashMap<String, _AttachmentCacheEntry>();
+  static int _attachmentCacheBytes = 0;
+
   late final GoogleAIClient _client;
 
   GoogleAiClient({
@@ -40,6 +51,52 @@ class GoogleAiClient implements AiClient {
     );
   }
 
+  Future<ExtractedFile> _extractAttachment(String filePath) async {
+    final file = File(filePath);
+    final stat = await file.stat();
+    final cacheKey =
+        '$filePath|${stat.size}|${stat.modified.microsecondsSinceEpoch}';
+
+    final cached = _attachmentCache.remove(cacheKey);
+    if (cached != null) {
+      // Reinsert to move this entry to the most-recently-used end.
+      _attachmentCache[cacheKey] = cached;
+      return cached.file;
+    }
+
+    final extracted = await _fileExtractor.extract(filePath);
+    final int statSize = stat.size;
+    final int byteCount = extracted.bytes?.length ?? 0;
+    final int textLength = (extracted.text?.length ?? 0) * 2;
+    final int estimatedWeight = statSize >= byteCount
+        ? (statSize >= textLength ? statSize : textLength)
+        : (byteCount >= textLength ? byteCount : textLength);
+    if (estimatedWeight <= _maxCachedFileBytes &&
+        estimatedWeight <= _maxCacheBytes) {
+      // Remove older versions of the same path so edits do not retain stale
+      // text/bytes until the entire cache is evicted.
+      final staleKeys = _attachmentCache.keys
+          .where((key) => key.startsWith('$filePath|'))
+          .toList(growable: false);
+      for (final key in staleKeys) {
+        _attachmentCacheBytes -= _attachmentCache.remove(key)!.weight;
+      }
+
+      while (_attachmentCache.isNotEmpty &&
+          _attachmentCacheBytes + estimatedWeight > _maxCacheBytes) {
+        final oldestKey = _attachmentCache.keys.first;
+        _attachmentCacheBytes -= _attachmentCache.remove(oldestKey)!.weight;
+      }
+
+      _attachmentCache[cacheKey] = _AttachmentCacheEntry(
+        file: extracted,
+        weight: estimatedWeight.toInt(),
+      );
+      _attachmentCacheBytes += estimatedWeight.toInt();
+    }
+    return extracted;
+  }
+
   Future<Content?> _buildContent(ChatMessage message) async {
     final parts = <Part>[];
     for (final attachment in message.attachments) {
@@ -47,7 +104,7 @@ class GoogleAiClient implements AiClient {
         throw Exception('Không có đường dẫn của tệp "${attachment.name}".');
       }
 
-      final extracted = await _fileExtractor.extract(attachment.path);
+      final extracted = await _extractAttachment(attachment.path);
 
       if (extracted.isImage || extracted.isPdf) {
         if (!extracted.hasBytes) {
@@ -171,4 +228,11 @@ class GoogleAiClient implements AiClient {
       await iterator.cancel();
     }
   }
+}
+
+class _AttachmentCacheEntry {
+  final ExtractedFile file;
+  final int weight;
+
+  const _AttachmentCacheEntry({required this.file, required this.weight});
 }

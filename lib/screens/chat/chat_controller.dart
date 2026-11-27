@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../models/chat_message.dart';
 import '../../services/ai_client.dart';
-import 'chat_history_service.dart';
+import '../../services/chat_history_service.dart';
 
 class ChatController extends ChangeNotifier {
   final AiClient _aiClient;
@@ -17,7 +17,6 @@ class ChatController extends ChangeNotifier {
        _historyService = historyService;
 
   final List<ChatMessage> _messages = [];
-
   List<ChatMessage> get messages => List.unmodifiable(_messages);
 
   bool _isLoading = false;
@@ -32,34 +31,44 @@ class ChatController extends ChangeNotifier {
   String _streamingContent = '';
   String get streamingContent => _streamingContent;
 
-  StreamSubscription<String>? _streamSubscription;
+  StreamIterator<String>? _streamIterator;
+  Future<void>? _initializationFuture;
+  bool _disposed = false;
+  bool _cancelRequested = false;
 
-  /// Khởi tạo và tải lịch sử hội thoại.
-  Future<void> initialize() async {
-    if (_isInitialized) return;
-
-    try {
-      _messages
-        ..clear()
-        ..addAll(await _historyService.getHistory());
-
-      _isInitialized = true;
-      _error = null;
-    } catch (e) {
-      _error = 'Không thể tải lịch sử hội thoại: $e';
-    }
-
-    notifyListeners();
+  void _notifySafely() {
+    if (!_disposed) notifyListeners();
   }
 
-  /// Gửi tin nhắn đến AI.
+  Future<void> initialize() {
+    if (_disposed || _isInitialized) return Future<void>.value();
+    return _initializationFuture ??= _initialize();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      final history = await _historyService.getHistory();
+      if (_disposed) return;
+      _messages
+        ..clear()
+        ..addAll(history);
+      _isInitialized = true;
+      _error = null;
+    } catch (error) {
+      if (!_disposed) _error = 'Không thể tải lịch sử hội thoại: $error';
+    } finally {
+      _initializationFuture = null;
+      _notifySafely();
+    }
+  }
+
   Future<void> sendMessage(String text, {String? systemPrompt}) async {
     final content = text.trim();
-
-    if (content.isEmpty || _isLoading) return;
+    if (_disposed || content.isEmpty || _isLoading) return;
 
     _error = null;
     _isLoading = true;
+    _cancelRequested = false;
     _streamingContent = '';
 
     final userMessage = ChatMessage(
@@ -67,80 +76,93 @@ class ChatController extends ChangeNotifier {
       content: content,
       parentId: _messages.isNotEmpty ? _messages.last.id : null,
     );
-
     _messages.add(userMessage);
-    notifyListeners();
+    _notifySafely();
+
+    final assistantBuffer = StringBuffer();
+    StreamIterator<String>? iterator;
 
     try {
       await _historyService.saveMessage(userMessage);
+      if (_disposed || _cancelRequested) return;
 
-      final assistantBuffer = StringBuffer();
+      iterator = StreamIterator<String>(
+        _aiClient.sendStream(_messages, systemPrompt: systemPrompt),
+      );
+      _streamIterator = iterator;
 
-      await for (final chunk in _aiClient.sendStream(
-        _messages,
-        systemPrompt: systemPrompt,
-      )) {
+      while (await iterator.moveNext()) {
+        if (_disposed || _cancelRequested) break;
+        final chunk = iterator.current;
         if (chunk.isEmpty) continue;
-
         assistantBuffer.write(chunk);
         _streamingContent = assistantBuffer.toString();
-
-        notifyListeners();
+        _notifySafely();
       }
 
+      // Keep already-generated partial text when the user stops generation.
       final response = assistantBuffer.toString();
-
-      if (response.isNotEmpty) {
+      if (response.isNotEmpty && !_disposed) {
         final assistantMessage = ChatMessage(
           role: ChatRole.assistant,
           content: response,
           parentId: userMessage.id,
         );
-
         _messages.add(assistantMessage);
-
         await _historyService.saveMessage(assistantMessage);
       }
-    } catch (e) {
-      _error = 'Lỗi khi gửi tin nhắn: $e';
+    } catch (error) {
+      if (!_disposed && !_cancelRequested) {
+        _error = 'Lỗi khi gửi tin nhắn: $error';
+      }
     } finally {
+      if (iterator != null) {
+        try {
+          await iterator.cancel();
+        } catch (cancelError) {
+          debugPrint(
+            '[ChatController] Stream cancellation failed: $cancelError',
+          );
+        }
+      }
+      if (identical(_streamIterator, iterator)) _streamIterator = null;
       _streamingContent = '';
       _isLoading = false;
-      notifyListeners();
+      _notifySafely();
     }
   }
 
-  /// Xóa toàn bộ lịch sử hội thoại.
   Future<void> clearHistory() async {
-    if (_isLoading) return;
-
+    if (_disposed || _isLoading) return;
     try {
       await _historyService.clearHistory();
-
+      if (_disposed) return;
       _messages.clear();
       _error = null;
-
-      notifyListeners();
-    } catch (e) {
-      _error = 'Không thể xóa lịch sử: $e';
-      notifyListeners();
+    } catch (error) {
+      if (!_disposed) _error = 'Không thể xóa lịch sử: $error';
     }
+    _notifySafely();
   }
 
-  /// Hủy quá trình nhận dữ liệu từ AI.
+  /// Cancels the active stream subscription, not merely the visible loading
+  /// state. The in-flight send owns final state cleanup in its finally block.
   Future<void> cancelGeneration() async {
-    await _streamSubscription?.cancel();
-    _streamSubscription = null;
-
-    _streamingContent = '';
-    _isLoading = false;
-
-    notifyListeners();
+    if (_disposed || !_isLoading) return;
+    _cancelRequested = true;
+    final iterator = _streamIterator;
+    _streamIterator = null;
+    if (iterator != null) await iterator.cancel();
   }
 
   @override
   void dispose() {
-    _streamSubscription?.cancel();
+    _disposed = true;
+    final iterator = _streamIterator;
+    _streamIterator = null;
+    if (iterator != null) {
+      unawaited(iterator.cancel());
+    }
     super.dispose();
   }
 }

@@ -1,7 +1,10 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'l10n/app_localizations.dart';
+import 'core/locale_manager.dart';
 import 'screens/chat/chat_screen.dart';
 import 'core/constants.dart';
 import 'core/theme_manager.dart';
@@ -9,6 +12,7 @@ import 'core/theme_manager.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ThemeManager().init();
+  await LocaleManager().init();
   if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
@@ -21,15 +25,27 @@ class Alpha extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final themeManager = ThemeManager();
+    final localeManager = LocaleManager();
     return ValueListenableBuilder<AppThemeMode>(
       valueListenable: themeManager.themeMode,
-      builder: (context, mode, _) => MaterialApp(
-        title: AppConstants.appName,
-        debugShowCheckedModeBanner: false,
-        theme: themeManager.getTheme(mode),
-        themeAnimationDuration: const Duration(milliseconds: 350),
-        themeAnimationCurve: Curves.easeInOut,
-        home: const ChatScreen(),
+      builder: (context, mode, _) => ValueListenableBuilder<Locale>(
+        valueListenable: localeManager.locale,
+        builder: (context, locale, _) => MaterialApp(
+          title: AppConstants.appName,
+          debugShowCheckedModeBanner: false,
+          theme: themeManager.getTheme(mode),
+          themeAnimationDuration: const Duration(milliseconds: 350),
+          themeAnimationCurve: Curves.easeInOut,
+          locale: locale,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: const ChatScreen(),
+        ),
       ),
     );
   }

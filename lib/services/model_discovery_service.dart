@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import '../core/api_key_fingerprint.dart';
 
 enum ModelCategory { textOut, image, video, audio, embedding, other }
 
@@ -137,15 +138,7 @@ class ModelDiscoveryService {
 
   final Map<String, Future<List<AvailableAiModel>>> _inFlight = {};
 
-  String _fingerprint(String apiKey) {
-    var hash = 0;
-
-    for (final unit in apiKey.codeUnits) {
-      hash = (hash * 31 + unit) % 0x100000000;
-    }
-
-    return hash.toRadixString(16).padLeft(8, '0');
-  }
+  String _fingerprint(String apiKey) => ApiKeyFingerprint.of(apiKey.trim());
 
   String _normalizeName(String name) {
     return name.startsWith('models/') ? name.substring(7) : name;
@@ -260,38 +253,45 @@ class ModelDiscoveryService {
     }
 
     final fingerprint = _fingerprint(key);
-    final activeRequest = _inFlight[fingerprint];
+    final forceKey = '$fingerprint:force';
+    final normalKey = '$fingerprint:normal';
+    final requestKey = forceRefresh ? forceKey : normalKey;
+
+    // A regular request can join an ongoing forced refresh, but a forced
+    // request must never join a regular request that may return stale cache.
+    final activeRequest =
+        _inFlight[requestKey] ?? (!forceRefresh ? _inFlight[forceKey] : null);
     if (activeRequest != null) return activeRequest;
 
-    final future = _getModelsInternal(key);
-    _inFlight[fingerprint] = future;
+    final future = _getModelsInternal(key, forceRefresh: forceRefresh);
+    _inFlight[requestKey] = future;
 
     try {
       return await future;
     } finally {
-      if (identical(_inFlight[fingerprint], future)) {
-        _inFlight.remove(fingerprint);
+      if (identical(_inFlight[requestKey], future)) {
+        _inFlight.remove(requestKey);
       }
     }
   }
 
-  Future<List<AvailableAiModel>> _getModelsInternal(String apiKey) async {
-    // Cache có hiệu lực 24 giờ. Không có thao tác tải lại nào được phép
-    // bỏ qua mốc này; forceRefresh được giữ trong chữ ký để tương thích code cũ.
-    final cached = await _readFreshCache(apiKey);
-    if (cached != null) return cached;
+  Future<List<AvailableAiModel>> _getModelsInternal(
+    String apiKey, {
+    required bool forceRefresh,
+  }) async {
+    if (!forceRefresh) {
+      final cached = await _readFreshCache(apiKey);
+      if (cached != null) return cached;
+    }
 
     final models = <AvailableAiModel>[];
     final seen = <String>{};
     String? pageToken;
 
     do {
-      final uri = Uri.parse(_baseUrl).replace(
-        queryParameters: {
-          'pageSize': '1000',
-          if (pageToken != null) 'pageToken': pageToken,
-        },
-      );
+      final uri = Uri.parse(
+        _baseUrl,
+      ).replace(queryParameters: {'pageSize': '1000', 'pageToken': ?pageToken});
 
       final response = await http
           .get(uri, headers: {'x-goog-api-key': apiKey})

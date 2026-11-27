@@ -1,11 +1,17 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../l10n/app_localizations.dart';
+import '../services/attachment/models/attachment_input.dart';
 
 class ComposerSubmission {
   final String text;
-  final List<PlatformFile> files;
+  final List<AttachmentInput> files;
 
   const ComposerSubmission({required this.text, required this.files});
 }
@@ -35,12 +41,20 @@ class Composer extends StatefulWidget {
 class ComposerState extends State<Composer> {
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
-  final List<PlatformFile> _selectedFiles = [];
+  final _imagePicker = ImagePicker();
+  final List<AttachmentInput> _selectedFiles = [];
+
+  bool _isPicking = false;
 
   bool get _canSubmit =>
       widget.enabled &&
       !widget.isGenerating &&
       (_controller.text.trim().isNotEmpty || _selectedFiles.isNotEmpty);
+
+  bool get _supportsGallery =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -76,6 +90,13 @@ class ComposerState extends State<Composer> {
   void initState() {
     super.initState();
     _controller.addListener(_onChanged);
+    _focusNode.addListener(_onFocusChanged);
+
+    // Apply text supplied on the first build as well as later updates.
+    final initialText = widget.initialText;
+    if (initialText != null) {
+      _applyInitialText(initialText);
+    }
   }
 
   @override
@@ -83,28 +104,167 @@ class ComposerState extends State<Composer> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialText != null &&
         widget.initialText != oldWidget.initialText) {
-      _controller.value = TextEditingValue(
-        text: widget.initialText!,
-        selection: TextSelection.collapsed(offset: widget.initialText!.length),
-      );
+      _applyInitialText(widget.initialText!);
+    }
+  }
+
+  void _applyInitialText(String text) {
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+
+    // Run callbacks after the current build/update cycle to avoid triggering
+    // a parent rebuild while Flutter is updating this widget.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       widget.onClearInitialText?.call();
       _focusNode.requestFocus();
-    }
+    });
   }
 
   void _onChanged() {
     if (mounted) setState(() {});
   }
 
-  Future<void> pickFiles() async {
-    if (!widget.enabled || widget.isGenerating) return;
-    final result = await FilePicker.pickFiles();
-    if (!mounted || result.isEmpty) return;
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
 
-    setState(() {
+  String _localized(String vi, String en) {
+    return Localizations.localeOf(context).languageCode == 'vi' ? vi : en;
+  }
+
+  Future<void> _chooseAttachmentSource() async {
+    if (!widget.enabled || widget.isGenerating || _isPicking) return;
+
+    // Windows/Linux keep the existing native file workflow. image_picker does
+    // not provide a supported gallery implementation on these desktop targets.
+    if (!_supportsGallery) {
+      await pickFiles();
+      return;
+    }
+
+    setState(() => _isPicking = true);
+    String? source;
+    try {
+      final l10n = AppLocalizations.of(context);
+      source = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheetContext) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: Text(
+                  _localized('Chọn ảnh từ thư viện', 'Choose photos'),
+                ),
+                onTap: () => Navigator.pop(sheetContext, 'gallery'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.attach_file_rounded),
+                title: Text(l10n.addAttachment),
+                onTap: () => Navigator.pop(sheetContext, 'files'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isPicking = false);
+    }
+
+    if (!mounted) return;
+    if (source == 'gallery') {
+      await _pickGalleryImages();
+    } else if (source == 'files') {
+      await pickFiles();
+    }
+  }
+
+  /// Public method used by the Ctrl+F shortcut to open the file picker.
+  Future<void> pickFiles() async {
+    if (!widget.enabled || widget.isGenerating || _isPicking) return;
+    setState(() => _isPicking = true);
+
+    try {
+      final result = await FilePicker.pickFiles();
+      if (!mounted || result.isEmpty) return;
+
+      final picked = <AttachmentInput>[];
       for (final file in result) {
+        final path = file.path;
+        if (path == null || path.isEmpty) continue;
+        picked.add(
+          AttachmentInput(
+            name: file.name,
+            path: path,
+            size: await file.length(),
+          ),
+        );
+      }
+      _addPickedFiles(picked);
+    } catch (error, stackTrace) {
+      debugPrint('[Composer] File picker error: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      _showPickerError();
+    } finally {
+      if (mounted) setState(() => _isPicking = false);
+    }
+  }
+
+  Future<void> _pickGalleryImages() async {
+    if (!widget.enabled || widget.isGenerating || _isPicking) return;
+    setState(() => _isPicking = true);
+
+    try {
+      final images = await _imagePicker.pickMultiImage();
+      if (!mounted || images.isEmpty) return;
+
+      final picked = <AttachmentInput>[];
+      for (final image in images) {
+        final size = await image.length();
+        picked.add(
+          AttachmentInput(name: image.name, path: image.path, size: size),
+        );
+      }
+      _addPickedFiles(picked);
+    } catch (error, stackTrace) {
+      debugPrint('[Composer] Image picker error: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      _showPickerError();
+    } finally {
+      if (mounted) setState(() => _isPicking = false);
+    }
+  }
+
+  void _showPickerError() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            _localized(
+              'Không thể mở trình chọn tệp.',
+              'Could not open picker.',
+            ),
+          ),
+        ),
+      );
+  }
+
+  void _addPickedFiles(List<AttachmentInput> files) {
+    if (!mounted || files.isEmpty) return;
+    setState(() {
+      for (final file in files) {
         final duplicate = _selectedFiles.any(
-          (item) => item.path == file.path && item.name == file.name,
+          (item) =>
+              item.path == file.path ||
+              (item.name == file.name && item.size == file.size),
         );
         if (!duplicate) _selectedFiles.add(file);
       }
@@ -117,18 +277,22 @@ class ComposerState extends State<Composer> {
 
   void _submit() {
     if (!_canSubmit) return;
-    widget.onSend(
-      ComposerSubmission(
-        text: _controller.text.trim(),
-        files: List.unmodifiable(_selectedFiles),
-      ),
+
+    final submission = ComposerSubmission(
+      text: _controller.text.trim(),
+      files: List<AttachmentInput>.unmodifiable(_selectedFiles),
     );
+
+    // Reset the composer before notifying the parent. The callback may
+    // navigate away or remove this widget from the tree.
     _controller.clear();
     setState(_selectedFiles.clear);
+    widget.onSend(submission);
   }
 
   String _formatSize(int? bytes) {
-    if (bytes == null) return 'Dung lượng không rõ';
+    final l10n = AppLocalizations.of(context);
+    if (bytes == null || bytes < 0) return l10n.unknownSize;
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) {
       return '${(bytes / 1024).toStringAsFixed(1)} KB';
@@ -137,13 +301,23 @@ class ComposerState extends State<Composer> {
   }
 
   IconData _fileIcon(String name) {
-    final ext = name.split('.').last.toLowerCase();
+    final dot = name.lastIndexOf('.');
+    final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
     return switch (ext) {
       'pdf' => Icons.picture_as_pdf_rounded,
       'doc' || 'docx' || 'txt' || 'md' => Icons.description_rounded,
       'xls' || 'xlsx' || 'csv' => Icons.table_chart_rounded,
       'ppt' || 'pptx' => Icons.slideshow_rounded,
-      'png' || 'jpg' || 'jpeg' || 'webp' || 'gif' => Icons.image_rounded,
+      'png' ||
+      'jpg' ||
+      'jpeg' ||
+      'webp' ||
+      'gif' ||
+      'bmp' ||
+      'tif' ||
+      'tiff' ||
+      'heic' ||
+      'heif' => Icons.image_rounded,
       _ => Icons.insert_drive_file_rounded,
     };
   }
@@ -151,6 +325,7 @@ class ComposerState extends State<Composer> {
   @override
   void dispose() {
     _controller.removeListener(_onChanged);
+    _focusNode.removeListener(_onFocusChanged);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -158,6 +333,7 @@ class ComposerState extends State<Composer> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
 
@@ -193,11 +369,28 @@ class ComposerState extends State<Composer> {
                           ),
                           child: Row(
                             children: [
-                              Icon(
-                                _fileIcon(file.name),
-                                color: colors.primary,
-                                size: 25,
-                              ),
+                              if (file.isImage)
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(7),
+                                  child: Image.file(
+                                    File(file.path),
+                                    width: 42,
+                                    height: 42,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 84,
+                                    errorBuilder: (_, _, _) => Icon(
+                                      Icons.image_outlined,
+                                      color: colors.primary,
+                                      size: 25,
+                                    ),
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  _fileIcon(file.name),
+                                  color: colors.primary,
+                                  size: 25,
+                                ),
                               const SizedBox(width: 9),
                               Expanded(
                                 child: Column(
@@ -213,20 +406,15 @@ class ComposerState extends State<Composer> {
                                             fontWeight: FontWeight.w600,
                                           ),
                                     ),
-                                    FutureBuilder<int?>(
-                                      future: file.length(),
-                                      builder: (context, snapshot) {
-                                        return Text(
-                                          _formatSize(snapshot.data),
-                                          style: theme.textTheme.bodySmall,
-                                        );
-                                      },
+                                    Text(
+                                      _formatSize(file.size),
+                                      style: theme.textTheme.bodySmall,
                                     ),
                                   ],
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Bỏ tệp',
+                                tooltip: l10n.removeAttachment,
                                 onPressed:
                                     widget.enabled && !widget.isGenerating
                                     ? () => _removeFile(index)
@@ -270,11 +458,22 @@ class ComposerState extends State<Composer> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         IconButton(
-                          tooltip: 'Đính kèm tệp',
-                          onPressed: widget.enabled && !widget.isGenerating
-                              ? pickFiles
+                          tooltip: l10n.addAttachment,
+                          onPressed:
+                              widget.enabled &&
+                                  !widget.isGenerating &&
+                                  !_isPicking
+                              ? _chooseAttachmentSource
                               : null,
-                          icon: const Icon(Icons.add_rounded),
+                          icon: _isPicking
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.add_rounded),
                           style: IconButton.styleFrom(
                             foregroundColor: colors.onSurfaceVariant,
                           ),
@@ -288,13 +487,13 @@ class ComposerState extends State<Composer> {
                             enabled: widget.enabled,
                             keyboardType: TextInputType.multiline,
                             textInputAction: TextInputAction.newline,
-                            decoration: const InputDecoration(
-                              hintText: 'Nhắn tin cho Alpha...',
+                            decoration: InputDecoration(
+                              hintText: l10n.messagePlaceholder,
                               filled: false,
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
-                              contentPadding: EdgeInsets.symmetric(
+                              contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 8,
                                 vertical: 13,
                               ),
@@ -306,8 +505,8 @@ class ComposerState extends State<Composer> {
                           padding: const EdgeInsets.only(bottom: 2),
                           child: IconButton.filled(
                             tooltip: widget.isGenerating
-                                ? 'Dừng phản hồi'
-                                : 'Gửi tin nhắn',
+                                ? l10n.stopGeneration
+                                : l10n.send,
                             onPressed: widget.isGenerating
                                 ? widget.onStop
                                 : (_canSubmit ? _submit : null),
@@ -336,7 +535,7 @@ class ComposerState extends State<Composer> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  'Alpha có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.',
+                  l10n.alphaDisclaimer,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
                 ),

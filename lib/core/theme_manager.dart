@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'constants.dart';
+import 'app_colors.dart';
 
 enum AppThemeMode { light, dark, gray }
 
@@ -16,95 +17,87 @@ class ThemeManager {
     AppThemeMode.dark,
   );
 
-  late final ThemeData lightTheme = _buildTheme(
-    brightness: Brightness.light,
-    background: const Color(0xFFF7F7FB),
-    surface: Colors.white,
-    surfaceVariant: const Color(0xFFF0EFF6),
-    primary: const Color(0xFF7655C9),
-    foreground: const Color(0xFF24212D),
-    muted: const Color(0xFF777382),
-    outline: const Color(0xFFE7E3EE),
-    codeBackground: const Color(0xFFF1F0F5),
-  );
-
-  late final ThemeData darkTheme = _buildTheme(
-    brightness: Brightness.dark,
-    background: const Color(0xFF15151A),
-    surface: const Color(0xFF202027),
-    surfaceVariant: const Color(0xFF292832),
-    primary: const Color(0xFFB99AFF),
-    foreground: const Color(0xFFF1EFF6),
-    muted: const Color(0xFFAAA6B4),
-    outline: const Color(0xFF393743),
-    codeBackground: const Color(0xFF19191F),
-  );
-
-  late final ThemeData grayTheme = _buildTheme(
-    brightness: Brightness.dark,
-    background: const Color(0xFF202126),
-    surface: const Color(0xFF292B31),
-    surfaceVariant: const Color(0xFF32343B),
-    primary: const Color(0xFFAFA0DF),
-    foreground: const Color(0xFFECECF0),
-    muted: const Color(0xFFA4A5AE),
-    outline: const Color(0xFF41434B),
-    codeBackground: const Color(0xFF22242A),
-  );
+  late final ThemeData lightTheme = _buildTheme(AppColors.light);
+  late final ThemeData darkTheme = _buildTheme(AppColors.dark);
+  late final ThemeData grayTheme = _buildTheme(AppColors.gray);
 
   Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedTheme = prefs.getString(PreferenceKeys.appThemeMode);
-    if (savedTheme == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedTheme = prefs.getString(PreferenceKeys.appThemeMode);
 
-    themeMode.value = AppThemeMode.values.firstWhere(
-      (mode) => mode.name == savedTheme,
-      orElse: () => AppThemeMode.dark,
-    );
+      if (savedTheme == null) return;
+
+      themeMode.value = AppThemeMode.values.firstWhere(
+        (mode) => mode.name == savedTheme,
+        orElse: () => AppThemeMode.dark,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load saved theme: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      themeMode.value = AppThemeMode.dark;
+    }
   }
 
   Future<void> setTheme(AppThemeMode mode) async {
-    themeMode.value = mode;
+    if (themeMode.value == mode) return;
+
     final prefs = await SharedPreferences.getInstance();
+
+    // Persist before updating the UI.
     await prefs.setString(PreferenceKeys.appThemeMode, mode.name);
+
+    themeMode.value = mode;
   }
 
-  ThemeData _buildTheme({
-    required Brightness brightness,
-    required Color background,
-    required Color surface,
-    required Color surfaceVariant,
-    required Color primary,
-    required Color foreground,
-    required Color muted,
-    required Color outline,
-    required Color codeBackground,
-  }) {
-    final isDark = brightness == Brightness.dark;
-    final scheme = ColorScheme(
-      brightness: brightness,
-      primary: primary,
-      onPrimary: isDark ? const Color(0xFF241B35) : Colors.white,
-      secondary: primary,
-      onSecondary: isDark ? const Color(0xFF241B35) : Colors.white,
+  ThemeData _buildTheme(AppColorPalette palette) {
+    final isDark = palette.brightness == Brightness.dark;
+
+    // Generate all Material 3 tonal roles from the selected palette. This is
+    // important: primaryContainer/secondaryContainer must not fall back to
+    // Material's default purple when the app switches themes.
+    final generatedScheme = ColorScheme.fromSeed(
+      seedColor: palette.primary,
+      brightness: palette.brightness,
+    );
+    final scheme = generatedScheme.copyWith(
+      primary: palette.primary,
+      onPrimary: isDark ? const Color(0xFF202126) : Colors.white,
+      secondary: palette.primary,
+      onSecondary: isDark ? const Color(0xFF202126) : Colors.white,
+      surface: palette.surface,
+      onSurface: palette.foreground,
+      surfaceDim: palette.background,
+      surfaceBright: palette.surface,
+      surfaceContainerLowest: palette.background,
+      surfaceContainerLow: palette.surface,
+      surfaceContainer: palette.surface,
+      surfaceContainerHigh: palette.surfaceVariant,
+      surfaceContainerHighest: palette.surfaceVariant,
+      onSurfaceVariant: palette.muted,
+      outline: palette.outline,
+      outlineVariant: palette.outline,
       error: const Color(0xFFE45B67),
       onError: Colors.white,
-      surface: surface,
-      onSurface: foreground,
-      surfaceContainerHighest: surfaceVariant,
-      onSurfaceVariant: muted,
-      outline: outline,
-      outlineVariant: outline,
-      shadow: Colors.black.withOpacity(isDark ? 0.18 : 0.06),
+      shadow: Colors.black.withValues(alpha: isDark ? 0.18 : 0.06),
       scrim: Colors.black54,
-      inverseSurface: foreground,
-      onInverseSurface: background,
-      inversePrimary: primary,
+      inverseSurface: palette.foreground,
+      onInverseSurface: palette.background,
+      inversePrimary: palette.primary,
     );
+    final background = palette.background;
+    final surface = palette.surface;
+    final surfaceVariant = palette.surfaceVariant;
+    final foreground = palette.foreground;
+    final muted = palette.muted;
+    final outline = palette.outline;
+    final primary = palette.primary;
+    final codeBackground = palette.codeBackground;
 
-    final base = ThemeData(
+    return ThemeData(
       useMaterial3: true,
-      brightness: brightness,
+      brightness: palette.brightness,
       colorScheme: scheme,
       scaffoldBackgroundColor: background,
       canvasColor: surface,
@@ -131,7 +124,7 @@ class ThemeManager {
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: outline.withOpacity(0.75)),
+          side: BorderSide(color: outline.withValues(alpha: 0.75)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -174,6 +167,40 @@ class ThemeManager {
           ),
         ),
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: surface,
+        elevation: 8,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: outline.withValues(alpha: 0.8)),
+        ),
+        menuPadding: const EdgeInsets.symmetric(vertical: 8),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        modalBackgroundColor: surface,
+        elevation: 8,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        clipBehavior: Clip.antiAlias,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(color: outline.withValues(alpha: 0.7)),
+        ),
+      ),
+      expansionTileTheme: ExpansionTileThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        collapsedShape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+      ),
       dividerTheme: DividerThemeData(color: outline, thickness: 1),
       textTheme: Typography.material2021().black
           .apply(bodyColor: foreground, displayColor: foreground)
@@ -182,8 +209,6 @@ class ThemeManager {
         CodeBlockTheme(background: codeBackground, foreground: foreground),
       ],
     );
-
-    return base;
   }
 
   ThemeData getTheme(AppThemeMode mode) {

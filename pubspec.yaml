@@ -2,7 +2,7 @@ name: alpha
 description: "Alpha - BYOK"
 publish_to: "none"
 
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: ">=3.10.7 <4.0.0"
@@ -28,6 +28,9 @@ dependencies:
   archive: ^4.0.0
   xml: ^6.5.0
   pdfrx: ^1.0.0
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.2
 
 dev_dependencies:
   flutter_test:
@@ -36,6 +39,7 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
 
 flutter:
+  generate: true
   uses-material-design: true
 
   assets:

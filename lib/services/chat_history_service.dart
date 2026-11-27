@@ -1,6 +1,6 @@
-import '../../models/chat_message.dart';
-import '../../models/conversation.dart';
-import '../../services/database_service.dart';
+import '../models/chat_message.dart';
+import '../models/conversation.dart';
+import 'database_service.dart';
 
 class ChatHistoryService {
   final DatabaseService _databaseService;
@@ -80,10 +80,11 @@ class ChatHistoryService {
   Future<void> saveMessages(
     List<ChatMessage> messages, {
     String conversationId = DatabaseService.legacyConversationId,
-  }) async {
-    for (final message in messages) {
-      await saveMessage(message, conversationId: conversationId);
-    }
+  }) {
+    return _databaseService.saveMessages(
+      messages,
+      conversationId: conversationId,
+    );
   }
 
   /// Xóa toàn bộ lịch sử.
@@ -92,26 +93,18 @@ class ChatHistoryService {
   }
 
   /// Lấy tin nhắn theo ID.
-  Future<ChatMessage?> getMessageById(
-    String id, {
-    String? conversationId,
-  }) async {
-    final messages = await getHistory(conversationId: conversationId);
-
-    for (final message in messages) {
-      if (message.id == id) return message;
-    }
-
-    return null;
+  Future<ChatMessage?> getMessageById(String id, {String? conversationId}) {
+    return _databaseService.getMessageById(id, conversationId: conversationId);
   }
 
   /// Lấy các tin nhắn con dựa trên parentId.
   Future<List<ChatMessage>> getChildMessages(
     String parentId, {
     String? conversationId,
-  }) async {
-    final messages = await getHistory(conversationId: conversationId);
-
-    return messages.where((message) => message.parentId == parentId).toList();
+  }) {
+    return _databaseService.getChildMessages(
+      parentId,
+      conversationId: conversationId,
+    );
   }
 }

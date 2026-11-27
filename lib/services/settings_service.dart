@@ -1,9 +1,10 @@
-import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../core/constants.dart';
+import 'keyboard_shortcuts_service.dart';
 
 class SettingsService {
-  static const _shortcutsKey = 'keyboard_shortcuts_v1';
+  final KeyboardShortcutsService _shortcutsService = KeyboardShortcutsService();
 
   Future<String?> getApiKey() async {
     final prefs = await SharedPreferences.getInstance();
@@ -17,10 +18,18 @@ class SettingsService {
 
   Future<String> getAiMode() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(PreferenceKeys.aiMode) ?? AiConstants.autoMode;
+    final mode = prefs.getString(PreferenceKeys.aiMode);
+    return mode == AiConstants.manualMode || mode == AiConstants.offlineMode
+        ? mode!
+        : AiConstants.autoMode;
   }
 
   Future<void> saveAiMode(String mode) async {
+    if (mode != AiConstants.autoMode &&
+        mode != AiConstants.manualMode &&
+        mode != AiConstants.offlineMode) {
+      throw ArgumentError.value(mode, 'mode', 'AI mode không được hỗ trợ.');
+    }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(PreferenceKeys.aiMode, mode);
   }
@@ -32,34 +41,28 @@ class SettingsService {
 
   Future<void> saveManualModel(String model) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(PreferenceKeys.manualModel, model);
+    await prefs.setString(PreferenceKeys.manualModel, model.trim());
   }
 
-  Future<Map<String, String>> getKeyboardShortcuts() async {
-    final prefs = await SharedPreferences.getInstance();
-    final defaults = <String, String>{
-      'find': 'Ctrl + F',
-      'search': 'Ctrl + K',
-      'new': 'Ctrl + N',
-      'sidebar': 'Esc',
-      'keymap': r'Ctrl + \',
-      'stop': 'Ctrl + Enter',
-    };
-    final raw = prefs.getString(_shortcutsKey);
-    if (raw == null) return defaults;
-    try {
-      final stored = jsonDecode(raw) as Map<String, dynamic>;
-      for (final entry in stored.entries) {
-        if (defaults.containsKey(entry.key) && entry.value is String) {
-          defaults[entry.key] = entry.value as String;
-        }
-      }
-    } catch (_) {}
-    return defaults;
+  Future<Map<String, String>> getKeyboardShortcuts() {
+    return _shortcutsService.load();
   }
 
-  Future<void> saveKeyboardShortcuts(Map<String, String> shortcuts) async {
+  Future<void> saveKeyboardShortcuts(Map<String, String> shortcuts) {
+    return _shortcutsService.save(shortcuts);
+  }
+
+  Future<String?> getLocale() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_shortcutsKey, jsonEncode(shortcuts));
+    return prefs.getString(PreferenceKeys.appLanguage);
+  }
+
+  Future<void> saveLocale(String locale) async {
+    final normalized = locale.toLowerCase();
+    if (normalized != 'en' && normalized != 'vi') {
+      throw ArgumentError.value(locale, 'locale', 'Ngôn ngữ không hỗ trợ.');
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(PreferenceKeys.appLanguage, normalized);
   }
 }

@@ -70,8 +70,13 @@ class DatabaseService {
         ''');
 
         await db.execute('''
-          CREATE INDEX idx_messages_conversation
-          ON ${DatabaseConstants.messagesTable}(conversationId)
+          CREATE INDEX idx_messages_conversation_timestamp
+          ON ${DatabaseConstants.messagesTable}(conversationId, timestamp)
+        ''');
+
+        await db.execute('''
+          CREATE INDEX idx_messages_parent_conversation
+          ON ${DatabaseConstants.messagesTable}(parentId, conversationId)
         ''');
 
         await db.execute('''
@@ -127,6 +132,24 @@ class DatabaseService {
           await db.execute('''
             CREATE INDEX idx_conversations_updated
             ON $conversationsTable(updatedAt)
+          ''');
+        }
+
+        // Version 3 -> 4: optimize loading a conversation in timestamp order.
+        if (oldVersion < 4) {
+          await db.execute('DROP INDEX IF EXISTS idx_messages_conversation');
+          await db.execute('''
+            CREATE INDEX IF NOT EXISTS idx_messages_conversation_timestamp
+            ON ${DatabaseConstants.messagesTable}(conversationId, timestamp)
+          ''');
+        }
+
+        // Version 4 -> 5: speed up parent/child message lookups, including
+        // callers that query only by parentId without a conversation filter.
+        if (oldVersion < 5) {
+          await db.execute('''
+            CREATE INDEX IF NOT EXISTS idx_messages_parent_conversation
+            ON ${DatabaseConstants.messagesTable}(parentId, conversationId)
           ''');
         }
       },
@@ -236,7 +259,9 @@ class DatabaseService {
     );
   }
 
-  /// Xóa một cuộc trò chuyện và toàn bộ tin nhắn thuộc nó.
+  /// Xóa dữ liệu SQLite của một cuộc trò chuyện.
+  /// Việc dọn file vật lý được thực hiện ở ChatScreen sau khi kiểm tra
+  /// các attachment còn được hội thoại khác tham chiếu hay không.
   Future<void> deleteConversation(String id) async {
     final db = await database;
 
@@ -314,6 +339,199 @@ class DatabaseService {
     });
   }
 
+  /// Inserts a group of messages in one transaction and updates the
+  /// conversation timestamp once. This is intended for history imports/bulk
+  /// saves; regular streaming messages can continue using [saveMessage].
+  Future<void> saveMessages(
+    List<ChatMessage> messages, {
+    String conversationId = legacyConversationId,
+  }) async {
+    if (messages.isEmpty) return;
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await db.transaction((txn) async {
+      final conversation = await txn.query(
+        conversationsTable,
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [conversationId],
+        limit: 1,
+      );
+      if (conversation.isEmpty) {
+        await txn.insert(conversationsTable, {
+          'id': conversationId,
+          'title': 'Cuộc trò chuyện mới',
+          'createdAt': now,
+          'updatedAt': now,
+          'isArchived': 0,
+          'isPinned': 0,
+        });
+      } else {
+        await txn.update(
+          conversationsTable,
+          {'updatedAt': now},
+          where: 'id = ?',
+          whereArgs: [conversationId],
+        );
+      }
+
+      final batch = txn.batch();
+      for (final msg in messages) {
+        batch.insert(
+          DatabaseConstants.messagesTable,
+          {
+            'id': msg.id,
+            'conversationId': conversationId,
+            'parentId': msg.parentId,
+            'role': msg.role.name,
+            'content': msg.content,
+            'attachments': jsonEncode(
+              msg.attachments.map((attachment) => attachment.toMap()).toList(),
+            ),
+            'timestamp': now,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// Fetches one message directly without loading an entire conversation.
+  Future<ChatMessage?> getMessageById(
+    String id, {
+    String? conversationId,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      DatabaseConstants.messagesTable,
+      where: conversationId == null
+          ? 'id = ?'
+          : 'id = ? AND conversationId = ?',
+      whereArgs: conversationId == null ? [id] : [id, conversationId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _messageFromMap(rows.first);
+  }
+
+  /// Deletes one message by ID, optionally scoped to its conversation.
+  Future<void> deleteMessageById(String id, {String? conversationId}) async {
+    final db = await database;
+    await db.delete(
+      DatabaseConstants.messagesTable,
+      where: conversationId == null
+          ? 'id = ?'
+          : 'id = ? AND conversationId = ?',
+      whereArgs: conversationId == null ? [id] : [id, conversationId],
+    );
+  }
+
+  /// Fetches direct child messages through the parentId indexable column.
+  Future<List<ChatMessage>> getChildMessages(
+    String parentId, {
+    String? conversationId,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      DatabaseConstants.messagesTable,
+      where: conversationId == null
+          ? 'parentId = ?'
+          : 'parentId = ? AND conversationId = ?',
+      whereArgs: conversationId == null
+          ? [parentId]
+          : [parentId, conversationId],
+      orderBy: 'timestamp ASC, rowid ASC',
+    );
+    return rows.map(_messageFromMap).toList(growable: false);
+  }
+
+  /// Updates an existing message without changing its original timestamp or
+  /// row position. If the message does not exist yet, it is inserted.
+  Future<void> updateMessage(
+    ChatMessage msg, {
+    required String conversationId,
+  }) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final attachmentsJson = jsonEncode(
+      msg.attachments.map((attachment) => attachment.toMap()).toList(),
+    );
+
+    await db.transaction((txn) async {
+      final existingConversation = await txn.query(
+        conversationsTable,
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [conversationId],
+        limit: 1,
+      );
+      if (existingConversation.isEmpty) {
+        await txn.insert(conversationsTable, {
+          'id': conversationId,
+          'title': 'Cuộc trò chuyện mới',
+          'createdAt': now,
+          'updatedAt': now,
+          'isArchived': 0,
+          'isPinned': 0,
+        });
+      } else {
+        await txn.update(
+          conversationsTable,
+          {'updatedAt': now},
+          where: 'id = ?',
+          whereArgs: [conversationId],
+        );
+      }
+
+      final values = <String, Object?>{
+        'conversationId': conversationId,
+        'parentId': msg.parentId,
+        'role': msg.role.name,
+        'content': msg.content,
+        'attachments': attachmentsJson,
+      };
+      final updated = await txn.update(
+        DatabaseConstants.messagesTable,
+        values,
+        where: 'id = ? AND conversationId = ?',
+        whereArgs: [msg.id, conversationId],
+      );
+
+      if (updated == 0) {
+        await txn.insert(DatabaseConstants.messagesTable, {
+          'id': msg.id,
+          ...values,
+          'timestamp': now,
+        });
+      }
+    });
+  }
+
+  /// Removes stale assistant responses after an edited user message while
+  /// preserving later user prompts that will be regenerated in sequence.
+  Future<void> deleteAssistantMessagesAfter(
+    String conversationId,
+    String messageId,
+  ) async {
+    final db = await database;
+    final rows = await db.rawQuery(
+      'SELECT rowid FROM ${DatabaseConstants.messagesTable} '
+      'WHERE conversationId = ? AND id = ? LIMIT 1',
+      [conversationId, messageId],
+    );
+    if (rows.isEmpty) return;
+
+    final rowId = rows.first['rowid'] as int?;
+    if (rowId == null) return;
+
+    await db.delete(
+      DatabaseConstants.messagesTable,
+      where: 'conversationId = ? AND role = ? AND rowid > ?',
+      whereArgs: [conversationId, ChatRole.assistant.name, rowId],
+    );
+  }
+
   /// Lấy tin nhắn của một cuộc trò chuyện.
   Future<List<ChatMessage>> getMessages(String conversationId) async {
     final db = await database;
@@ -322,7 +540,7 @@ class DatabaseService {
       DatabaseConstants.messagesTable,
       where: 'conversationId = ?',
       whereArgs: [conversationId],
-      orderBy: 'timestamp ASC',
+      orderBy: 'timestamp ASC, rowid ASC',
     );
 
     return maps.map(_messageFromMap).toList();
@@ -334,7 +552,7 @@ class DatabaseService {
 
     final maps = await db.query(
       DatabaseConstants.messagesTable,
-      orderBy: 'timestamp ASC',
+      orderBy: 'timestamp ASC, rowid ASC',
     );
 
     return maps.map(_messageFromMap).toList();

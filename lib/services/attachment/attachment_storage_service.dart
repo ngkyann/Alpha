@@ -6,7 +6,6 @@ import 'package:path_provider/path_provider.dart';
 class AttachmentStorageService {
   static const String _storageFolder = 'attachments';
 
-  /// Lấy thư mục lưu trữ riêng của ứng dụng.
   Future<Directory> getStorageDirectory() async {
     final appDirectory = await getApplicationSupportDirectory();
     final directory = Directory(p.join(appDirectory.path, _storageFolder));
@@ -16,7 +15,9 @@ class AttachmentStorageService {
     return directory;
   }
 
-  /// Lưu một file vào bộ nhớ riêng của ứng dụng.
+  /// Saves by copying to a temporary file in the same directory, then renaming
+  /// it into place. An interrupted copy therefore does not leave a partial
+  /// attachment under its final name.
   Future<String> saveFile({
     required String sourcePath,
     required String attachmentId,
@@ -50,18 +51,38 @@ class AttachmentStorageService {
     final safeName = _sanitizeFileName(fileName);
     final extension = p.extension(safeName);
     final baseName = p.basenameWithoutExtension(safeName);
-    final storedName = '${attachmentId}_${baseName}$extension';
+    final storedName = '${attachmentId}_$baseName$extension';
     final destinationPath = p.join(directory.path, storedName);
 
     final normalizedSource = p.normalize(p.absolute(sourceFile.path));
     final normalizedDestination = p.normalize(p.absolute(destinationPath));
     if (normalizedSource == normalizedDestination) return destinationPath;
 
+    final temporaryPath = '$destinationPath.$attachmentId.tmp';
+    final temporaryFile = File(temporaryPath);
     try {
-      await sourceFile.copy(destinationPath);
+      await sourceFile.copy(temporaryPath);
+      final copiedStat = await temporaryFile.stat();
+      if (copiedStat.type != FileSystemEntityType.file ||
+          copiedStat.size != stat.size) {
+        throw const AttachmentStorageException(
+          'File được sao chép không đầy đủ.',
+        );
+      }
+
+      // The temporary file and target are on the same filesystem.
+      await temporaryFile.rename(destinationPath);
       return destinationPath;
-    } catch (e) {
-      throw AttachmentStorageException('Không thể lưu file "$fileName": $e');
+    } catch (error) {
+      try {
+        if (await temporaryFile.exists()) await temporaryFile.delete();
+      } on FileSystemException {
+        // Preserve the original error.
+      }
+      if (error is AttachmentStorageException) rethrow;
+      throw AttachmentStorageException(
+        'Không thể lưu file "$fileName": $error',
+      );
     }
   }
 
@@ -83,21 +104,18 @@ class AttachmentStorageService {
     return file.length();
   }
 
-  /// Chỉ xóa file nằm trực tiếp bên trong thư mục attachments của ứng dụng.
-  /// Trả về false nếu đường dẫn thuộc nơi khác hoặc file không tồn tại.
+  /// Deletes only files contained by Alpha's managed attachment directory.
   Future<bool> deleteManagedFile(String storedPath) async {
     if (storedPath.trim().isEmpty) return false;
 
     final directory = await getStorageDirectory();
     final root = p.normalize(p.absolute(directory.path));
     final candidate = p.normalize(p.absolute(storedPath));
-
     if (!p.isWithin(root, candidate)) return false;
 
     final file = File(candidate);
     if (!await file.exists()) return false;
 
-    // Chặn trường hợp đường dẫn con là symbolic link trỏ ra ngoài storage.
     try {
       final resolvedRoot = await directory.resolveSymbolicLinks();
       final resolvedFile = await file.resolveSymbolicLinks();
@@ -112,7 +130,7 @@ class AttachmentStorageService {
     return true;
   }
 
-  /// API xóa tổng quát cũ; không dùng cho dọn dẹp hội thoại.
+  /// Legacy general deletion API. Prefer [deleteManagedFile] for attachments.
   Future<void> deleteFile(String storedPath) async {
     if (storedPath.trim().isEmpty) return;
     final file = File(storedPath);
@@ -130,8 +148,9 @@ class AttachmentStorageService {
   String _sanitizeFileName(String fileName) {
     final name = p.basename(fileName.trim());
     final sanitized = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_');
-    if (sanitized.isEmpty || sanitized == '.' || sanitized == '..')
+    if (sanitized.isEmpty || sanitized == '.' || sanitized == '..') {
       return 'attachment';
+    }
     return sanitized;
   }
 }

@@ -1,7 +1,7 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../models/attachment.dart';
+import 'models/attachment_input.dart';
 import 'file_extractor.dart';
 import 'models/extracted_file.dart';
 import 'attachment_storage_service.dart';
@@ -14,6 +14,7 @@ class ProcessedAttachment {
     required this.attachment,
     required this.extractedFile,
   });
+
   bool get isImage => extractedFile.isImage;
   bool get hasText => extractedFile.hasText;
   bool get hasBytes => extractedFile.hasBytes;
@@ -34,25 +35,52 @@ class AttachmentService {
   final AttachmentStorageService _storageService;
   final Uuid _uuid = const Uuid();
 
+  /// Processes selected files sequentially to avoid loading many large files
+  /// into memory at the same time. Both file-picker and gallery inputs use this
+  /// same path after being normalized to [AttachmentInput].
   Future<List<ProcessedAttachment>> processFiles(
-    List<PlatformFile> files,
-  ) async {
+    List<AttachmentInput> files, {
+    bool retainBinaryData = true,
+  }) async {
     final results = <ProcessedAttachment>[];
-    for (final file in files) {
-      results.add(await processFile(file));
+    try {
+      for (final file in files) {
+        results.add(
+          await processFile(file, retainBinaryData: retainBinaryData),
+        );
+      }
+      return results;
+    } catch (_) {
+      await deleteProcessedFiles(results);
+      rethrow;
     }
-    return results;
   }
 
-  Future<ProcessedAttachment> processFile(PlatformFile file) async {
-    final filePath = file.path;
-    if (filePath == null || filePath.isEmpty) {
+  /// Removes managed copies that have not yet been committed to chat history.
+  Future<void> deleteProcessedFiles(
+    List<ProcessedAttachment> processedFiles,
+  ) async {
+    for (final item in processedFiles) {
+      try {
+        await _storageService.deleteManagedFile(item.attachment.path);
+      } catch (_) {
+        // Cleanup is best-effort and must not hide the original send failure.
+      }
+    }
+  }
+
+  Future<ProcessedAttachment> processFile(
+    AttachmentInput file, {
+    bool retainBinaryData = true,
+  }) async {
+    final filePath = file.path.trim();
+    if (filePath.isEmpty) {
       throw FileExtractionException(
         'Không thể truy cập đường dẫn file "${file.name}".',
       );
     }
 
-    // Đọc/kiểm tra file nguồn trước khi sao chép vào vùng lưu trữ riêng.
+    // Read and validate the source before copying it into the managed store.
     final extracted = await _fileExtractor.extract(filePath);
     final attachmentId = _uuid.v4();
     final storedPath = await _storageService.saveFile(
@@ -70,9 +98,15 @@ class AttachmentService {
       size: extracted.size,
     );
 
+    // The chat screen sends from the managed file path later. Do not retain
+    // large image/PDF byte arrays for the full duration of AI generation.
+    final resultFile = !retainBinaryData && extracted.hasBytes
+        ? extracted.copyWith(clearBytes: true)
+        : extracted;
+
     return ProcessedAttachment(
       attachment: attachment,
-      extractedFile: extracted,
+      extractedFile: resultFile,
     );
   }
 

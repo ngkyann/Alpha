@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart'
@@ -24,6 +25,7 @@ import '../../core/app_dependencies.dart';
 import 'prompt_service.dart';
 import '../../services/model_discovery_service.dart';
 import '../../services/keyboard_shortcuts_service.dart';
+import '../../l10n/app_localizations.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -44,7 +46,7 @@ class _ChatScreenState extends State<ChatScreen> {
     'new': 'Ctrl + N',
     'delete': 'Ctrl + D',
     'sidebar': 'Esc',
-    'keymap': r'Ctrl + \\',
+    'keymap': r'Ctrl + \',
     'stop': 'Ctrl + Enter',
   };
   bool _desktopSidebarVisible = true;
@@ -53,7 +55,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _attachmentService = AttachmentService();
   final List<Conversation> _conversations = [];
   String? _currentConversationId;
-  final List<String> _typingQueue = [];
+  final Queue<String> _typingQueue = Queue<String>();
   final _atlService = AtlService();
 
   late final PromptService _promptService;
@@ -111,7 +113,11 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!await source.exists()) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Không tìm thấy tệp: ${attachment.name}')),
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).fileNotFound(attachment.name),
+            ),
+          ),
         );
         return;
       }
@@ -128,17 +134,25 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (!mounted || savedUri == null) return;
 
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Đã lưu tệp: ${attachment.name}')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).fileSaved(attachment.name),
+          ),
+        ),
+      );
     } catch (error, stackTrace) {
       debugPrint('[Chat] Download attachment error: $error');
       debugPrintStack(stackTrace: stackTrace);
 
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Không thể tải tệp: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppLocalizations.of(context).fileLoadFailed(error.toString()),
+          ),
+        ),
+      );
     }
   }
 
@@ -161,18 +175,22 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _apiKey = newKey;
 
-      _aiMode =
-          mode == AiConstants.manualMode && model != null && model.isNotEmpty
+      _aiMode = mode == 'offline'
+          ? AiMode.offline
+          : mode == AiConstants.manualMode && model != null && model.isNotEmpty
           ? AiMode.manual
           : AiMode.auto;
 
       _manualModel = model;
 
-      if (newKey != null && newKey.isNotEmpty) {
+      if (_aiMode == AiMode.offline) {
+        _aiManager = AiManager(mode: AiMode.offline, localService: localAi);
+      } else if (newKey != null && newKey.isNotEmpty) {
         _aiManager = AiManager(
           apiKey: newKey,
           mode: _aiMode,
           manualModel: _manualModel,
+          localService: localAi,
         );
       } else {
         _aiManager = null;
@@ -210,9 +228,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (key == null || key.isEmpty) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vui lòng nhập Gemini API Key trong Settings.'),
-        ),
+        SnackBar(content: Text(AppLocalizations.of(context).enterApiKeyFirst)),
       );
       return;
     }
@@ -235,7 +251,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Không tải được danh sách model: $e'),
+          content: Text(
+            AppLocalizations.of(context).modelLoadFailed(e.toString()),
+          ),
           duration: const Duration(seconds: 5),
         ),
       );
@@ -247,318 +265,439 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _openModelSelector() async {
-    if (_apiKey == null || _apiKey!.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Vui lòng nhập Gemini API Key trong Settings.'),
-        ),
-      );
-      return;
-    }
-
-    // Chỉ tải khi chưa có dữ liệu.
-    // Nếu đã có cache thì không chạy test lại.
-    if (_models.isEmpty) {
-      await _refreshModels();
-    }
-
-    if (!mounted) return;
-
     var selectedMode = _aiMode;
     String? selectedModel = _manualModel;
+    StateSetter? refreshDialog;
 
-    // Chỉ model Text-out Available mới được chọn để chat.
-    final selectableModels = _models.where((model) {
-      return model.category == ModelCategory.textOut &&
-          model.status == ModelStatus.available;
-    }).toList();
+    List<AvailableAiModel> getResponseModels() =>
+        _models
+            .where(
+              (model) =>
+                  model.methods.contains('generateContent') &&
+                  model.status == ModelStatus.available,
+            )
+            .toList()
+          ..sort(
+            (a, b) => a.displayName.toLowerCase().compareTo(
+              b.displayName.toLowerCase(),
+            ),
+          );
 
-    await showModalBottomSheet<void>(
+    final l10n = AppLocalizations.of(context);
+    String categoryName(ModelCategory category) => switch (category) {
+      ModelCategory.textOut => l10n.modelCategoryTextOut,
+      ModelCategory.image => l10n.modelCategoryImage,
+      ModelCategory.video => l10n.modelCategoryVideo,
+      ModelCategory.audio => l10n.modelCategoryAudio,
+      ModelCategory.embedding => l10n.modelCategoryEmbedding,
+      ModelCategory.other => l10n.modelCategoryOther,
+    };
+
+    Future<void> showCategoryMenu(ModelCategory category) async {
+      final items = _models.where((m) => m.category == category).toList();
+      await showDialog<void>(
+        context: context,
+        builder: (menuContext) => AlertDialog(
+          title: Text(categoryName(category)),
+          content: SizedBox(
+            width: 420,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 420),
+              child: items.isEmpty
+                  ? Text(AppLocalizations.of(context).modelNoCategory)
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: items.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final model = items[index];
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                          ),
+                          title: Text(model.displayName),
+                          subtitle: Text(model.statusLabel),
+                          leading: const Icon(Icons.memory_outlined),
+                          trailing: model.status == ModelStatus.available
+                              ? const Icon(Icons.check_circle_outline, size: 18)
+                              : null,
+                          onTap: () => Navigator.pop(menuContext),
+                        );
+                      },
+                    ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(menuContext),
+              child: Text(AppLocalizations.of(context).close),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final dialogFuture = showDialog<void>(
       context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final categories = ModelCategory.values.where(
-              (category) => _models.any((model) => model.category == category),
-            );
+      barrierDismissible: true,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          refreshDialog = setDialogState;
+          final responseModels = getResponseModels();
+          final otherCategories = ModelCategory.values
+              .where(
+                (category) =>
+                    category != ModelCategory.textOut &&
+                    _models.any((model) => model.category == category),
+              )
+              .toList();
+          final selectedMatches = _models
+              .where((m) => m.name == selectedModel)
+              .toList();
+          final selected = selectedMatches.isEmpty
+              ? null
+              : selectedMatches.first;
 
-            return SafeArea(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  20,
-                  20,
-                  20 + MediaQuery.of(context).viewInsets.bottom,
+          Widget modeOption(
+            AiMode mode,
+            String title,
+            String subtitle,
+            IconData icon,
+          ) {
+            final active = selectedMode == mode;
+            return InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                if (mode != AiMode.offline &&
+                    (_apiKey == null || _apiKey!.isEmpty)) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Chế độ Auto/Manual cần Gemini API Key trong Settings.',
+                      ),
+                    ),
+                  );
+                  return;
+                }
+                setDialogState(() => selectedMode = mode);
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: active
+                      ? Theme.of(
+                          context,
+                        ).colorScheme.primaryContainer.withValues(alpha: 0.48)
+                      : Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: active
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.outlineVariant,
+                    width: active ? 1.4 : 0.8,
+                  ),
                 ),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'AI Model',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // AUTO MODE
-                      RadioListTile<AiMode>(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Auto'),
-                        subtitle: const Text(
-                          'Tự động chuyển model khi gặp lỗi phù hợp.',
-                        ),
-                        value: AiMode.auto,
-                        groupValue: selectedMode,
-                        onChanged: (value) async {
-                          if (value == null) return;
-
-                          await _settings.saveAiMode(AiConstants.autoMode);
-
-                          if (!mounted) return;
-
-                          setState(() {
-                            _aiMode = AiMode.auto;
-                            _aiManager = AiManager(
-                              apiKey: _apiKey!,
-                              mode: AiMode.auto,
-                            );
-                          });
-
-                          if (sheetContext.mounted) {
-                            Navigator.pop(sheetContext);
-                          }
-                        },
-                      ),
-
-                      // MANUAL MODE
-                      RadioListTile<AiMode>(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Manual'),
-                        subtitle: const Text(
-                          'Sử dụng model Text-out do bạn lựa chọn.',
-                        ),
-                        value: AiMode.manual,
-                        groupValue: selectedMode,
-                        onChanged: (value) {
-                          if (value == null) return;
-
-                          setSheetState(() {
-                            selectedMode = AiMode.manual;
-                          });
-                        },
-                      ),
-
-                      if (selectedMode == AiMode.manual) ...[
-                        const SizedBox(height: 8),
-                        if (selectableModels.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 12),
-                            child: Text(
-                              'Không có model Text-out nào đã kiểm tra '
-                              'và khả dụng.',
-                            ),
-                          )
-                        else
-                          DropdownButtonFormField<String>(
-                            isExpanded: true,
-                            value:
-                                selectableModels.any(
-                                  (m) => m.name == selectedModel,
-                                )
-                                ? selectedModel
-                                : null,
-                            decoration: const InputDecoration(
-                              labelText: 'Chọn model Text-out',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: [
-                              // Nhóm Text-out.
-                              DropdownMenuItem<String>(
-                                enabled: false,
-                                child: Text(
-                                  'TEXT-OUT / CHAT',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-
-                              ...selectableModels.map(
-                                (model) => DropdownMenuItem<String>(
-                                  value: model.name,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(left: 12),
-                                    child: Text(
-                                      model.displayName,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                            onChanged: (value) {
-                              setSheetState(() {
-                                selectedModel = value;
-                              });
-                            },
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      color: active
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
-                        const SizedBox(height: 8),
-                        if (selectedModel != null)
-                          Builder(
-                            builder: (context) {
-                              final model = _models.firstWhere(
-                                (m) => m.name == selectedModel,
-                              );
-
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    model.description,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '${model.categoryLabel} • '
-                                    '${model.statusLabel}',
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.bodySmall,
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                        const SizedBox(height: 16),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed:
-                                selectedModel == null ||
-                                    !selectableModels.any(
-                                      (m) => m.name == selectedModel,
-                                    )
-                                ? null
-                                : () async {
-                                    await _settings.saveAiMode(
-                                      AiConstants.manualMode,
-                                    );
-
-                                    await _settings.saveManualModel(
-                                      selectedModel!,
-                                    );
-
-                                    if (!mounted) return;
-
-                                    setState(() {
-                                      _aiMode = AiMode.manual;
-                                      _manualModel = selectedModel;
-
-                                      _aiManager = AiManager(
-                                        apiKey: _apiKey!,
-                                        mode: AiMode.manual,
-                                        manualModel: selectedModel,
-                                      );
-                                    });
-
-                                    if (sheetContext.mounted) {
-                                      Navigator.pop(sheetContext);
-                                    }
-                                  },
-                            child: const Text('Áp dụng model'),
-                          ),
-                        ),
-                      ],
-
-                      const Divider(height: 28),
-
-                      // CÁC NHÓM MODEL KHÁC
-                      const Text(
-                        'Các nhóm model khác',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      for (final category in categories)
-                        if (category != ModelCategory.textOut) ...[
-                          ExpansionTile(
-                            tilePadding: EdgeInsets.zero,
-                            title: Text(switch (category) {
-                              ModelCategory.image => 'Image Generation',
-                              ModelCategory.video => 'Video Generation',
-                              ModelCategory.audio => 'Audio / Live',
-                              ModelCategory.embedding => 'Embedding',
-                              ModelCategory.other => 'Other / Specialized',
-                              ModelCategory.textOut => 'Text-out / Chat',
-                            }),
-                            subtitle: Text(
-                              '${_models.where((m) => m.category == category).length} model',
-                            ),
-                            children: _models
-                                .where((m) => m.category == category)
-                                .map(
-                                  (model) => ListTile(
-                                    dense: true,
-                                    title: Text(model.displayName),
-                                    subtitle: Text(model.statusLabel),
-                                    leading: const Icon(Icons.memory_outlined),
-                                  ),
-                                )
-                                .toList(),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
-
-                      const SizedBox(height: 8),
-
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: _loadingModels
-                              ? null
-                              : () async {
-                                  await _refreshModels();
-
-                                  if (sheetContext.mounted) {
-                                    setSheetState(() {});
-                                  }
-                                },
-                          icon: _loadingModels
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.refresh),
-                          label: Text(
-                            _loadingModels
-                                ? 'Đang tải...'
-                                : 'Tải lại danh sách',
-                          ),
-                        ),
                       ),
-                    ],
-                  ),
+                    ),
+                    if (active)
+                      Icon(
+                        Icons.check_circle,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                  ],
                 ),
               ),
             );
-          },
-        );
-      },
+          }
+
+          return AlertDialog(
+            titlePadding: const EdgeInsets.fromLTRB(22, 20, 16, 8),
+            contentPadding: const EdgeInsets.fromLTRB(22, 8, 22, 12),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+            ),
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(AppLocalizations.of(context).selectAiModel),
+                ),
+                IconButton(
+                  tooltip: AppLocalizations.of(context).reloadModels,
+                  onPressed: _loadingModels
+                      ? null
+                      : () async {
+                          await _refreshModels();
+                          if (context.mounted) setDialogState(() {});
+                        },
+                  icon: _loadingModels
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 500,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppLocalizations.of(context).modeSelection,
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 10),
+                    modeOption(
+                      AiMode.auto,
+                      AppLocalizations.of(context).auto,
+                      AppLocalizations.of(context).autoDescription,
+                      Icons.auto_awesome_rounded,
+                    ),
+                    const SizedBox(height: 8),
+                    modeOption(
+                      AiMode.manual,
+                      AppLocalizations.of(context).manual,
+                      AppLocalizations.of(context).manualDescription,
+                      Icons.format_list_bulleted_rounded,
+                    ),
+                    const SizedBox(height: 8),
+                    modeOption(
+                      AiMode.offline,
+                      AppLocalizations.of(context).localAi,
+                      localAi.isReady
+                          ? AppLocalizations.of(
+                              context,
+                            ).localModelReady(LocalAiConstants.modelName)
+                          : localAi.initializationError != null
+                          ? AppLocalizations.of(
+                              context,
+                            ).localModelNotInitialized
+                          : AppLocalizations.of(context).localModelPreparing,
+                      Icons.memory_rounded,
+                    ),
+                    if (selectedMode == AiMode.manual) ...[
+                      const SizedBox(height: 20),
+                      Text(
+                        AppLocalizations.of(context).responseModel,
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      if (_loadingModels && responseModels.isEmpty)
+                        const LinearProgressIndicator(minHeight: 2)
+                      else if (responseModels.isEmpty)
+                        Text(
+                          _apiKey == null || _apiKey!.isEmpty
+                              ? AppLocalizations.of(
+                                  context,
+                                ).addApiKeyToLoadModels
+                              : AppLocalizations.of(
+                                  context,
+                                ).noAvailableModelsRetry,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        )
+                      else
+                        DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue:
+                              responseModels.any((m) => m.name == selectedModel)
+                              ? selectedModel
+                              : null,
+                          borderRadius: BorderRadius.circular(16),
+                          menuMaxHeight: 360,
+                          decoration: InputDecoration(
+                            filled: true,
+                            fillColor: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerLow,
+                            hintText: AppLocalizations.of(context).selectModel,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 14,
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.outlineVariant,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: Theme.of(context).colorScheme.primary,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                          items: responseModels
+                              .map(
+                                (model) => DropdownMenuItem<String>(
+                                  value: model.name,
+                                  child: Text(
+                                    model.displayName,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) =>
+                              setDialogState(() => selectedModel = value),
+                        ),
+                      if (selected != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          selected.description,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        Text(
+                          '${selected.name} • ${selected.statusLabel}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ],
+                    if (otherCategories.isNotEmpty) ...[
+                      const SizedBox(height: 22),
+                      Text(
+                        'Nhóm model khác',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final category in otherCategories) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Material(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerLow,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(13),
+                              side: BorderSide(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.outlineVariant,
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: ListTile(
+                              dense: true,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              title: Text(categoryName(category)),
+                              subtitle: Text(
+                                AppLocalizations.of(context).modelsCount(
+                                  _models
+                                      .where((m) => m.category == category)
+                                      .length,
+                                ),
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () => showCategoryMenu(category),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                    if (_loadingModels) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        AppLocalizations.of(context).modelListLoading,
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(AppLocalizations.of(context).cancel),
+              ),
+              FilledButton(
+                onPressed:
+                    selectedMode == AiMode.manual &&
+                        (selectedModel == null ||
+                            !responseModels.any((m) => m.name == selectedModel))
+                    ? null
+                    : () async {
+                        if (selectedMode == AiMode.manual) {
+                          await _settings.saveAiMode(AiConstants.manualMode);
+                          await _settings.saveManualModel(selectedModel!);
+                        } else {
+                          await _settings.saveAiMode(
+                            selectedMode == AiMode.offline
+                                ? 'offline'
+                                : AiConstants.autoMode,
+                          );
+                        }
+                        if (!mounted) return;
+                        setState(() {
+                          _aiMode = selectedMode;
+                          if (selectedMode == AiMode.manual) {
+                            _manualModel = selectedModel;
+                          }
+                          _aiManager = selectedMode == AiMode.offline
+                              ? AiManager(
+                                  mode: AiMode.offline,
+                                  localService: localAi,
+                                )
+                              : AiManager(
+                                  apiKey: _apiKey!,
+                                  mode: selectedMode,
+                                  manualModel: selectedMode == AiMode.manual
+                                      ? selectedModel
+                                      : null,
+                                  localService: localAi,
+                                );
+                        });
+                        if (dialogContext.mounted) Navigator.pop(dialogContext);
+                      },
+                child: Text(AppLocalizations.of(context).apply),
+              ),
+            ],
+          );
+        },
+      ),
     );
+
+    // Hiển thị menu ngay; việc khám phá model chạy nền, không chặn thao tác.
+    if (_apiKey != null && _apiKey!.isNotEmpty && _models.isEmpty) {
+      unawaited(
+        _refreshModels().then((_) {
+          if (mounted) refreshDialog?.call(() {});
+        }),
+      );
+    }
+    await dialogFuture;
   }
 
   Future<void> _loadShortcuts() async {
@@ -648,7 +787,7 @@ class _ChatScreenState extends State<ChatScreen> {
             }
           }
           return AlertDialog(
-            title: const Text('Tìm tin nhắn trong cuộc trò chuyện'),
+            title: Text(AppLocalizations.of(context).messageSearch),
             content: SizedBox(
               width: 520,
               child: Column(
@@ -657,8 +796,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   TextField(
                     controller: controller,
                     autofocus: true,
-                    decoration: const InputDecoration(
-                      hintText: 'Nhập nội dung cần tìm...',
+                    decoration: InputDecoration(
+                      hintText: AppLocalizations.of(context).messageSearchHint,
                       prefixIcon: Icon(Icons.search),
                     ),
                     onChanged: (_) => setDialogState(() {}),
@@ -668,8 +807,10 @@ class _ChatScreenState extends State<ChatScreen> {
                     SizedBox(
                       height: 280,
                       child: matches.isEmpty
-                          ? const Center(
-                              child: Text('Không tìm thấy tin nhắn.'),
+                          ? Center(
+                              child: Text(
+                                AppLocalizations.of(context).noMessagesFound,
+                              ),
                             )
                           : ListView.builder(
                               itemCount: matches.length,
@@ -719,7 +860,7 @@ class _ChatScreenState extends State<ChatScreen> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Đóng'),
+                child: Text(AppLocalizations.of(context).close),
               ),
             ],
           );
@@ -735,7 +876,7 @@ class _ChatScreenState extends State<ChatScreen> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Keyboard Shortcuts'),
+        title: Text(AppLocalizations.of(context).keyboardShortcutsTitle),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -756,7 +897,7 @@ class _ChatScreenState extends State<ChatScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Đóng'),
+            child: Text(AppLocalizations.of(context).close),
           ),
         ],
       ),
@@ -785,9 +926,13 @@ class _ChatScreenState extends State<ChatScreen> {
       debugPrint('[Chat] Load conversations: $e');
       debugPrintStack(stackTrace: st);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Không tải được lịch sử: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).historyLoadFailed(e.toString()),
+            ),
+          ),
+        );
       }
     }
   }
@@ -831,7 +976,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String _makeConversationTitle(String text) {
     final value = text.trim();
-    if (value.isEmpty) return 'Cuộc trò chuyện mới';
+    if (value.isEmpty) return AppLocalizations.of(context).newConversation;
     return value.length <= 40 ? value : '${value.substring(0, 40)}...';
   }
 
@@ -974,19 +1119,48 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (text.isEmpty && files.isEmpty) return;
 
-    if (_apiKey == null || _aiManager == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Chưa có API key.')));
+    if (_aiManager == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).aiNotInitialized)),
+      );
+      return;
+    }
+
+    if (_aiMode == AiMode.offline) {
+      if (!localAi.isReady) {
+        final detail = localAi.initializationError;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              detail == null
+                  ? AppLocalizations.of(context).localModelLoading
+                  : AppLocalizations.of(context).localModelLoadFailed(detail),
+            ),
+          ),
+        );
+        return;
+      }
+    } else if (_apiKey == null || _apiKey!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).geminiApiKeyRequiredShort),
+        ),
+      );
       return;
     }
 
     _generationCancelled = false;
     setState(() => _sending = true);
 
+    var processedFiles = <ProcessedAttachment>[];
+    var attachmentsPersisted = false;
+
     try {
       // 1. Xử lý các tệp đính kèm.
-      final processedFiles = await _attachmentService.processFiles(files);
+      processedFiles = await _attachmentService.processFiles(
+        files,
+        retainBinaryData: false,
+      );
 
       if (!mounted || _generationCancelled) return;
 
@@ -1040,9 +1214,17 @@ class _ChatScreenState extends State<ChatScreen> {
           _editingText = null;
           _editingIndex = null;
         });
+        // The UI now owns these copied files even if the DB write fails.
+        attachmentsPersisted = true;
 
         if (!kIsWeb) {
-          await _dbService.saveMessage(
+          // Delete only stale assistant replies after the edited message, then
+          // update the user row without moving it to the end of the timeline.
+          await _dbService.deleteAssistantMessagesAfter(
+            conversationId,
+            oldMessage.id,
+          );
+          await _dbService.updateMessage(
             _messages[startIndex],
             conversationId: conversationId,
           );
@@ -1074,6 +1256,8 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _messages.add(userMsg);
       });
+      // The visible chat now owns these files; keep them if persistence fails.
+      attachmentsPersisted = true;
 
       _scrollToBottom();
 
@@ -1096,12 +1280,17 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Không thể gửi tin nhắn: $error'),
+            content: Text(
+              AppLocalizations.of(context).sendMessageFailed(error.toString()),
+            ),
             duration: const Duration(seconds: 5),
           ),
         );
       }
     } finally {
+      if (!attachmentsPersisted && processedFiles.isNotEmpty) {
+        await _attachmentService.deleteProcessedFiles(processedFiles);
+      }
       if (mounted) {
         setState(() {
           _sending = false;
@@ -1119,8 +1308,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (hasUpdate && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Đã tự động cập nhật bộ quy tắc ATL mới nhất!'),
+        SnackBar(
+          content: Text(AppLocalizations.of(context).atlUpdated),
           duration: Duration(seconds: 2),
         ),
       );
@@ -1137,6 +1326,9 @@ class _ChatScreenState extends State<ChatScreen> {
   }) async {
     if (_generationCancelled || !mounted) return;
 
+    // Keep all persistence operations bound to the conversation that started
+    // this generation, even if the surrounding UI changes unexpectedly.
+    final conversationId = _currentConversationId;
     final userMsg = _messages[userIndex];
     final assistantIndex = userIndex + 1;
     final assistantMsg = ChatMessage(
@@ -1150,13 +1342,20 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     _scrollToBottom();
 
-    if (!kIsWeb && _currentConversationId != null) {
+    if (!kIsWeb && conversationId != null) {
       await _dbService.saveMessage(
         assistantMsg,
-        conversationId: _currentConversationId!,
+        conversationId: conversationId,
       );
     }
-    if (_generationCancelled || !mounted) return;
+    if (_generationCancelled || !mounted) {
+      await _discardEmptyAssistantMessage(
+        assistantIndex,
+        assistantMsg.id,
+        conversationId,
+      );
+      return;
+    }
 
     _typingQueue.clear();
     _isTyping = false;
@@ -1204,14 +1403,26 @@ class _ChatScreenState extends State<ChatScreen> {
         await Future.delayed(const Duration(milliseconds: 40));
       }
 
+      if (_generationCancelled &&
+          assistantIndex < _messages.length &&
+          _messages[assistantIndex].id == assistantMsg.id &&
+          _messages[assistantIndex].content.isEmpty) {
+        await _discardEmptyAssistantMessage(
+          assistantIndex,
+          assistantMsg.id,
+          conversationId,
+        );
+        return;
+      }
+
       if (streamError != null && !_generationCancelled) {
         Error.throwWithStackTrace(streamError!, streamStackTrace!);
       }
 
-      if (!kIsWeb && _currentConversationId != null && mounted) {
-        await _dbService.saveMessage(
+      if (!kIsWeb && conversationId != null && mounted) {
+        await _dbService.updateMessage(
           _messages[assistantIndex],
-          conversationId: _currentConversationId!,
+          conversationId: conversationId,
         );
       }
     } catch (error, stackTrace) {
@@ -1222,14 +1433,16 @@ class _ChatScreenState extends State<ChatScreen> {
           mounted &&
           assistantIndex < _messages.length) {
         final errorMsg = _messages[assistantIndex].copyWith(
-          content: 'Lỗi: $error',
+          content: AppLocalizations.of(
+            context,
+          ).generationError(error.toString()),
         );
         setState(() => _messages[assistantIndex] = errorMsg);
 
-        if (!kIsWeb && _currentConversationId != null) {
-          await _dbService.saveMessage(
+        if (!kIsWeb && conversationId != null) {
+          await _dbService.updateMessage(
             errorMsg,
-            conversationId: _currentConversationId!,
+            conversationId: conversationId,
           );
         }
       }
@@ -1238,6 +1451,26 @@ class _ChatScreenState extends State<ChatScreen> {
         _generationCompleter = null;
       }
       _generationSubscription = null;
+    }
+  }
+
+  Future<void> _discardEmptyAssistantMessage(
+    int assistantIndex,
+    String messageId,
+    String? conversationId,
+  ) async {
+    if (assistantIndex < _messages.length &&
+        _messages[assistantIndex].id == messageId &&
+        _messages[assistantIndex].content.isEmpty) {
+      if (mounted) {
+        setState(() => _messages.removeAt(assistantIndex));
+      }
+      if (!kIsWeb && conversationId != null) {
+        await _dbService.deleteMessageById(
+          messageId,
+          conversationId: conversationId,
+        );
+      }
     }
   }
 
@@ -1282,18 +1515,16 @@ class _ChatScreenState extends State<ChatScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Xóa cuộc trò chuyện?'),
-        content: const Text(
-          'Toàn bộ tin nhắn trong cuộc trò chuyện này sẽ bị xóa vĩnh viễn.',
-        ),
+        title: Text(AppLocalizations.of(context).deleteConversationTitle),
+        content: Text(AppLocalizations.of(context).deleteConversationPermanent),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Hủy'),
+            child: Text(AppLocalizations.of(context).cancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Xóa'),
+            child: Text(AppLocalizations.of(context).delete),
           ),
         ],
       ),
@@ -1315,7 +1546,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _isTyping = true;
 
     while (_typingQueue.isNotEmpty && !_generationCancelled && mounted) {
-      final chunk = _typingQueue.removeAt(0);
+      final chunk = _typingQueue.removeFirst();
 
       if (mounted) {
         setState(() {
@@ -1345,6 +1576,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final completer = _generationCompleter;
     if (completer != null && !completer.isCompleted) completer.complete();
     _scrollController.dispose();
+    _atlService.dispose();
 
     // Không gọi localAi.dispose() ở đây
     // vì nó dùng chung cho toàn app.
@@ -1358,6 +1590,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+
     final isWaitingFirstChunk =
         _sending &&
         _messages.isNotEmpty &&
@@ -1446,13 +1680,14 @@ class _ChatScreenState extends State<ChatScreen> {
             ? null
             : Builder(
                 builder: (context) => IconButton(
-                  tooltip: 'Danh sách hội thoại',
+                  tooltip: AppLocalizations.of(context).chatList,
                   icon: const Icon(Icons.menu),
                   onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
               ),
         title: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             borderRadius: BorderRadius.circular(24),
@@ -1460,21 +1695,31 @@ class _ChatScreenState extends State<ChatScreen> {
           child: Text(
             currentTitle,
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+            overflow: TextOverflow.fade,
             style: Theme.of(
               context,
-            ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
+        titleSpacing: 8,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         shape: const RoundedRectangleBorder(side: BorderSide.none),
         actions: [
-          TextButton.icon(
+          IconButton(
+            tooltip: l10n.selectAiModel,
+            icon: Icon(
+              switch (_aiMode) {
+                AiMode.auto => Icons.auto_awesome_rounded,
+                AiMode.manual => Icons.format_list_bulleted_rounded,
+                AiMode.offline => Icons.memory_rounded,
+              },
+              size: 20,
+              color: Theme.of(context).colorScheme.primary,
+            ),
             onPressed: _sending ? null : _openModelSelector,
-            icon: const Icon(Icons.memory_rounded),
-            label: Text(_aiMode == AiMode.auto ? 'Auto' : 'Manual'),
           ),
           ValueListenableBuilder<AppThemeMode>(
             valueListenable: ThemeManager().themeMode,
@@ -1486,11 +1731,11 @@ class _ChatScreenState extends State<ChatScreen> {
               };
               return IconButton(
                 tooltip: switch (mode) {
-                  AppThemeMode.light => 'Light Mode',
-                  AppThemeMode.dark => 'Dark Mode',
-                  AppThemeMode.gray => 'Gray Mode',
+                  AppThemeMode.light => AppLocalizations.of(context).lightMode,
+                  AppThemeMode.dark => AppLocalizations.of(context).darkMode,
+                  AppThemeMode.gray => AppLocalizations.of(context).grayMode,
                 },
-                icon: Icon(icon),
+                icon: Icon(icon, color: Theme.of(context).colorScheme.primary),
                 onPressed: () {
                   final nextMode = switch (mode) {
                     AppThemeMode.light => AppThemeMode.dark,
@@ -1503,12 +1748,15 @@ class _ChatScreenState extends State<ChatScreen> {
             },
           ),
           IconButton(
-            tooltip: 'Xóa cuộc trò chuyện',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: _messages.isEmpty ? null : _clearHistory,
+            tooltip: AppLocalizations.of(context).createNewConversation,
+            icon: Icon(
+              Icons.add_comment_outlined,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            onPressed: _sending ? null : _startNewChat,
           ),
           IconButton(
-            tooltip: 'Settings',
+            tooltip: AppLocalizations.of(context).settings,
             icon: const Icon(Icons.settings),
             onPressed: _openSettings,
           ),

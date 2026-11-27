@@ -6,9 +6,20 @@ import '../core/constants.dart';
 
 class AtlService {
   final http.Client _httpClient;
+  final bool _ownsHttpClient;
 
   AtlService({http.Client? httpClient})
-    : _httpClient = httpClient ?? http.Client();
+    : _httpClient = httpClient ?? http.Client(),
+      _ownsHttpClient = httpClient == null;
+
+  void _emitStatus(ValueChanged<String>? callback, String message) {
+    try {
+      callback?.call(message);
+    } catch (error, stackTrace) {
+      debugPrint('ATL status callback failed: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
+  }
 
   /// Lấy phiên bản và rules đang lưu trong máy.
   Future<Map<String, String?>> getLocalAtl() async {
@@ -27,7 +38,7 @@ class AtlService {
   /// - false: Đã mới nhất hoặc xảy ra lỗi.
   Future<bool> checkAndDownload({ValueChanged<String>? onStatus}) async {
     try {
-      onStatus?.call('Đang kiểm tra phiên bản ATL...');
+      _emitStatus(onStatus, 'Đang kiểm tra phiên bản ATL...');
 
       // 1. Tải phiên bản từ GitHub.
       final versionRes = await _httpClient
@@ -51,12 +62,12 @@ class AtlService {
       final localVersion = prefs.getString(PreferenceKeys.atlVersion);
 
       if (localVersion == remoteVersion) {
-        onStatus?.call('ATL đã là bản mới nhất ($remoteVersion)');
+        _emitStatus(onStatus, 'ATL đã là bản mới nhất ($remoteVersion)');
         return false;
       }
 
       // 3. Tải bộ quy tắc mới.
-      onStatus?.call('Đang tải bộ quy tắc ATL $remoteVersion...');
+      _emitStatus(onStatus, 'Đang tải bộ quy tắc ATL $remoteVersion...');
 
       final rulesRes = await _httpClient
           .get(Uri.parse(AtlConstants.rulesUrl))
@@ -72,7 +83,9 @@ class AtlService {
         throw Exception('Bộ quy tắc ATL tải về bị trống.');
       }
 
-      // 4. Chỉ lưu sau khi cả hai nội dung đã hợp lệ.
+      // 4. Keep the previous rules so they can be restored if saving the
+      // new version marker fails. SharedPreferences does not provide a txn.
+      final previousRules = prefs.getString(PreferenceKeys.atlRules);
       final savedRules = await prefs.setString(
         PreferenceKeys.atlRules,
         remoteRules,
@@ -88,17 +101,22 @@ class AtlService {
       );
 
       if (!savedVersion) {
+        if (previousRules == null) {
+          await prefs.remove(PreferenceKeys.atlRules);
+        } else {
+          await prefs.setString(PreferenceKeys.atlRules, previousRules);
+        }
         throw Exception('Không thể lưu phiên bản ATL.');
       }
 
-      onStatus?.call('Cập nhật ATL thành công!');
+      _emitStatus(onStatus, 'Cập nhật ATL thành công!');
 
       return true;
     } catch (e, stackTrace) {
       debugPrint('Lỗi cập nhật ATL: $e');
       debugPrintStack(stackTrace: stackTrace);
 
-      onStatus?.call('Lỗi cập nhật ATL: $e');
+      _emitStatus(onStatus, 'Lỗi cập nhật ATL: $e');
 
       return false;
     }
@@ -106,6 +124,6 @@ class AtlService {
 
   /// Đóng HTTP client khi không còn sử dụng service.
   void dispose() {
-    _httpClient.close();
+    if (_ownsHttpClient) _httpClient.close();
   }
 }

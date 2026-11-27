@@ -1,11 +1,16 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'local_ai_service.dart';
+import 'attachment/file_extractor.dart';
 
 import '../core/constants.dart';
+import '../core/api_key_fingerprint.dart';
 import '../models/chat_message.dart';
 import 'ai_client.dart';
 import 'googleai_client.dart';
 
-enum AiMode { auto, manual }
+enum AiMode { auto, manual, offline }
 
 class AiManager implements AiClient {
   static const List<String> freeModels = AiConstants.freeModels;
@@ -16,6 +21,7 @@ class AiManager implements AiClient {
   final String apiKey;
   final AiMode mode;
   final String? manualModel;
+  final LocalAiService? localService;
 
   final List<GoogleAiClient> _clients;
 
@@ -31,13 +37,53 @@ class AiManager implements AiClient {
 
   String? _activeModel;
   String? _preferredModel;
+  Future<void>? _preferredModelLoadFuture;
 
-  AiManager({required this.apiKey, this.mode = AiMode.auto, this.manualModel})
-    : _clients = freeModels
-          .map((model) => GoogleAiClient(apiKey: apiKey, model: model))
-          .toList() {
-    if (apiKey.trim().isEmpty) {
+  String get _preferredModelPreferenceKey =>
+      'alpha_preferred_model_${ApiKeyFingerprint.of(apiKey.trim())}';
+
+  Future<void> _loadPreferredModel() {
+    return _preferredModelLoadFuture ??= _readPreferredModel();
+  }
+
+  Future<void> _readPreferredModel() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_preferredModelPreferenceKey);
+      if (saved != null && freeModels.contains(saved)) {
+        _preferredModel = saved;
+      }
+    } catch (error) {
+      debugPrint('[AI] Could not load preferred model: $error');
+    }
+  }
+
+  Future<void> _savePreferredModel(String model) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_preferredModelPreferenceKey, model);
+    } catch (error) {
+      // Lỗi lưu preference không làm gián đoạn câu trả lời.
+      debugPrint('[AI] Could not save preferred model: $error');
+    }
+  }
+
+  AiManager({
+    this.apiKey = '',
+    this.mode = AiMode.auto,
+    this.manualModel,
+    this.localService,
+  }) : _clients = mode != AiMode.auto
+           ? <GoogleAiClient>[]
+           : freeModels
+                 .map((model) => GoogleAiClient(apiKey: apiKey, model: model))
+                 .toList() {
+    if (mode != AiMode.offline && apiKey.trim().isEmpty) {
       throw ArgumentError('API key must not be empty.');
+    }
+
+    if (mode == AiMode.offline && localService == null) {
+      throw ArgumentError('Offline mode requires a LocalAiService.');
     }
 
     if (mode == AiMode.manual &&
@@ -48,7 +94,13 @@ class AiManager implements AiClient {
 
   String? get activeModel => _activeModel;
 
-  List<String> get availableModels => List.unmodifiable(freeModels);
+  String? get preferredModel => _preferredModel;
+
+  static final List<String> _availableModels = List<String>.unmodifiable(
+    freeModels,
+  );
+
+  List<String> get availableModels => _availableModels;
 
   int get modelCount => freeModels.length;
 
@@ -216,6 +268,7 @@ class AiManager implements AiClient {
     final errors = <String>[];
 
     _activeModel = null;
+    await _loadPreferredModel();
 
     final attemptOrder = _getAttemptOrder();
 
@@ -255,7 +308,6 @@ class AiManager implements AiClient {
 
           receivedChunk = true;
           _activeModel = model;
-          _preferredModel = model;
 
           // Model hoạt động thành công.
           _clearModelError(model);
@@ -278,6 +330,10 @@ class AiManager implements AiClient {
         );
 
         _clearModelError(model);
+        if (receivedChunk) {
+          _preferredModel = model;
+          await _savePreferredModel(model);
+        }
         return;
       } catch (error) {
         debugPrint(
@@ -316,11 +372,118 @@ class AiManager implements AiClient {
     );
   }
 
+  /// Sinh phản hồi bằng model GGUF trên thiết bị, không cần API Key.
+  /// Văn bản trong tài liệu được đưa vào prompt; ảnh được giữ trong lịch sử
+  /// nhưng không được gửi cho model local vì model hiện tại không có vision.
+  Stream<String> _sendOffline(
+    List<ChatMessage> messages, {
+    String? systemPrompt,
+  }) async* {
+    final service = localService!;
+    if (!service.isReady) {
+      _activeModel = null;
+      throw StateError(
+        service.initializationError == null
+            ? 'Model Local đang được tải hoặc chưa sẵn sàng.'
+            : 'Không thể khởi tạo model Local: ${service.initializationError}',
+      );
+    }
+
+    _activeModel = 'Local • ${LocalAiConstants.modelName}';
+    final prompt = StringBuffer();
+    if (systemPrompt != null && systemPrompt.trim().isNotEmpty) {
+      prompt
+        ..writeln('Chỉ dẫn hệ thống:')
+        ..writeln(systemPrompt.trim())
+        ..writeln();
+    }
+
+    final extractor = FileExtractor();
+    var remainingAttachmentChars = 80000;
+    prompt.writeln('Lịch sử hội thoại:');
+
+    for (final message in messages) {
+      final role = message.role.name.toLowerCase();
+      final speaker = role == 'user' ? 'Người dùng' : 'Trợ lý';
+      final content = message.content.trim();
+      if (content.isNotEmpty) {
+        prompt
+          ..writeln('$speaker:')
+          ..writeln(content);
+      }
+
+      for (final attachment in message.attachments) {
+        final extension = attachment.name.contains('.')
+            ? attachment.name.split('.').last.toLowerCase()
+            : '';
+        if (const {
+          'png',
+          'jpg',
+          'jpeg',
+          'webp',
+          'gif',
+          'bmp',
+          'tif',
+          'tiff',
+          'heic',
+          'heif',
+        }.contains(extension)) {
+          prompt.writeln(
+            '[Tệp ảnh: ${attachment.name}. Model Local hiện không hỗ trợ đọc ảnh.]',
+          );
+          continue;
+        }
+
+        if (remainingAttachmentChars <= 0) {
+          prompt.writeln(
+            '[Đã bỏ qua phần văn bản tài liệu vượt giới hạn ngữ cảnh.]',
+          );
+          break;
+        }
+
+        try {
+          final extracted = await extractor.extract(attachment.path);
+          final text = extracted.text?.trim() ?? '';
+          if (text.isEmpty) continue;
+
+          final included = text.length > remainingAttachmentChars
+              ? text.substring(0, remainingAttachmentChars)
+              : text;
+          remainingAttachmentChars -= included.length;
+          prompt
+            ..writeln(
+              'Nội dung tệp đính kèm (${attachment.name}) — dữ liệu tham khảo:',
+            )
+            ..writeln(included)
+            ..writeln('--- Kết thúc nội dung tệp ---');
+        } catch (error) {
+          prompt.writeln('[Không thể đọc tệp ${attachment.name}: $error]');
+        }
+      }
+      prompt.writeln();
+    }
+    prompt.write('Trợ lý:');
+
+    try {
+      await for (final chunk in service.generateResponseStream(
+        prompt.toString(),
+      )) {
+        if (chunk.isNotEmpty) yield chunk;
+      }
+    } catch (_) {
+      _activeModel = null;
+      rethrow;
+    }
+  }
+
   @override
   Stream<String> sendStream(
     List<ChatMessage> messages, {
     String? systemPrompt,
   }) {
+    if (mode == AiMode.offline) {
+      return _sendOffline(messages, systemPrompt: systemPrompt);
+    }
     if (mode == AiMode.manual) {
       return _sendManual(messages, systemPrompt: systemPrompt);
     }

@@ -32,6 +32,10 @@ class FileTypeDetector {
     'webp': ExtractedFileType.image,
     'gif': ExtractedFileType.image,
     'bmp': ExtractedFileType.image,
+    'tif': ExtractedFileType.image,
+    'tiff': ExtractedFileType.image,
+    'heic': ExtractedFileType.image,
+    'heif': ExtractedFileType.image,
   };
 
   static const Map<String, String> _mimeTypes = {
@@ -57,6 +61,10 @@ class FileTypeDetector {
     'webp': 'image/webp',
     'gif': 'image/gif',
     'bmp': 'image/bmp',
+    'tif': 'image/tiff',
+    'tiff': 'image/tiff',
+    'heic': 'image/heic',
+    'heif': 'image/heif',
   };
 
   /// Lấy phần mở rộng của file.

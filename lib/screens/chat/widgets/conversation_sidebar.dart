@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../l10n/app_localizations.dart';
 import '../../../models/conversation.dart';
 
 typedef RenameConversationCallback = void Function(String id, String title);
@@ -60,20 +61,21 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
   }
 
   Future<void> _renameConversation(Conversation conversation) async {
+    final l10n = AppLocalizations.of(context);
     final controller = TextEditingController(text: conversation.title);
 
     final newTitle = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Đổi tên cuộc trò chuyện'),
+          title: Text(l10n.renameConversation),
           content: TextField(
             controller: controller,
             autofocus: true,
             maxLength: 80,
-            decoration: const InputDecoration(
-              hintText: 'Tên cuộc trò chuyện',
-              border: OutlineInputBorder(),
+            decoration: InputDecoration(
+              hintText: l10n.conversationName,
+              border: const OutlineInputBorder(),
             ),
             onSubmitted: (value) {
               Navigator.pop(dialogContext, value);
@@ -82,13 +84,13 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Hủy'),
+              child: Text(l10n.cancel),
             ),
             FilledButton(
               onPressed: () {
                 Navigator.pop(dialogContext, controller.text);
               },
-              child: const Text('Lưu'),
+              child: Text(l10n.save),
             ),
           ],
         );
@@ -105,20 +107,19 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
   }
 
   Future<void> _confirmDelete(Conversation conversation) async {
+    final l10n = AppLocalizations.of(context);
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Xóa cuộc trò chuyện?'),
-        content: Text(
-          'Toàn bộ tin nhắn trong "${conversation.title}" '
-          'sẽ bị xóa vĩnh viễn.',
-        ),
+        title: Text(l10n.deleteConversationTitle),
+        content: Text(l10n.deleteConversationContent),
         actions: [
           TextButton(
             onPressed: () {
               Navigator.pop(dialogContext, false);
             },
-            child: const Text('Hủy'),
+            child: Text(l10n.cancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -127,7 +128,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
             onPressed: () {
               Navigator.pop(dialogContext, true);
             },
-            child: const Text('Xóa'),
+            child: Text(l10n.delete),
           ),
         ],
       ),
@@ -152,6 +153,8 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
   }
 
   Widget _conversationTile(Conversation conversation) {
+    final l10n = AppLocalizations.of(context);
+
     final selected = conversation.id == widget.selectedConversationId;
 
     final colorScheme = Theme.of(context).colorScheme;
@@ -190,7 +193,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                   ),
                 ),
                 PopupMenuButton<String>(
-                  tooltip: 'Tùy chọn',
+                  tooltip: l10n.options,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -217,12 +220,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     }
                   },
                   itemBuilder: (context) => [
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'rename',
                       child: ListTile(
                         dense: true,
-                        leading: Icon(Icons.edit_outlined),
-                        title: Text('Đổi tên'),
+                        leading: const Icon(Icons.edit_outlined),
+                        title: Text(l10n.rename),
                       ),
                     ),
                     PopupMenuItem(
@@ -234,7 +237,9 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                               ? Icons.push_pin
                               : Icons.push_pin_outlined,
                         ),
-                        title: Text(conversation.isPinned ? 'Bỏ ghim' : 'Ghim'),
+                        title: Text(
+                          conversation.isPinned ? l10n.unpin : l10n.pin,
+                        ),
                       ),
                     ),
                     PopupMenuItem(
@@ -247,17 +252,19 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                               : Icons.archive_outlined,
                         ),
                         title: Text(
-                          conversation.isArchived ? 'Khôi phục' : 'Lưu trữ',
+                          conversation.isArchived
+                              ? l10n.unarchive
+                              : l10n.archive,
                         ),
                       ),
                     ),
                     const PopupMenuDivider(),
-                    const PopupMenuItem(
+                    PopupMenuItem(
                       value: 'delete',
                       child: ListTile(
                         dense: true,
                         leading: Icon(Icons.delete_outline),
-                        title: Text('Xóa'),
+                        title: Text(l10n.delete),
                       ),
                     ),
                   ],
@@ -272,6 +279,8 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+
     final conversations = _filteredConversations;
 
     final pinned = conversations.where((item) => item.isPinned).toList();
@@ -306,7 +315,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Đóng thanh bên',
+                    tooltip: l10n.closeSidebar,
                     onPressed: widget.onClose,
                     icon: const Icon(Icons.close),
                   ),
@@ -316,12 +325,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: FilledButton.tonalIcon(
+              child: FilledButton.icon(
                 onPressed: widget.onNewChat,
                 icon: const Icon(Icons.edit_square),
-                label: const Align(
+                label: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('Trò chuyện mới'),
+                  child: Text(l10n.newConversation),
                 ),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(44),
@@ -338,7 +347,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                   setState(() => _query = value);
                 },
                 decoration: InputDecoration(
-                  hintText: 'Tìm cuộc trò chuyện',
+                  hintText: l10n.searchConversations,
                   prefixIcon: const Icon(Icons.search, size: 19),
                   suffixIcon: _query.isEmpty
                       ? null
@@ -360,16 +369,16 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: SegmentedButton<bool>(
-                segments: const [
+                segments: [
                   ButtonSegment(
                     value: false,
-                    icon: Icon(Icons.chat_outlined),
-                    label: Text('Gần đây'),
+                    icon: const Icon(Icons.chat_outlined),
+                    label: Text(l10n.recent),
                   ),
                   ButtonSegment(
                     value: true,
-                    icon: Icon(Icons.archive_outlined),
-                    label: Text('Đã lưu'),
+                    icon: const Icon(Icons.archive_outlined),
+                    label: Text(l10n.saved),
                   ),
                 ],
                 selected: {_showArchived},
@@ -389,10 +398,10 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         padding: const EdgeInsets.all(20),
                         child: Text(
                           _query.isNotEmpty
-                              ? 'Không tìm thấy cuộc trò chuyện.'
+                              ? l10n.noConversationSearchResult
                               : _showArchived
-                              ? 'Chưa có cuộc trò chuyện được lưu trữ.'
-                              : 'Chưa có cuộc trò chuyện.',
+                              ? l10n.noArchivedConversations
+                              : l10n.noConversations,
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
@@ -402,12 +411,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                       padding: const EdgeInsets.only(bottom: 16),
                       children: [
                         if (pinned.isNotEmpty) ...[
-                          _sectionTitle('Đã ghim'),
+                          _sectionTitle(l10n.pinned),
                           ...pinned.map(_conversationTile),
                         ],
                         if (recent.isNotEmpty) ...[
                           _sectionTitle(
-                            _showArchived ? 'Đã lưu trữ' : 'Gần đây',
+                            _showArchived ? l10n.archived : l10n.recent,
                           ),
                           ...recent.map(_conversationTile),
                         ],

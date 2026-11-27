@@ -1,12 +1,13 @@
 /// ===========================================
 /// APP CONSTANTS
 /// ===========================================
+library;
 
 class AppConstants {
   AppConstants._();
 
   static const String appName = 'Alpha';
-  static const String appVersion = '0.1.0';
+  static const String appVersion = '0.1.1';
 }
 
 /// ===========================================
@@ -24,6 +25,8 @@ class PreferenceKeys {
 
   static const String atlVersion = 'atl_version';
   static const String atlRules = 'atl_rules';
+
+  static const String appLanguage = 'app_language';
 }
 
 /// ===========================================
@@ -57,6 +60,7 @@ class AiConstants {
 
   static const String autoMode = 'auto';
   static const String manualMode = 'manual';
+  static const String offlineMode = 'offline';
 
   static const String modelsApiUrl =
       'https://generativelanguage.googleapis.com/v1beta/models';
@@ -102,7 +106,7 @@ class DatabaseConstants {
 
   static const String databaseName = 'alpha.db';
 
-  static const int databaseVersion = 3;
+  static const int databaseVersion = 5;
 
   static const String messagesTable = 'messages';
 }

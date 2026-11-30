@@ -511,7 +511,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelCategoryOther => 'Other / Specialized';
 
   @override
-  String get shortcutFind => 'Find – Add file';
+  String get shortcutFile => 'File – Add file';
 
   @override
   String get shortcutSearch => 'Search – Search messages';

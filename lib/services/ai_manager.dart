@@ -78,6 +78,10 @@ class AiManager implements AiClient {
            : freeModels
                  .map((model) => GoogleAiClient(apiKey: apiKey, model: model))
                  .toList() {
+    if (kIsWeb && mode == AiMode.offline) {
+      throw UnsupportedError('Local AI is not available on Web.');
+    }
+
     if (mode != AiMode.offline && apiKey.trim().isEmpty) {
       throw ArgumentError('API key must not be empty.');
     }
@@ -481,6 +485,11 @@ class AiManager implements AiClient {
     List<ChatMessage> messages, {
     String? systemPrompt,
   }) {
+    if (kIsWeb && mode == AiMode.offline) {
+      return Stream<String>.error(
+        UnsupportedError('Local AI is not available on Web.'),
+      );
+    }
     if (mode == AiMode.offline) {
       return _sendOffline(messages, systemPrompt: systemPrompt);
     }

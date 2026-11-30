@@ -19,7 +19,7 @@ class ShortcutDefinition {
   });
 
   String localizedLabel(AppLocalizations l10n) => switch (id) {
-    'find' => l10n.shortcutFind,
+    'file' => l10n.shortcutFile,
     'search' => l10n.shortcutSearch,
     'new' => l10n.shortcutNew,
     'delete' => l10n.shortcutDelete,
@@ -34,7 +34,7 @@ class KeyboardShortcutsService {
   static const _storageKey = 'keyboard_shortcuts_v1';
 
   static const definitions = <ShortcutDefinition>[
-    ShortcutDefinition('find', 'Find – Thêm tệp', 'Ctrl + F'),
+    ShortcutDefinition('file', 'File – Thêm tệp', 'Ctrl + F'),
     ShortcutDefinition('search', 'Search – Tìm tin nhắn', 'Ctrl + K'),
     ShortcutDefinition('new', 'New – Cuộc trò chuyện mới', 'Ctrl + N'),
     ShortcutDefinition('delete', 'Delete – Xóa cuộc trò chuyện', 'Ctrl + D'),

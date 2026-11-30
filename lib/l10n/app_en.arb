@@ -154,7 +154,7 @@
   "modelCategoryAudio": "Audio / Live",
   "modelCategoryEmbedding": "Embedding",
   "modelCategoryOther": "Other / Specialized",
-  "shortcutFind": "Find – Add file",
+  "shortcutFile": "File – Add file",
   "shortcutSearch": "Search – Search messages",
   "shortcutNew": "New – New conversation",
   "shortcutDelete": "Delete – Delete conversation",

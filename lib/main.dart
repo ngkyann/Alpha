@@ -8,15 +8,18 @@ import 'core/locale_manager.dart';
 import 'screens/chat/chat_screen.dart';
 import 'core/constants.dart';
 import 'core/theme_manager.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await ThemeManager().init();
-  await LocaleManager().init();
-  if (!kIsWeb && (Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
+  if (kIsWeb) {
+    databaseFactory = databaseFactoryFfiWeb;
+  } else if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
+  await ThemeManager().init();
+  await LocaleManager().init();
   runApp(const Alpha());
 }
 

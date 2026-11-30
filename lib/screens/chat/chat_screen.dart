@@ -41,7 +41,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _composerKey = GlobalKey<ComposerState>();
   final _shortcutsService = KeyboardShortcutsService();
   Map<String, String> _shortcuts = {
-    'find': 'Ctrl + F',
+    'file': 'Ctrl + F',
     'search': 'Ctrl + K',
     'new': 'Ctrl + N',
     'delete': 'Ctrl + D',
@@ -175,7 +175,9 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _apiKey = newKey;
 
-      _aiMode = mode == 'offline'
+      // Local AI không được hỗ trợ trên Web. Nếu người dùng từng lưu
+      // Offline trên nền tảng native, Web sẽ dùng Auto thay thế.
+      _aiMode = !kIsWeb && mode == 'offline'
           ? AiMode.offline
           : mode == AiConstants.manualMode && model != null && model.isNotEmpty
           ? AiMode.manual
@@ -487,21 +489,23 @@ class _ChatScreenState extends State<ChatScreen> {
                       AppLocalizations.of(context).manualDescription,
                       Icons.format_list_bulleted_rounded,
                     ),
-                    const SizedBox(height: 8),
-                    modeOption(
-                      AiMode.offline,
-                      AppLocalizations.of(context).localAi,
-                      localAi.isReady
-                          ? AppLocalizations.of(
-                              context,
-                            ).localModelReady(LocalAiConstants.modelName)
-                          : localAi.initializationError != null
-                          ? AppLocalizations.of(
-                              context,
-                            ).localModelNotInitialized
-                          : AppLocalizations.of(context).localModelPreparing,
-                      Icons.memory_rounded,
-                    ),
+                    if (!kIsWeb) ...[
+                      const SizedBox(height: 8),
+                      modeOption(
+                        AiMode.offline,
+                        AppLocalizations.of(context).localAi,
+                        localAi.isReady
+                            ? AppLocalizations.of(
+                                context,
+                              ).localModelReady(LocalAiConstants.modelName)
+                            : localAi.initializationError != null
+                            ? AppLocalizations.of(
+                                context,
+                              ).localModelNotInitialized
+                            : AppLocalizations.of(context).localModelPreparing,
+                        Icons.memory_rounded,
+                      ),
+                    ],
                     if (selectedMode == AiMode.manual) ...[
                       const SizedBox(height: 20),
                       Text(
@@ -649,31 +653,38 @@ class _ChatScreenState extends State<ChatScreen> {
                             !responseModels.any((m) => m.name == selectedModel))
                     ? null
                     : () async {
-                        if (selectedMode == AiMode.manual) {
+                        // Phòng vệ bổ sung: không lưu Offline trên Web,
+                        // kể cả khi selectedMode bị đặt từ trạng thái cũ.
+                        final effectiveMode =
+                            kIsWeb && selectedMode == AiMode.offline
+                            ? AiMode.auto
+                            : selectedMode;
+
+                        if (effectiveMode == AiMode.manual) {
                           await _settings.saveAiMode(AiConstants.manualMode);
                           await _settings.saveManualModel(selectedModel!);
                         } else {
                           await _settings.saveAiMode(
-                            selectedMode == AiMode.offline
+                            effectiveMode == AiMode.offline
                                 ? 'offline'
                                 : AiConstants.autoMode,
                           );
                         }
                         if (!mounted) return;
                         setState(() {
-                          _aiMode = selectedMode;
-                          if (selectedMode == AiMode.manual) {
+                          _aiMode = effectiveMode;
+                          if (effectiveMode == AiMode.manual) {
                             _manualModel = selectedModel;
                           }
-                          _aiManager = selectedMode == AiMode.offline
+                          _aiManager = effectiveMode == AiMode.offline
                               ? AiManager(
                                   mode: AiMode.offline,
                                   localService: localAi,
                                 )
                               : AiManager(
                                   apiKey: _apiKey!,
-                                  mode: selectedMode,
-                                  manualModel: selectedMode == AiMode.manual
+                                  mode: effectiveMode,
+                                  manualModel: effectiveMode == AiMode.manual
                                       ? selectedModel
                                       : null,
                                   localService: localAi,
@@ -738,7 +749,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (_messages.isNotEmpty && !_sending) _clearHistory();
       return true;
     }
-    if (_matchesShortcut('find', event)) {
+    if (_matchesShortcut('file', event)) {
       _composerKey.currentState?.pickFiles();
       return true;
     }
@@ -909,7 +920,6 @@ class _ChatScreenState extends State<ChatScreen> {
   // ============================================================
 
   Future<void> _loadConversations() async {
-    if (kIsWeb) return;
     try {
       final items = await _dbService.getConversations(includeArchived: true);
       if (!mounted) return;
@@ -938,7 +948,6 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _refreshConversations() async {
-    if (kIsWeb) return;
     final items = await _dbService.getConversations(includeArchived: true);
     if (!mounted) return;
     setState(() {
@@ -1126,7 +1135,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
-    if (_aiMode == AiMode.offline) {
+    if (!kIsWeb && _aiMode == AiMode.offline) {
       if (!localAi.isReady) {
         final detail = localAi.initializationError;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1217,18 +1226,15 @@ class _ChatScreenState extends State<ChatScreen> {
         // The UI now owns these copied files even if the DB write fails.
         attachmentsPersisted = true;
 
-        if (!kIsWeb) {
-          // Delete only stale assistant replies after the edited message, then
-          // update the user row without moving it to the end of the timeline.
-          await _dbService.deleteAssistantMessagesAfter(
-            conversationId,
-            oldMessage.id,
-          );
-          await _dbService.updateMessage(
-            _messages[startIndex],
-            conversationId: conversationId,
-          );
-        }
+        await _dbService.deleteAssistantMessagesAfter(
+          conversationId,
+          oldMessage.id,
+        );
+
+        await _dbService.updateMessage(
+          _messages[startIndex],
+          conversationId: conversationId,
+        );
 
         if (!mounted || _generationCancelled) return;
 
@@ -1262,10 +1268,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _scrollToBottom();
 
       // 5. Lưu tin nhắn vào SQLite.
-      if (!kIsWeb) {
-        await _dbService.saveMessage(userMsg, conversationId: conversationId);
-      }
-
+      await _dbService.saveMessage(userMsg, conversationId: conversationId);
       if (!mounted || _generationCancelled) return;
 
       // 6. Gửi tin nhắn và tệp đến AI.
@@ -1342,7 +1345,7 @@ class _ChatScreenState extends State<ChatScreen> {
     });
     _scrollToBottom();
 
-    if (!kIsWeb && conversationId != null) {
+    if (conversationId != null) {
       await _dbService.saveMessage(
         assistantMsg,
         conversationId: conversationId,
@@ -1419,7 +1422,7 @@ class _ChatScreenState extends State<ChatScreen> {
         Error.throwWithStackTrace(streamError!, streamStackTrace!);
       }
 
-      if (!kIsWeb && conversationId != null && mounted) {
+      if (conversationId != null && mounted) {
         await _dbService.updateMessage(
           _messages[assistantIndex],
           conversationId: conversationId,
@@ -1439,7 +1442,7 @@ class _ChatScreenState extends State<ChatScreen> {
         );
         setState(() => _messages[assistantIndex] = errorMsg);
 
-        if (!kIsWeb && conversationId != null) {
+        if (conversationId != null) {
           await _dbService.updateMessage(
             errorMsg,
             conversationId: conversationId,
@@ -1465,7 +1468,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) {
         setState(() => _messages.removeAt(assistantIndex));
       }
-      if (!kIsWeb && conversationId != null) {
+      if (conversationId != null) {
         await _dbService.deleteMessageById(
           messageId,
           conversationId: conversationId,
@@ -1529,7 +1532,7 @@ class _ChatScreenState extends State<ChatScreen> {
         ],
       ),
     );
-    if (confirm != true || kIsWeb) return;
+    if (confirm != true) return;
     await _dbService.deleteConversation(id);
     if (!mounted) return;
     _startNewChat();

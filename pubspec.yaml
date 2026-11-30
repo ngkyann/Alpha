@@ -22,6 +22,7 @@ dependencies:
   sqflite: ^2.3.0
   path: ^1.9.0
   sqflite_common_ffi: ^2.3.3
+  sqflite_common_ffi_web: ^1.2.2
   flutter_highlight: ^0.7.0
   image_picker: ^1.2.4
   file_picker: ^13.4.0
@@ -56,3 +57,9 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/images/alpha_logo.png"
     icon_size: 256
+
+  web:
+    generate: true
+    image_path: "assets/images/alpha_logo.png"
+    background_color: "#17171D"
+    theme_color: "#17171D"

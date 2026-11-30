@@ -1022,11 +1022,11 @@ abstract class AppLocalizations {
   /// **'Other / Specialized'**
   String get modelCategoryOther;
 
-  /// No description provided for @shortcutFind.
+  /// No description provided for @shortcutFile.
   ///
   /// In en, this message translates to:
-  /// **'Find – Add file'**
-  String get shortcutFind;
+  /// **'File – Add file'**
+  String get shortcutFile;
 
   /// No description provided for @shortcutSearch.
   ///

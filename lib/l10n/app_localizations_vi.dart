@@ -510,7 +510,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get modelCategoryOther => 'Khác / Chuyên biệt';
 
   @override
-  String get shortcutFind => 'Tìm – Thêm tệp';
+  String get shortcutFile => 'Tìm – Thêm tệp';
 
   @override
   String get shortcutSearch => 'Tìm kiếm – Tìm tin nhắn';

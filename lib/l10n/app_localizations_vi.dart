@@ -27,6 +27,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get theme => 'Chủ đề';
 
   @override
+  String get systemMode => 'Theo hệ thống';
+
+  @override
   String get lightMode => 'Chế độ sáng';
 
   @override
@@ -39,25 +42,25 @@ class AppLocalizationsVi extends AppLocalizations {
   String get changeTheme => 'Thay đổi giao diện';
 
   @override
-  String get geminiApiKey => 'Gemini API Key';
+  String get geminiApiKey => 'API key Gemini';
 
   @override
-  String get apiKeyNotSet => 'Chưa thiết lập API Key';
+  String get apiKeyNotSet => 'Chưa thiết lập API key';
 
   @override
-  String get showApiKey => 'Hiện API Key';
+  String get showApiKey => 'Hiện API key';
 
   @override
-  String get hideApiKey => 'Ẩn API Key';
+  String get hideApiKey => 'Ẩn API key';
 
   @override
   String get save => 'Lưu';
 
   @override
-  String get editApiKey => 'Chỉnh sửa API Key';
+  String get editApiKey => 'Chỉnh sửa API key';
 
   @override
-  String get apiKeySaved => 'Đã lưu API Key.';
+  String get apiKeySaved => 'Đã lưu API key.';
 
   @override
   String get atlVersion => 'Phiên bản ATL';
@@ -231,7 +234,7 @@ class AppLocalizationsVi extends AppLocalizations {
   }
 
   @override
-  String get enterApiKeyFirst => 'Vui lòng nhập Gemini API Key trong Cài đặt.';
+  String get enterApiKeyFirst => 'Vui lòng nhập API key Gemini trong cài đặt.';
 
   @override
   String modelLoadFailed(Object error) {
@@ -242,7 +245,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get modelNoCategory => 'Không có model trong nhóm này.';
 
   @override
-  String get selectAiModel => 'Chọn AI Model';
+  String get selectAiModel => 'Chọn model AI';
 
   @override
   String get reloadModels => 'Tải lại danh sách model';
@@ -257,16 +260,18 @@ class AppLocalizationsVi extends AppLocalizations {
   String get manual => 'Thủ công';
 
   @override
-  String get localAi => 'AI nội bộ';
+  String get localAi => 'Local';
 
   @override
-  String get autoDescription => 'Tự động chuyển model khi gặp lỗi phù hợp.';
+  String get autoDescription => 'AI tự chọn key và model phù hợp nhất.';
 
   @override
-  String get manualDescription => 'Sử dụng model Text-out do bạn lựa chọn.';
+  String get manualDescription =>
+      'Chọn nhà cung cấp và nhập hoặc chọn mã model.';
 
   @override
-  String get localAiDescription => 'Sử dụng model GGUF nội bộ trên thiết bị.';
+  String get localAiDescription =>
+      'Chat trực tiếp bằng AI Local trên thiết bị.';
 
   @override
   String get modelTextOut => 'Văn bản';
@@ -324,7 +329,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get geminiApiKeyRequired =>
-      'Chế độ Tự động/Thủ công cần Gemini API Key.';
+      'Chế độ tự động/thủ công cần API key Gemini.';
 
   @override
   String sendMessageFailed(Object error) {
@@ -396,7 +401,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get noArchivedConversations => 'Chưa có cuộc trò chuyện được lưu trữ.';
 
   @override
-  String get atlNeverLoaded => 'Chưa có (chưa từng tải)';
+  String get atlNeverLoaded => 'Chưa tải';
 
   @override
   String get copiedCommand => 'Đã sao chép lệnh';
@@ -421,7 +426,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get addApiKeyToLoadModels =>
-      'Thêm Gemini API Key trong Cài đặt để tải model.';
+      'Thêm API key Gemini trong cài đặt để tải model.';
 
   @override
   String get noAvailableModelsRetry =>
@@ -451,14 +456,14 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get noAvailableApiKey =>
-      'Nhập API key ở Cài đặt, sau đó bắt đầu chat.';
+      'Nhập API key ở cài đặt, sau đó bắt đầu chat.';
 
   @override
   String get oldConversation => 'Cuộc trò chuyện cũ';
 
   @override
   String get noAvailableApiKeyChat =>
-      'Nhập API key ở Cài đặt, sau đó bắt đầu trò chuyện.';
+      'Nhập API key ở cài đặt, sau đó bắt đầu trò chuyện.';
 
   @override
   String get deleteConversationPermanent =>
@@ -480,7 +485,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get geminiApiKeyRequiredShort =>
-      'Chế độ Tự động/Thủ công cần Gemini API Key.';
+      'Chế độ tự động/thủ công cần ít nhất một API key.';
 
   @override
   String get modelStatusAvailable => 'Khả dụng';
@@ -501,16 +506,16 @@ class AppLocalizationsVi extends AppLocalizations {
   String get modelCategoryVideo => 'Tạo video';
 
   @override
-  String get modelCategoryAudio => 'Âm thanh / Trực tiếp';
+  String get modelCategoryAudio => 'Âm thanh';
 
   @override
   String get modelCategoryEmbedding => 'Nhúng';
 
   @override
-  String get modelCategoryOther => 'Khác / Chuyên biệt';
+  String get modelCategoryOther => 'Khác';
 
   @override
-  String get shortcutFile => 'Tìm – Thêm tệp';
+  String get shortcutFile => 'Tệp – Thêm tệp';
 
   @override
   String get shortcutSearch => 'Tìm kiếm – Tìm tin nhắn';
@@ -531,10 +536,282 @@ class AppLocalizationsVi extends AppLocalizations {
   String get shortcutStop => 'Dừng tạo phản hồi';
 
   @override
+  String get shortcutBranch => 'Nhánh – Tạo nhánh hội thoại';
+
+  @override
+  String get shortcutCompress => 'Nén – Nén ngữ cảnh';
+
+  @override
+  String get shortcutExport => 'Xuất – Xuất hội thoại JSON';
+
+  @override
+  String get shortcutStats => 'Thống kê – Phân tích model & P/P';
+
+  @override
+  String get shortcutSkills => 'Skills – Quản lý skills';
+
+  @override
   String modelCooldownRemaining(Object model, Object seconds) {
     return '$model: còn $seconds giây';
   }
 
   @override
   String get oldConversationTitle => 'Cuộc trò chuyện mới';
+
+  @override
+  String get apiKeysAndProviders => 'Nhà cung cấp & API key';
+
+  @override
+  String get addApiKey => 'Thêm API key';
+
+  @override
+  String get batchImportKeys => 'Nhập nhiều API key';
+
+  @override
+  String get batchImportHint => 'Dán mỗi dòng một API key';
+
+  @override
+  String get batchImportPreview => 'Xem trước các key nhận diện được';
+
+  @override
+  String importSelectedKeys(Object count) {
+    return 'Nhập $count key';
+  }
+
+  @override
+  String get provider => 'Nhà cung cấp';
+
+  @override
+  String get keyLabel => 'Tên gợi nhớ';
+
+  @override
+  String get keyLabelHint => 'VD: Cá nhân, dự phòng #2';
+
+  @override
+  String get apiKey => 'API key';
+
+  @override
+  String get apiKeyHint => 'Dán API key vào đây';
+
+  @override
+  String get baseUrl => 'Base URL';
+
+  @override
+  String get baseUrlOptional => 'Base URL';
+
+  @override
+  String get baseUrlHint => 'https://api.example.com/v1';
+
+  @override
+  String get advancedOptional => 'Nâng cao';
+
+  @override
+  String get customModelsLabel => 'Model tùy chỉnh';
+
+  @override
+  String get customModelsHint => 'VD: gemini-3.5-flash-lite, deepseek-chat';
+
+  @override
+  String get noUrlRequiredHint =>
+      'Không cần nhập URL — Alpha tự dùng endpoint chính thức.';
+
+  @override
+  String autoDetectedProvider(Object provider) {
+    return 'Tự nhận diện: $provider';
+  }
+
+  @override
+  String get validateKey => 'Kiểm tra key';
+
+  @override
+  String keyValidModelsFound(Object count) {
+    return 'Key hợp lệ • $count model chat khả dụng';
+  }
+
+  @override
+  String keyValidationFailed(Object error) {
+    return 'Kiểm tra thất bại: $error';
+  }
+
+  @override
+  String get noApiKeysConfigured => 'Chưa cấu hình API key nào';
+
+  @override
+  String get noApiKeysSubtitle =>
+      'Thêm key cho Google Gemini, ChatGPT, OpenRouter, Groq, DeepSeek hoặc bất kỳ API chuẩn OpenAI nào.';
+
+  @override
+  String activeKeysSummary(Object active, Object total) {
+    return 'Đang bật $active/$total key';
+  }
+
+  @override
+  String get keyDuplicate => 'Trùng lặp';
+
+  @override
+  String get editKey => 'Sửa key';
+
+  @override
+  String get deleteKey => 'Xóa key';
+
+  @override
+  String get moveUp => 'Tăng ưu tiên';
+
+  @override
+  String get moveDown => 'Giảm ưu tiên';
+
+  @override
+  String get rotationStrategy => 'Chiến lược xoay key & model';
+
+  @override
+  String get strategySmartFallback => 'Fallback thông minh';
+
+  @override
+  String get strategySmartFallbackDesc =>
+      'Ưu tiên route tốt nhất; khi gặp giới hạn/lỗi sẽ xoay key cùng model trước rồi mới đổi model khác.';
+
+  @override
+  String get strategyRoundRobin => 'Xoay đều';
+
+  @override
+  String get strategyRoundRobinDesc =>
+      'Phân bổ lượt gửi đều qua các key đang bật để hạn chế chạm giới hạn tốc độ.';
+
+  @override
+  String get strategyPriorityOrder => 'Theo thứ tự ưu tiên';
+
+  @override
+  String get strategyPriorityOrderDesc =>
+      'Luôn thử tuần tự đúng theo thứ tự key bạn đã sắp xếp từ trên xuống.';
+
+  @override
+  String get tokenOptimization => 'Tối ưu token';
+
+  @override
+  String get conciseSystemPrompt => 'System prompt ngắn gọn';
+
+  @override
+  String get conciseSystemPromptDesc =>
+      'Gửi chỉ dẫn hệ thống ngắn gọn thay cho hướng dẫn chi tiết để tiết kiệm token đầu vào.';
+
+  @override
+  String get searchModelsHint => 'Tìm model theo tên hoặc nhà cung cấp...';
+
+  @override
+  String get filterAll => 'Tất cả';
+
+  @override
+  String get filterFree => 'Miễn phí';
+
+  @override
+  String get filterVision => 'Nhìn ảnh';
+
+  @override
+  String get filterReasoning => 'Suy luận';
+
+  @override
+  String get allProviders => 'Tất cả nhà cung cấp';
+
+  @override
+  String get testSingleModel => 'Thử model này';
+
+  @override
+  String modelTestSuccess(Object model) {
+    return '$model phản hồi thành công.';
+  }
+
+  @override
+  String modelTestUnavailable(Object model) {
+    return '$model không khả dụng hoặc không được hỗ trợ.';
+  }
+
+  @override
+  String modelTestUncertain(Object model) {
+    return '$model chưa phản hồi kịp.';
+  }
+
+  @override
+  String get freeBadge => 'MIỄN PHÍ';
+
+  @override
+  String get visionBadge => 'ẢNH';
+
+  @override
+  String get reasoningBadge => 'SUY LUẬN';
+
+  @override
+  String keysAvailableCount(Object count) {
+    return '$count key';
+  }
+
+  @override
+  String get noModelsMatchingFilter =>
+      'Không có model chat nào khớp bộ lọc hiện tại.';
+
+  @override
+  String get emptyWelcomeTitle => 'Alpha có thể giúp gì cho bạn hôm nay?';
+
+  @override
+  String get emptyWelcomeSubtitle =>
+      'Kết nối đa nhà cung cấp chuẩn OpenAI & Gemini, lọc model miễn phí không tốn token.';
+
+  @override
+  String get addKeyToStart => 'Thêm API key';
+
+  @override
+  String get useLocalAi => 'Dùng AI cục bộ';
+
+  @override
+  String get suggestedPromptSummarize =>
+      'Tóm tắt ngắn gọn một đoạn văn bản hoặc tài liệu';
+
+  @override
+  String get suggestedPromptCode => 'Kiểm tra và tối ưu một đoạn mã nguồn';
+
+  @override
+  String get suggestedPromptExplain =>
+      'Giải thích một khái niệm phức tạp từng bước dễ hiểu';
+
+  @override
+  String get scrollToBottom => 'Cuộn xuống cuối';
+
+  @override
+  String get regenerate => 'Tạo lại';
+
+  @override
+  String get retry => 'Thử lại';
+
+  @override
+  String get thinkingProcess => 'Quá trình suy luận';
+
+  @override
+  String switchedRouteNotice(Object route) {
+    return 'Đã xoay sang $route do giới hạn tạm thời';
+  }
+
+  @override
+  String get atlTagsHelper => 'Chèn thẻ ATL';
+
+  @override
+  String get composerDesktopHint => 'Enter để gửi • Shift+Enter xuống dòng';
+
+  @override
+  String get today => 'Hôm nay';
+
+  @override
+  String get last7Days => '7 ngày qua';
+
+  @override
+  String get older => 'Cũ hơn';
+
+  @override
+  String get zeroTokenDiscoveryHint =>
+      'Danh sách model lọc theo metadata nhà cung cấp.';
+
+  @override
+  String get clearSelection => 'Xóa chọn';
+
+  @override
+  String get apiKeyAndUrlRequired =>
+      'Vui lòng nhập API key và Base URL hợp lệ.';
 }

@@ -4,7 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'constants.dart';
 import 'app_colors.dart';
 
-enum AppThemeMode { light, dark, gray }
+enum AppThemeMode { system, light, dark, gray }
 
 class ThemeManager {
   static final ThemeManager _instance = ThemeManager._internal();
@@ -14,8 +14,9 @@ class ThemeManager {
   ThemeManager._internal();
 
   final ValueNotifier<AppThemeMode> themeMode = ValueNotifier<AppThemeMode>(
-    AppThemeMode.dark,
+    AppThemeMode.system,
   );
+  final ValueNotifier<double> fontScale = ValueNotifier<double>(1.0);
 
   late final ThemeData lightTheme = _buildTheme(AppColors.light);
   late final ThemeData darkTheme = _buildTheme(AppColors.dark);
@@ -25,18 +26,21 @@ class ThemeManager {
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedTheme = prefs.getString(PreferenceKeys.appThemeMode);
-
-      if (savedTheme == null) return;
-
-      themeMode.value = AppThemeMode.values.firstWhere(
-        (mode) => mode.name == savedTheme,
-        orElse: () => AppThemeMode.dark,
-      );
+      if (savedTheme != null) {
+        themeMode.value = AppThemeMode.values.firstWhere(
+          (mode) => mode.name == savedTheme,
+          orElse: () => AppThemeMode.system,
+        );
+      }
+      final savedScale = prefs.getDouble(PreferenceKeys.appFontScale);
+      if (savedScale != null && savedScale >= 0.85 && savedScale <= 1.25) {
+        fontScale.value = savedScale;
+      }
     } catch (error, stackTrace) {
       debugPrint('Failed to load saved theme: $error');
       debugPrintStack(stackTrace: stackTrace);
 
-      themeMode.value = AppThemeMode.dark;
+      themeMode.value = AppThemeMode.system;
     }
   }
 
@@ -49,6 +53,14 @@ class ThemeManager {
     await prefs.setString(PreferenceKeys.appThemeMode, mode.name);
 
     themeMode.value = mode;
+  }
+
+  Future<void> setFontScale(double scale) async {
+    final clamped = scale.clamp(0.85, 1.25);
+    if ((fontScale.value - clamped).abs() < 0.001) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(PreferenceKeys.appFontScale, clamped);
+    fontScale.value = clamped;
   }
 
   ThemeData _buildTheme(AppColorPalette palette) {
@@ -207,12 +219,30 @@ class ThemeManager {
           .copyWith(bodySmall: TextStyle(color: muted, fontSize: 12)),
       extensions: <ThemeExtension<dynamic>>[
         CodeBlockTheme(background: codeBackground, foreground: foreground),
+        AppStatusColors(
+          success: palette.success,
+          warning: palette.warning,
+          info: palette.info,
+        ),
       ],
     );
   }
 
-  ThemeData getTheme(AppThemeMode mode) {
+  ThemeMode getMaterialThemeMode(AppThemeMode mode) {
+    return switch (mode) {
+      AppThemeMode.system => ThemeMode.system,
+      AppThemeMode.light => ThemeMode.light,
+      AppThemeMode.dark || AppThemeMode.gray => ThemeMode.dark,
+    };
+  }
+
+  ThemeData getTheme(
+    AppThemeMode mode, {
+    Brightness platformBrightness = Brightness.dark,
+  }) {
     switch (mode) {
+      case AppThemeMode.system:
+        return platformBrightness == Brightness.light ? lightTheme : darkTheme;
       case AppThemeMode.light:
         return lightTheme;
       case AppThemeMode.dark:
@@ -247,6 +277,41 @@ class CodeBlockTheme extends ThemeExtension<CodeBlockTheme> {
     return CodeBlockTheme(
       background: Color.lerp(background, other.background, t)!,
       foreground: Color.lerp(foreground, other.foreground, t)!,
+    );
+  }
+}
+
+@immutable
+class AppStatusColors extends ThemeExtension<AppStatusColors> {
+  final Color success;
+  final Color warning;
+  final Color info;
+
+  const AppStatusColors({
+    required this.success,
+    required this.warning,
+    required this.info,
+  });
+
+  @override
+  AppStatusColors copyWith({Color? success, Color? warning, Color? info}) {
+    return AppStatusColors(
+      success: success ?? this.success,
+      warning: warning ?? this.warning,
+      info: info ?? this.info,
+    );
+  }
+
+  @override
+  AppStatusColors lerp(
+    covariant ThemeExtension<AppStatusColors>? other,
+    double t,
+  ) {
+    if (other is! AppStatusColors) return this;
+    return AppStatusColors(
+      success: Color.lerp(success, other.success, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      info: Color.lerp(info, other.info, t)!,
     );
   }
 }

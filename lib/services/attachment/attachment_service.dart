@@ -1,10 +1,15 @@
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:uuid/uuid.dart';
 
 import '../../models/attachment.dart';
-import 'models/attachment_input.dart';
-import 'file_extractor.dart';
-import 'models/extracted_file.dart';
+import '../../platform/file_bridge.dart';
+import '../../platform/web_attachment_store.dart';
 import 'attachment_storage_service.dart';
+import 'file_extractor.dart';
+import 'models/attachment_input.dart';
+import 'models/extracted_file.dart';
 
 class ProcessedAttachment {
   final Attachment attachment;
@@ -36,8 +41,8 @@ class AttachmentService {
   final Uuid _uuid = const Uuid();
 
   /// Processes selected files sequentially to avoid loading many large files
-  /// into memory at the same time. Both file-picker and gallery inputs use this
-  /// same path after being normalized to [AttachmentInput].
+  /// into memory at the same time. Works uniformly for both file paths and
+  /// in-memory byte payloads (Web).
   Future<List<ProcessedAttachment>> processFiles(
     List<AttachmentInput> files, {
     bool retainBinaryData = true,
@@ -74,20 +79,39 @@ class AttachmentService {
     bool retainBinaryData = true,
   }) async {
     final filePath = file.path.trim();
-    if (filePath.isEmpty) {
+    if (!file.hasBytes && filePath.isEmpty) {
       throw FileExtractionException(
-        'Không thể truy cập đường dẫn file "${file.name}".',
+        'Không thể truy cập dữ liệu file "${file.name}".',
       );
     }
 
-    // Read and validate the source before copying it into the managed store.
-    final extracted = await _fileExtractor.extract(filePath);
+    final extracted = await _fileExtractor.extractInput(file);
     final attachmentId = _uuid.v4();
-    final storedPath = await _storageService.saveFile(
-      sourcePath: filePath,
-      attachmentId: attachmentId,
-      fileName: extracted.fileName,
-    );
+
+    final Uint8List? sourceBytes =
+        file.bytes ??
+        extracted.bytes ??
+        (filePath.isNotEmpty ? await FileBridge.readBytes(filePath) : null);
+
+    final String storedPath;
+    if (sourceBytes != null && sourceBytes.isNotEmpty) {
+      storedPath = await _storageService.saveBytes(
+        bytes: sourceBytes,
+        attachmentId: attachmentId,
+        fileName: extracted.fileName,
+      );
+    } else {
+      storedPath = await _storageService.saveFile(
+        sourcePath: filePath,
+        attachmentId: attachmentId,
+        fileName: extracted.fileName,
+      );
+    }
+
+    final String? inlineData =
+        kIsWeb && sourceBytes != null
+            ? WebAttachmentStore.encodeForPersistence(sourceBytes)
+            : null;
 
     final attachment = Attachment(
       id: attachmentId,
@@ -96,10 +120,9 @@ class AttachmentService {
       type: _getAttachmentType(extracted),
       mimeType: extracted.mimeType,
       size: extracted.size,
+      inlineData: inlineData,
     );
 
-    // The chat screen sends from the managed file path later. Do not retain
-    // large image/PDF byte arrays for the full duration of AI generation.
     final resultFile = !retainBinaryData && extracted.hasBytes
         ? extracted.copyWith(clearBytes: true)
         : extracted;

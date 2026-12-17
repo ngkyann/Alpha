@@ -16,6 +16,13 @@ class ConversationSidebar extends StatefulWidget {
   final ValueChanged<Conversation> onPin;
   final ValueChanged<Conversation> onDelete;
   final VoidCallback? onClose;
+  final VoidCallback? onOpenStats;
+  final VoidCallback? onOpenSkills;
+  final VoidCallback? onOpenApiBridge;
+  final ValueChanged<Conversation>? onExportConversation;
+  final VoidCallback? onExportAllJson;
+  final VoidCallback? onImportJson;
+  final bool isDrawer;
 
   const ConversationSidebar({
     super.key,
@@ -28,6 +35,13 @@ class ConversationSidebar extends StatefulWidget {
     required this.onPin,
     required this.onDelete,
     this.onClose,
+    this.onOpenStats,
+    this.onOpenSkills,
+    this.onOpenApiBridge,
+    this.onExportConversation,
+    this.onExportAllJson,
+    this.onImportJson,
+    this.isDrawer = true,
   });
 
   @override
@@ -141,12 +155,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
   Widget _sectionTitle(String title) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 18, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
       child: Text(
         title,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
           color: Theme.of(context).colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -154,9 +168,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
   Widget _conversationTile(Conversation conversation) {
     final l10n = AppLocalizations.of(context);
-
     final selected = conversation.id == widget.selectedConversationId;
-
     final colorScheme = Theme.of(context).colorScheme;
 
     return Padding(
@@ -179,9 +191,13 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 Icon(
                   conversation.isPinned
                       ? Icons.push_pin_outlined
+                      : conversation.isBranch
+                      ? Icons.call_split_rounded
                       : Icons.chat_bubble_outline,
                   size: 17,
-                  color: colorScheme.onSurfaceVariant,
+                  color: conversation.isBranch
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -189,7 +205,9 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     conversation.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    ),
                   ),
                 ),
                 PopupMenuButton<String>(
@@ -197,26 +215,20 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-
                   elevation: 8,
                   icon: const Icon(Icons.more_horiz, size: 20),
                   onSelected: (action) {
                     switch (action) {
                       case 'rename':
                         _renameConversation(conversation);
-                        break;
-
                       case 'pin':
                         widget.onPin(conversation);
-                        break;
-
                       case 'archive':
                         widget.onArchive(conversation);
-                        break;
-
+                      case 'export':
+                        widget.onExportConversation?.call(conversation);
                       case 'delete':
                         _confirmDelete(conversation);
-                        break;
                     }
                   },
                   itemBuilder: (context) => [
@@ -258,12 +270,25 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         ),
                       ),
                     ),
+                    if (widget.onExportConversation != null)
+                      PopupMenuItem(
+                        value: 'export',
+                        child: ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.file_download_outlined),
+                          title: Text(
+                            Localizations.localeOf(context).languageCode == 'vi'
+                                ? 'Xuất JSON'
+                                : 'Export JSON',
+                          ),
+                        ),
+                      ),
                     const PopupMenuDivider(),
                     PopupMenuItem(
                       value: 'delete',
                       child: ListTile(
                         dense: true,
-                        leading: Icon(Icons.delete_outline),
+                        leading: const Icon(Icons.delete_outline),
                         title: Text(l10n.delete),
                       ),
                     ),
@@ -280,49 +305,68 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-
     final conversations = _filteredConversations;
-
     final pinned = conversations.where((item) => item.isPinned).toList();
+    final unpinned = conversations.where((item) => !item.isPinned).toList();
 
-    final recent = conversations.where((item) => !item.isPinned).toList();
+    final now = DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final weekStart = todayStart.subtract(const Duration(days: 7));
+
+    final todayItems = <Conversation>[];
+    final weekItems = <Conversation>[];
+    final olderItems = <Conversation>[];
+
+    for (final conv in unpinned) {
+      final dt = conv.updatedDate;
+      if (!dt.isBefore(todayStart)) {
+        todayItems.add(conv);
+      } else if (!dt.isBefore(weekStart)) {
+        weekItems.add(conv);
+      } else {
+        olderItems.add(conv);
+      }
+    }
 
     final colorScheme = Theme.of(context).colorScheme;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
     return Material(
-      color: colorScheme.surface,
+      color: colorScheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.only(
-          topRight: Radius.circular(20),
-          bottomRight: Radius.circular(20),
-        ),
-      ),
+      shape: widget.isDrawer
+          ? const RoundedRectangleBorder(
+              borderRadius: BorderRadius.only(
+                topRight: Radius.circular(20),
+                bottomRight: Radius.circular(20),
+              ),
+            )
+          : const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       'Alpha',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ),
                   IconButton(
                     tooltip: l10n.closeSidebar,
                     onPressed: widget.onClose,
-                    icon: const Icon(Icons.close),
+                    icon: const Icon(Icons.view_sidebar_outlined, size: 20),
                   ),
                 ],
               ),
             ),
-
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: FilledButton.icon(
@@ -338,7 +382,6 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 ),
               ),
             ),
-
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
               child: TextField(
@@ -365,7 +408,6 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 ),
               ),
             ),
-
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: SegmentedButton<bool>(
@@ -390,7 +432,6 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 showSelectedIcon: false,
               ),
             ),
-
             Expanded(
               child: conversations.isEmpty
                   ? Center(
@@ -414,15 +455,113 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                           _sectionTitle(l10n.pinned),
                           ...pinned.map(_conversationTile),
                         ],
-                        if (recent.isNotEmpty) ...[
-                          _sectionTitle(
-                            _showArchived ? l10n.archived : l10n.recent,
-                          ),
-                          ...recent.map(_conversationTile),
+                        if (_showArchived && unpinned.isNotEmpty) ...[
+                          _sectionTitle(l10n.archived),
+                          ...unpinned.map(_conversationTile),
+                        ] else ...[
+                          if (todayItems.isNotEmpty) ...[
+                            _sectionTitle(l10n.today),
+                            ...todayItems.map(_conversationTile),
+                          ],
+                          if (weekItems.isNotEmpty) ...[
+                            _sectionTitle(l10n.last7Days),
+                            ...weekItems.map(_conversationTile),
+                          ],
+                          if (olderItems.isNotEmpty) ...[
+                            _sectionTitle(l10n.older),
+                            ...olderItems.map(_conversationTile),
+                          ],
                         ],
                       ],
                     ),
             ),
+            if (widget.onOpenStats != null ||
+                widget.onOpenSkills != null ||
+                widget.onOpenApiBridge != null ||
+                widget.onImportJson != null ||
+                widget.onExportAllJson != null) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                child: Column(
+                  children: [
+                    if (widget.onOpenStats != null)
+                      ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        leading: const Icon(Icons.analytics_outlined, size: 18),
+                        title: Text(
+                          isVi ? 'Thống kê model & P/P' : 'Model Analytics & P/P',
+                        ),
+                        onTap: widget.onOpenStats,
+                      ),
+                    if (widget.onOpenSkills != null)
+                      ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        leading: const Icon(Icons.extension_outlined, size: 18),
+                        title: const Text('Skills'),
+                        onTap: widget.onOpenSkills,
+                      ),
+                    if (widget.onOpenApiBridge != null)
+                      ListTile(
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        leading: const Icon(Icons.api_rounded, size: 18),
+                        title: Text(
+                          isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
+                        ),
+                        onTap: widget.onOpenApiBridge,
+                      ),
+                    if (widget.onImportJson != null || widget.onExportAllJson != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Row(
+                          children: [
+                            if (widget.onImportJson != null)
+                              Expanded(
+                                child: TextButton.icon(
+                                  onPressed: widget.onImportJson,
+                                  icon: const Icon(
+                                    Icons.file_upload_outlined,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    isVi ? 'Nhập JSON' : 'Import JSON',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                            if (widget.onExportAllJson != null)
+                              Expanded(
+                                child: TextButton.icon(
+                                  onPressed: widget.onExportAllJson,
+                                  icon: const Icon(
+                                    Icons.file_download_outlined,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    isVi ? 'Xuất JSON' : 'Export JSON',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

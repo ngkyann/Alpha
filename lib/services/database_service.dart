@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:uuid/uuid.dart';
@@ -12,6 +13,24 @@ import '../models/conversation.dart';
 class DatabaseService {
   static Database? _db;
   static Future<Database>? _dbFuture;
+  static String? _databasePathOverride;
+
+  @visibleForTesting
+  static Future<void> configureForTest(String databasePath) async {
+    await resetForTest();
+    _databasePathOverride = databasePath;
+  }
+
+  @visibleForTesting
+  static Future<void> resetForTest() async {
+    final db = _db;
+    _db = null;
+    _dbFuture = null;
+    _databasePathOverride = null;
+    if (db != null && db.isOpen) {
+      await db.close();
+    }
+  }
 
   static const String conversationsTable = 'conversations';
 
@@ -38,8 +57,8 @@ class DatabaseService {
   // ============================================================
 
   Future<Database> _initDb() async {
-    final dbPath = await getDatabasesPath();
-    final path = join(dbPath, DatabaseConstants.databaseName);
+    final path = _databasePathOverride ??
+        join(await getDatabasesPath(), DatabaseConstants.databaseName);
 
     return openDatabase(
       path,
@@ -53,7 +72,12 @@ class DatabaseService {
             createdAt INTEGER NOT NULL,
             updatedAt INTEGER NOT NULL,
             isArchived INTEGER NOT NULL DEFAULT 0,
-            isPinned INTEGER NOT NULL DEFAULT 0
+            isPinned INTEGER NOT NULL DEFAULT 0,
+            parentConversationId TEXT,
+            branchedFromMessageId TEXT,
+            contextSummary TEXT,
+            compressedUpToMessageId TEXT,
+            compressionDeclined INTEGER NOT NULL DEFAULT 0
           )
         ''');
 
@@ -65,7 +89,8 @@ class DatabaseService {
             role TEXT NOT NULL,
             content TEXT NOT NULL,
             attachments TEXT NOT NULL DEFAULT '[]',
-            timestamp INTEGER NOT NULL
+            timestamp INTEGER NOT NULL,
+            modelLabel TEXT
           )
         ''');
 
@@ -79,9 +104,73 @@ class DatabaseService {
           ON ${DatabaseConstants.messagesTable}(parentId, conversationId)
         ''');
 
+        // Version 5 -> 6: persist optional assistant model/provider label.
         await db.execute('''
           CREATE INDEX idx_conversations_updated
           ON $conversationsTable(updatedAt)
+        ''');
+
+        await db.execute('''
+          CREATE INDEX idx_conversations_parent
+          ON $conversationsTable(parentConversationId)
+        ''');
+
+        await db.execute('''
+          CREATE TABLE ${DatabaseConstants.modelStatsTable}(
+            id TEXT PRIMARY KEY,
+            providerId TEXT NOT NULL,
+            modelId TEXT NOT NULL,
+            totalCalls INTEGER NOT NULL DEFAULT 0,
+            successCalls INTEGER NOT NULL DEFAULT 0,
+            failedCalls INTEGER NOT NULL DEFAULT 0,
+            rateLimitHits INTEGER NOT NULL DEFAULT 0,
+            avgFirstChunkMs REAL NOT NULL DEFAULT 0,
+            avgLatencyMs REAL NOT NULL DEFAULT 0,
+            totalInputChars INTEGER NOT NULL DEFAULT 0,
+            totalOutputChars INTEGER NOT NULL DEFAULT 0,
+            lastUsedAt INTEGER NOT NULL DEFAULT 0,
+            lastIntent TEXT
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE ${DatabaseConstants.skillsTable}(
+            slug TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            instructions TEXT NOT NULL,
+            rawMarkdown TEXT NOT NULL,
+            triggers TEXT NOT NULL DEFAULT '[]',
+            tags TEXT NOT NULL DEFAULT '[]',
+            sourceUrl TEXT,
+            isBuiltIn INTEGER NOT NULL DEFAULT 0,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            autoActivate INTEGER NOT NULL DEFAULT 1,
+            updatedAt INTEGER NOT NULL
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE ${DatabaseConstants.memoriesTable}(
+            id TEXT PRIMARY KEY,
+            content TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'general',
+            entity TEXT,
+            confidence REAL NOT NULL DEFAULT 0.9,
+            createdAt INTEGER NOT NULL,
+            updatedAt INTEGER NOT NULL
+          )
+        ''');
+
+        await db.execute('''
+          CREATE TABLE ${DatabaseConstants.memoryRelationsTable}(
+            id TEXT PRIMARY KEY,
+            subject TEXT NOT NULL,
+            relation TEXT NOT NULL,
+            object TEXT NOT NULL,
+            memoryId TEXT,
+            updatedAt INTEGER NOT NULL
+          )
         ''');
       },
 
@@ -152,6 +241,103 @@ class DatabaseService {
             ON ${DatabaseConstants.messagesTable}(parentId, conversationId)
           ''');
         }
+
+        // Version 5 -> 6: persist optional assistant model/provider label.
+        if (oldVersion < 6) {
+          await db.execute('''
+            ALTER TABLE ${DatabaseConstants.messagesTable}
+            ADD COLUMN modelLabel TEXT
+          ''');
+        }
+
+        // Version 6 -> 7: model P/P telemetry, Claude SKILL.md registry, and memory graph.
+        if (oldVersion < 7) {
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS ${DatabaseConstants.modelStatsTable}(
+              id TEXT PRIMARY KEY,
+              providerId TEXT NOT NULL,
+              modelId TEXT NOT NULL,
+              totalCalls INTEGER NOT NULL DEFAULT 0,
+              successCalls INTEGER NOT NULL DEFAULT 0,
+              failedCalls INTEGER NOT NULL DEFAULT 0,
+              rateLimitHits INTEGER NOT NULL DEFAULT 0,
+              avgFirstChunkMs REAL NOT NULL DEFAULT 0,
+              avgLatencyMs REAL NOT NULL DEFAULT 0,
+              totalInputChars INTEGER NOT NULL DEFAULT 0,
+              totalOutputChars INTEGER NOT NULL DEFAULT 0,
+              lastUsedAt INTEGER NOT NULL DEFAULT 0,
+              lastIntent TEXT
+            )
+          ''');
+
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS ${DatabaseConstants.skillsTable}(
+              slug TEXT PRIMARY KEY,
+              name TEXT NOT NULL,
+              description TEXT NOT NULL,
+              instructions TEXT NOT NULL,
+              rawMarkdown TEXT NOT NULL,
+              triggers TEXT NOT NULL DEFAULT '[]',
+              tags TEXT NOT NULL DEFAULT '[]',
+              sourceUrl TEXT,
+              isBuiltIn INTEGER NOT NULL DEFAULT 0,
+              enabled INTEGER NOT NULL DEFAULT 1,
+              autoActivate INTEGER NOT NULL DEFAULT 1,
+              updatedAt INTEGER NOT NULL
+            )
+          ''');
+
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS ${DatabaseConstants.memoriesTable}(
+              id TEXT PRIMARY KEY,
+              content TEXT NOT NULL,
+              category TEXT NOT NULL DEFAULT 'general',
+              entity TEXT,
+              confidence REAL NOT NULL DEFAULT 0.9,
+              createdAt INTEGER NOT NULL,
+              updatedAt INTEGER NOT NULL
+            )
+          ''');
+
+          await db.execute('''
+            CREATE TABLE IF NOT EXISTS ${DatabaseConstants.memoryRelationsTable}(
+              id TEXT PRIMARY KEY,
+              subject TEXT NOT NULL,
+              relation TEXT NOT NULL,
+              object TEXT NOT NULL,
+              memoryId TEXT,
+              updatedAt INTEGER NOT NULL
+            )
+          ''');
+        }
+
+        // Version 7 -> 8: DeepSeek-style branching + context compression state.
+        if (oldVersion < 8) {
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN parentConversationId TEXT
+          ''');
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN branchedFromMessageId TEXT
+          ''');
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN contextSummary TEXT
+          ''');
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN compressedUpToMessageId TEXT
+          ''');
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN compressionDeclined INTEGER NOT NULL DEFAULT 0
+          ''');
+          await db.execute('''
+            CREATE INDEX IF NOT EXISTS idx_conversations_parent
+            ON $conversationsTable(parentConversationId)
+          ''');
+        }
       },
     );
   }
@@ -163,21 +349,161 @@ class DatabaseService {
   /// Tạo cuộc trò chuyện mới.
   Future<Conversation> createConversation({
     String title = 'Cuộc trò chuyện mới',
+    String? parentConversationId,
+    String? branchedFromMessageId,
+    String? contextSummary,
+    String? compressedUpToMessageId,
+    bool compressionDeclined = false,
+    String? explicitId,
+    int? createdAt,
+    int? updatedAt,
+    bool isArchived = false,
+    bool isPinned = false,
   }) async {
     final db = await database;
 
     final now = DateTime.now().millisecondsSinceEpoch;
 
     final conversation = Conversation(
-      id: _uuid.v4(),
+      id: explicitId ?? _uuid.v4(),
       title: title,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: createdAt ?? now,
+      updatedAt: updatedAt ?? now,
+      isArchived: isArchived,
+      isPinned: isPinned,
+      parentConversationId: parentConversationId,
+      branchedFromMessageId: branchedFromMessageId,
+      contextSummary: contextSummary,
+      compressedUpToMessageId: compressedUpToMessageId,
+      compressionDeclined: compressionDeclined,
     );
 
-    await db.insert(conversationsTable, conversation.toMap());
+    await db.insert(
+      conversationsTable,
+      conversation.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
 
     return conversation;
+  }
+
+  /// Creates a DeepSeek-style conversation branch duplicating messages [0..upToMessageId].
+  Future<Conversation> createConversationBranch({
+    required Conversation source,
+    required String upToMessageId,
+    required List<ChatMessage> sourceMessages,
+    required String branchTitle,
+    ChatMessage? replaceCutoffMessage,
+    String? parentConversationIdOverride,
+  }) async {
+    final cutoff = sourceMessages.indexWhere((m) => m.id == upToMessageId);
+    final slice = cutoff >= 0
+        ? sourceMessages.sublist(0, cutoff + 1)
+        : List<ChatMessage>.from(sourceMessages);
+
+    final idMap = <String, String>{};
+    for (final msg in slice) {
+      idMap[msg.id] = _uuid.v4();
+    }
+
+    String? mappedCompressedId;
+    if (source.compressedUpToMessageId != null) {
+      mappedCompressedId = idMap[source.compressedUpToMessageId!];
+    }
+    final keepSummary = mappedCompressedId != null ? source.contextSummary : null;
+
+    final branch = await createConversation(
+      title: branchTitle,
+      parentConversationId: parentConversationIdOverride ?? source.id,
+      branchedFromMessageId: idMap[upToMessageId] ?? upToMessageId,
+      contextSummary: keepSummary,
+      compressedUpToMessageId: mappedCompressedId,
+    );
+
+    final clonedMessages = <ChatMessage>[];
+    for (var i = 0; i < slice.length; i++) {
+      final msg = slice[i];
+      final isCutoff = i == slice.length - 1;
+      final sourceMsg = isCutoff && replaceCutoffMessage != null
+          ? replaceCutoffMessage
+          : msg;
+      clonedMessages.add(
+        ChatMessage(
+          id: idMap[msg.id],
+          parentId: msg.parentId != null ? idMap[msg.parentId!] : null,
+          role: sourceMsg.role,
+          content: sourceMsg.content,
+          attachments: sourceMsg.attachments,
+          modelLabel: isCutoff && replaceCutoffMessage != null
+              ? null
+              : sourceMsg.modelLabel,
+        ),
+      );
+    }
+
+    if (clonedMessages.isNotEmpty) {
+      await saveMessages(clonedMessages, conversationId: branch.id);
+    }
+
+    return branch;
+  }
+
+  /// Returns the root conversation and all connected branches in its branch family.
+  Future<List<Conversation>> getRelatedBranches(Conversation current) async {
+    final db = await database;
+    final rows = await db.query(
+      conversationsTable,
+      orderBy: 'createdAt ASC',
+    );
+    final all = rows.map(Conversation.fromMap).toList(growable: false);
+    final byId = {for (final c in all) c.id: c};
+
+    var root = current;
+    final visitedAncestors = <String>{root.id};
+    while (root.isBranch) {
+      final parent = byId[root.parentConversationId];
+      if (parent == null || !visitedAncestors.add(parent.id)) break;
+      root = parent;
+    }
+
+    final familyIds = <String>{root.id};
+    var added = true;
+    while (added) {
+      added = false;
+      for (final c in all) {
+        if (!familyIds.contains(c.id) &&
+            c.parentConversationId != null &&
+            familyIds.contains(c.parentConversationId)) {
+          familyIds.add(c.id);
+          added = true;
+        }
+      }
+    }
+
+    return all
+        .where((c) => familyIds.contains(c.id))
+        .toList(growable: false);
+  }
+
+  /// Persists context compression summary & decline preference on a conversation.
+  Future<void> updateConversationCompression({
+    required String conversationId,
+    String? contextSummary,
+    String? compressedUpToMessageId,
+    required bool compressionDeclined,
+  }) async {
+    final db = await database;
+    await db.update(
+      conversationsTable,
+      {
+        'contextSummary': contextSummary,
+        'compressedUpToMessageId': compressedUpToMessageId,
+        'compressionDeclined': compressionDeclined ? 1 : 0,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [conversationId],
+    );
   }
 
   /// Lấy danh sách cuộc trò chuyện.
@@ -333,6 +659,7 @@ class DatabaseService {
           'content': msg.content,
           'attachments': attachmentsJson,
           'timestamp': now,
+          'modelLabel': msg.modelLabel,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -377,7 +704,8 @@ class DatabaseService {
       }
 
       final batch = txn.batch();
-      for (final msg in messages) {
+      for (var i = 0; i < messages.length; i++) {
+        final msg = messages[i];
         batch.insert(
           DatabaseConstants.messagesTable,
           {
@@ -389,13 +717,74 @@ class DatabaseService {
             'attachments': jsonEncode(
               msg.attachments.map((attachment) => attachment.toMap()).toList(),
             ),
-            'timestamp': now,
+            'timestamp': now + i,
+            'modelLabel': msg.modelLabel,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
       await batch.commit(noResult: true);
     });
+  }
+
+  /// Updates persisted message timestamps in [conversationId] so SQLite sort
+  /// order (`timestamp ASC, rowid ASC`) matches [orderedMessages] strictly,
+  /// including after mid-conversation edits or cascade regenerations.
+  Future<void> syncConversationMessageOrder(
+    String conversationId,
+    List<ChatMessage> orderedMessages,
+  ) async {
+    if (orderedMessages.isEmpty) return;
+    final db = await database;
+    final baseTs = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (var i = 0; i < orderedMessages.length; i++) {
+        batch.update(
+          DatabaseConstants.messagesTable,
+          {'timestamp': baseTs + i},
+          where: 'id = ? AND conversationId = ?',
+          whereArgs: [orderedMessages[i].id, conversationId],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// Repairs displaced assistant replies using `parentId` links when an
+  /// earlier turn was regenerated before trailing user messages without updating
+  /// intermediate timestamps, preserving original order otherwise.
+  static List<ChatMessage> normalizeMessageOrder(List<ChatMessage> raw) {
+    if (raw.length < 3) return raw;
+
+    final userIds = <String>{
+      for (final m in raw)
+        if (m.role == ChatRole.user) m.id,
+    };
+    if (userIds.isEmpty) return raw;
+
+    final attachedByParent = <String, List<ChatMessage>>{};
+    final attachedIds = <String>{};
+    for (final m in raw) {
+      final pid = m.parentId;
+      if (m.role == ChatRole.assistant && pid != null && userIds.contains(pid)) {
+        attachedByParent.putIfAbsent(pid, () => <ChatMessage>[]).add(m);
+        attachedIds.add(m.id);
+      }
+    }
+
+    if (attachedIds.isEmpty) return raw;
+
+    final ordered = <ChatMessage>[];
+    for (final m in raw) {
+      if (attachedIds.contains(m.id)) continue;
+      ordered.add(m);
+      final children = attachedByParent.remove(m.id);
+      if (children != null) {
+        ordered.addAll(children);
+      }
+    }
+    return ordered;
   }
 
   /// Fetches one message directly without loading an entire conversation.
@@ -490,6 +879,7 @@ class DatabaseService {
         'role': msg.role.name,
         'content': msg.content,
         'attachments': attachmentsJson,
+        'modelLabel': msg.modelLabel,
       };
       final updated = await txn.update(
         DatabaseConstants.messagesTable,
@@ -543,7 +933,7 @@ class DatabaseService {
       orderBy: 'timestamp ASC, rowid ASC',
     );
 
-    return maps.map(_messageFromMap).toList();
+    return normalizeMessageOrder(maps.map(_messageFromMap).toList());
   }
 
   /// Giữ lại để tương thích với ChatScreen cũ.
@@ -591,6 +981,7 @@ class DatabaseService {
       role: role,
       content: map['content'] as String,
       attachments: attachments,
+      modelLabel: map['modelLabel'] as String?,
     );
   }
 

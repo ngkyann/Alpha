@@ -1,13 +1,14 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../core/responsive.dart';
 import '../l10n/app_localizations.dart';
 import '../services/attachment/models/attachment_input.dart';
+import '../services/custom_shortcuts_service.dart';
+import 'attachment_preview.dart';
 
 class ComposerSubmission {
   final String text;
@@ -23,6 +24,12 @@ class Composer extends StatefulWidget {
   final bool enabled;
   final String? initialText;
   final VoidCallback? onClearInitialText;
+  final String? activeRouteLabel;
+  final VoidCallback? onTapRoutePill;
+  final List<String> availableAtlTags;
+  final List<PromptShortcut> promptShortcuts;
+  final bool preferPaidSlot;
+  final ValueChanged<bool>? onTogglePreferPaid;
 
   const Composer({
     super.key,
@@ -32,6 +39,12 @@ class Composer extends StatefulWidget {
     this.enabled = true,
     this.initialText,
     this.onClearInitialText,
+    this.activeRouteLabel,
+    this.onTapRoutePill,
+    this.availableAtlTags = const [],
+    this.promptShortcuts = const [],
+    this.preferPaidSlot = false,
+    this.onTogglePreferPaid,
   });
 
   @override
@@ -52,9 +65,10 @@ class ComposerState extends State<Composer> {
       (_controller.text.trim().isNotEmpty || _selectedFiles.isNotEmpty);
 
   bool get _supportsGallery =>
-      defaultTargetPlatform == TargetPlatform.android ||
-      defaultTargetPlatform == TargetPlatform.iOS ||
-      defaultTargetPlatform == TargetPlatform.macOS;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -64,11 +78,9 @@ class ComposerState extends State<Composer> {
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
     if (!isEnter) return KeyEventResult.ignored;
 
-    final isDesktop =
-        defaultTargetPlatform == TargetPlatform.windows ||
-        defaultTargetPlatform == TargetPlatform.linux ||
-        defaultTargetPlatform == TargetPlatform.macOS;
-    if (!isDesktop) return KeyEventResult.ignored;
+    if (!AppBreakpoints.supportsDesktopShortcuts(context)) {
+      return KeyEventResult.ignored;
+    }
 
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed && widget.isGenerating) {
@@ -92,7 +104,6 @@ class ComposerState extends State<Composer> {
     _controller.addListener(_onChanged);
     _focusNode.addListener(_onFocusChanged);
 
-    // Apply text supplied on the first build as well as later updates.
     final initialText = widget.initialText;
     if (initialText != null) {
       _applyInitialText(initialText);
@@ -114,13 +125,30 @@ class ComposerState extends State<Composer> {
       selection: TextSelection.collapsed(offset: text.length),
     );
 
-    // Run callbacks after the current build/update cycle to avoid triggering
-    // a parent rebuild while Flutter is updating this widget.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       widget.onClearInitialText?.call();
       _focusNode.requestFocus();
     });
+  }
+
+  void setText(String text) {
+    _controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focusNode.requestFocus();
+  }
+
+  void _insertAtlTag(String tag) {
+    final current = _controller.text;
+    final prefix = current.isEmpty || current.endsWith(' ') ? '' : ' ';
+    final next = '$current$prefix$tag ';
+    _controller.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    _focusNode.requestFocus();
   }
 
   void _onChanged() {
@@ -138,8 +166,6 @@ class ComposerState extends State<Composer> {
   Future<void> _chooseAttachmentSource() async {
     if (!widget.enabled || widget.isGenerating || _isPicking) return;
 
-    // Windows/Linux keep the existing native file workflow. image_picker does
-    // not provide a supported gallery implementation on these desktop targets.
     if (!_supportsGallery) {
       await pickFiles();
       return;
@@ -197,7 +223,19 @@ class ComposerState extends State<Composer> {
       final picked = <AttachmentInput>[];
       for (final file in result) {
         final path = file.path;
-        if (path == null || path.isEmpty) continue;
+        if (kIsWeb || path == null || path.isEmpty) {
+          final bytes = await file.readAsBytes();
+          if (bytes.isEmpty) continue;
+          picked.add(
+            AttachmentInput(
+              name: file.name,
+              path: '',
+              size: bytes.length,
+              bytes: bytes,
+            ),
+          );
+          continue;
+        }
         picked.add(
           AttachmentInput(
             name: file.name,
@@ -226,10 +264,23 @@ class ComposerState extends State<Composer> {
 
       final picked = <AttachmentInput>[];
       for (final image in images) {
-        final size = await image.length();
-        picked.add(
-          AttachmentInput(name: image.name, path: image.path, size: size),
-        );
+        if (kIsWeb || image.path.isEmpty) {
+          final bytes = await image.readAsBytes();
+          if (bytes.isEmpty) continue;
+          picked.add(
+            AttachmentInput(
+              name: image.name,
+              path: '',
+              size: bytes.length,
+              bytes: bytes,
+            ),
+          );
+        } else {
+          final size = await image.length();
+          picked.add(
+            AttachmentInput(name: image.name, path: image.path, size: size),
+          );
+        }
       }
       _addPickedFiles(picked);
     } catch (error, stackTrace) {
@@ -263,7 +314,7 @@ class ComposerState extends State<Composer> {
       for (final file in files) {
         final duplicate = _selectedFiles.any(
           (item) =>
-              item.path == file.path ||
+              (file.path.isNotEmpty && item.path == file.path) ||
               (item.name == file.name && item.size == file.size),
         );
         if (!duplicate) _selectedFiles.add(file);
@@ -275,51 +326,60 @@ class ComposerState extends State<Composer> {
     setState(() => _selectedFiles.removeAt(index));
   }
 
+  void _applyShortcut(PromptShortcut shortcut) {
+    final current = _controller.text.trim();
+    if (shortcut.template.contains('{{input}}') && current.isEmpty) {
+      // Pre-fill command prefix so user can type topic before sending.
+      final text = '${shortcut.trigger} ';
+      _controller.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _focusNode.requestFocus();
+      return;
+    }
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final expanded = CustomShortcutsService.applyLocalized(
+      shortcut,
+      current,
+      isVi: isVi,
+    );
+    _controller.value = TextEditingValue(
+      text: expanded,
+      selection: TextSelection.collapsed(offset: expanded.length),
+    );
+    _focusNode.requestFocus();
+  }
+
   void _submit() {
     if (!_canSubmit) return;
 
+    var rawText = _controller.text.trim();
+    final matched = CustomShortcutsService().matchTypedInput(
+      rawText,
+      widget.promptShortcuts,
+    );
+    if (matched != null) {
+      final isVi = Localizations.localeOf(context).languageCode == 'vi';
+      final firstSpace = rawText.indexOf(RegExp(r'\s'));
+      final argText = firstSpace < 0
+          ? ''
+          : rawText.substring(firstSpace + 1).trim();
+      rawText = CustomShortcutsService.applyLocalized(
+        matched,
+        argText,
+        isVi: isVi,
+      );
+    }
+
     final submission = ComposerSubmission(
-      text: _controller.text.trim(),
+      text: rawText,
       files: List<AttachmentInput>.unmodifiable(_selectedFiles),
     );
 
-    // Reset the composer before notifying the parent. The callback may
-    // navigate away or remove this widget from the tree.
     _controller.clear();
     setState(_selectedFiles.clear);
     widget.onSend(submission);
-  }
-
-  String _formatSize(int? bytes) {
-    final l10n = AppLocalizations.of(context);
-    if (bytes == null || bytes < 0) return l10n.unknownSize;
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) {
-      return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    }
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-
-  IconData _fileIcon(String name) {
-    final dot = name.lastIndexOf('.');
-    final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
-    return switch (ext) {
-      'pdf' => Icons.picture_as_pdf_rounded,
-      'doc' || 'docx' || 'txt' || 'md' => Icons.description_rounded,
-      'xls' || 'xlsx' || 'csv' => Icons.table_chart_rounded,
-      'ppt' || 'pptx' => Icons.slideshow_rounded,
-      'png' ||
-      'jpg' ||
-      'jpeg' ||
-      'webp' ||
-      'gif' ||
-      'bmp' ||
-      'tif' ||
-      'tiff' ||
-      'heic' ||
-      'heif' => Icons.image_rounded,
-      _ => Icons.insert_drive_file_rounded,
-    };
   }
 
   @override
@@ -336,17 +396,92 @@ class ComposerState extends State<Composer> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final showDesktopHint = AppBreakpoints.supportsDesktopShortcuts(context);
 
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
+            constraints: const BoxConstraints(
+              maxWidth: AppBreakpoints.readingMaxWidth,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (widget.promptShortcuts.any((s) => s.enabled && s.pinnedToBar) ||
+                    widget.onTogglePreferPaid != null) ...[
+                  Builder(
+                    builder: (context) {
+                      final isVi =
+                          Localizations.localeOf(context).languageCode == 'vi';
+                      return SizedBox(
+                        height: 32,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            if (widget.onTogglePreferPaid != null)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: FilterChip(
+                                  visualDensity: VisualDensity.compact,
+                                  side: BorderSide.none,
+                                  backgroundColor:
+                                      colors.surfaceContainerHighest.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                  avatar: Icon(
+                                    widget.preferPaidSlot
+                                        ? Icons.verified_user_rounded
+                                        : Icons.shield_outlined,
+                                    size: 14,
+                                  ),
+                                  label: Text(
+                                    isVi
+                                        ? (widget.preferPaidSlot
+                                              ? 'Key trả phí'
+                                              : 'Tự động key')
+                                        : (widget.preferPaidSlot
+                                              ? 'Paid Key'
+                                              : 'Auto Key'),
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  selected: widget.preferPaidSlot,
+                                  onSelected: widget.enabled
+                                      ? widget.onTogglePreferPaid
+                                      : null,
+                                ),
+                              ),
+                            for (final shortcut in widget.promptShortcuts.where(
+                              (s) => s.enabled && s.pinnedToBar,
+                            ))
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: ActionChip(
+                                  visualDensity: VisualDensity.compact,
+                                  side: BorderSide.none,
+                                  backgroundColor:
+                                      colors.surfaceContainerHighest.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                  label: Text(
+                                    '${shortcut.trigger} · ${CustomShortcutsService.displayTitle(shortcut, isVi: isVi)}',
+                                    style: const TextStyle(fontSize: 11),
+                                  ),
+                                  onPressed:
+                                      widget.enabled && !widget.isGenerating
+                                      ? () => _applyShortcut(shortcut)
+                                      : null,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 if (_selectedFiles.isNotEmpty) ...[
                   SizedBox(
                     height: 76,
@@ -356,74 +491,11 @@ class ComposerState extends State<Composer> {
                       separatorBuilder: (_, _) => const SizedBox(width: 8),
                       itemBuilder: (context, index) {
                         final file = _selectedFiles[index];
-                        return Container(
-                          width: 220,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: colors.outlineVariant),
-                          ),
-                          child: Row(
-                            children: [
-                              if (file.isImage)
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(7),
-                                  child: Image.file(
-                                    File(file.path),
-                                    width: 42,
-                                    height: 42,
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 84,
-                                    errorBuilder: (_, _, _) => Icon(
-                                      Icons.image_outlined,
-                                      color: colors.primary,
-                                      size: 25,
-                                    ),
-                                  ),
-                                )
-                              else
-                                Icon(
-                                  _fileIcon(file.name),
-                                  color: colors.primary,
-                                  size: 25,
-                                ),
-                              const SizedBox(width: 9),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      file.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                    ),
-                                    Text(
-                                      _formatSize(file.size),
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: l10n.removeAttachment,
-                                onPressed:
-                                    widget.enabled && !widget.isGenerating
-                                    ? () => _removeFile(index)
-                                    : null,
-                                icon: const Icon(Icons.close_rounded, size: 17),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                            ],
-                          ),
+                        return ComposerAttachmentPreview(
+                          file: file,
+                          onRemove: widget.enabled && !widget.isGenerating
+                              ? () => _removeFile(index)
+                              : null,
                         );
                       },
                     ),
@@ -478,6 +550,25 @@ class ComposerState extends State<Composer> {
                             foregroundColor: colors.onSurfaceVariant,
                           ),
                         ),
+                        if (widget.availableAtlTags.isNotEmpty)
+                          PopupMenuButton<String>(
+                            tooltip: l10n.atlTagsHelper,
+                            enabled: widget.enabled && !widget.isGenerating,
+                            icon: Icon(
+                              Icons.sell_outlined,
+                              size: 19,
+                              color: colors.onSurfaceVariant,
+                            ),
+                            onSelected: _insertAtlTag,
+                            itemBuilder: (_) => widget.availableAtlTags
+                                .map(
+                                  (tag) => PopupMenuItem<String>(
+                                    value: tag,
+                                    child: Text(tag),
+                                  ),
+                                )
+                                .toList(),
+                          ),
                         Expanded(
                           child: TextField(
                             controller: _controller,
@@ -534,10 +625,19 @@ class ComposerState extends State<Composer> {
                   ),
                 ),
                 const SizedBox(height: 5),
-                Text(
-                  l10n.alphaDisclaimer,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
+                Center(
+                  child: Text(
+                    showDesktopHint
+                        ? l10n.composerDesktopHint
+                        : l10n.alphaDisclaimer,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      color: colors.onSurfaceVariant.withValues(alpha: 0.78),
+                    ),
+                  ),
                 ),
               ],
             ),

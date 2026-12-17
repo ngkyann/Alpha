@@ -35,7 +35,7 @@ class XlsxExtractor {
       for (final sheet in sheets) {
         final sheetName = XmlUtils.getAttribute(sheet, 'name') ?? 'Worksheet';
 
-        final relationshipId = _getRelationshipId(sheet);
+        final relationshipId = XmlUtils.getRelationshipId(sheet);
 
         if (relationshipId == null) continue;
 
@@ -102,17 +102,6 @@ class XlsxExtractor {
     }
 
     return result;
-  }
-
-  /// Lấy relationship ID của worksheet.
-  String? _getRelationshipId(XmlElement sheet) {
-    for (final attribute in sheet.attributes) {
-      if (attribute.name.local == 'id') {
-        return attribute.value;
-      }
-    }
-
-    return null;
   }
 
   /// Chuẩn hóa đường dẫn worksheet.

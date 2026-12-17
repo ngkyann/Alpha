@@ -1,47 +1,16 @@
-MIT License
+Alpha — Proprietary Closed-Source Software License
 
-Copyright (c) 2026 ngkyann
+Copyright (c) 2026 ngkyann. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Alpha is proprietary closed-source software. The project is currently
+closed-source with no plans to open-source in the foreseeable future.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Permission is granted to install and use official Alpha releases for personal,
+educational, or internal workflow purposes across supported platforms
+(Android, iOS, Web, Windows, Linux, and macOS). Reverse engineering,
+decompiling, unauthorized redistribution, relicensing, or commercial repackaging
+without prior written consent from the copyright holder is prohibited.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
----
-
-# Giấy phép MIT — Bản dịch tiếng Việt
-
-Copyright (c) 2026 ngkyann
-
-Giấy phép này cho phép, miễn phí, bất kỳ người nào có được bản sao
-của phần mềm và các tệp tài liệu đi kèm (gọi chung là “Phần mềm”) được
-quyền sử dụng, sao chép, chỉnh sửa, hợp nhất, xuất bản, phân phối,
-cấp phép lại và/hoặc bán các bản sao của Phần mềm. Những người được
-cung cấp Phần mềm cũng được phép thực hiện các hành động trên, với điều
-kiện là thông báo bản quyền ở trên và thông báo giấy phép này phải được
-đưa vào tất cả các bản sao hoặc phần quan trọng của Phần mềm.
-
-PHẦN MỀM ĐƯỢC CUNG CẤP NGUYÊN TRẠNG, KHÔNG CÓ BẤT KỲ BẢO ĐẢM NÀO,
-DÙ RÕ RÀNG HAY NGỤ Ý, BAO GỒM NHƯNG KHÔNG GIỚI HẠN Ở CÁC BẢO ĐẢM
-VỀ TÍNH THƯƠNG MẠI, PHÙ HỢP CHO MỘT MỤC ĐÍCH CỤ THỂ VÀ KHÔNG XÂM PHẠM.
-TRONG MỌI TRƯỜNG HỢP, TÁC GIẢ HOẶC CHỦ THỂ BẢN QUYỀN KHÔNG CHỊU
-TRÁCH NHIỆM ĐỐI VỚI BẤT KỲ KHIẾU NẠI, THIỆT HẠI HOẶC KHOẢN NỢ NÀO,
-CHO DÙ PHÁT SINH TỪ HỢP ĐỒNG, HÀNH VI PHẠM TỘI HOẶC CÁCH KHÁC,
-liên quan đến Phần mềm hoặc việc sử dụng/khác xử lý Phần mềm.
-
-> Lưu ý: Đây là bản dịch tiếng Việt nhằm hỗ trợ hiểu nội dung. Bản
-> quyền pháp lý và có hiệu lực là phần **MIT License** bằng tiếng Anh ở
-> trên. Nếu có sai lệch về diễn đạt, văn bản tiếng Anh sẽ được ưu tiên.
+THE SOFTWARE IS PROVIDED "AS-IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. ALL API KEYS, PROMPTS, AND PROVIDER BILLING REMAIN THE SOLE
+RESPONSIBILITY OF THE USER UNDER THE BYOK (BRING YOUR OWN KEY) MODEL.

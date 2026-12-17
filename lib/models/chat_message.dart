@@ -10,6 +10,7 @@ class ChatMessage {
   final ChatRole role;
   final String content;
   final List<Attachment> attachments;
+  final String? modelLabel;
 
   ChatMessage({
     String? id,
@@ -17,6 +18,7 @@ class ChatMessage {
     required this.role,
     required this.content,
     List<Attachment> attachments = const [],
+    this.modelLabel,
   }) : id = id ?? const Uuid().v4(),
        attachments = List.unmodifiable(attachments);
 
@@ -24,8 +26,10 @@ class ChatMessage {
     String? content,
     String? parentId,
     List<Attachment>? attachments,
+    String? modelLabel,
     bool clearParentId = false,
     bool clearAttachments = false,
+    bool clearModelLabel = false,
   }) {
     return ChatMessage(
       id: id,
@@ -35,6 +39,7 @@ class ChatMessage {
       attachments: clearAttachments
           ? const []
           : attachments ?? this.attachments,
+      modelLabel: clearModelLabel ? null : modelLabel ?? this.modelLabel,
     );
   }
 

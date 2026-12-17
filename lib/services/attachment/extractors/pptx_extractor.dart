@@ -38,7 +38,7 @@ class PptxExtractor {
       var slideNumber = 0;
 
       for (final slideId in slideIds) {
-        final relationshipId = _getRelationshipId(slideId);
+        final relationshipId = XmlUtils.getRelationshipId(slideId);
 
         if (relationshipId == null) continue;
 
@@ -100,17 +100,6 @@ class PptxExtractor {
     }
 
     return result;
-  }
-
-  /// Lấy relationship ID của slide.
-  String? _getRelationshipId(XmlElement element) {
-    for (final attribute in element.attributes) {
-      if (attribute.name.local == 'id') {
-        return attribute.value;
-      }
-    }
-
-    return null;
   }
 
   /// Chuẩn hóa đường dẫn slide.

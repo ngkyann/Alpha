@@ -1,28 +1,44 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_smooth_markdown/flutter_smooth_markdown.dart';
 import 'package:flutter_highlight/flutter_highlight.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/atom-one-light.dart';
+import 'package:flutter_smooth_markdown/flutter_smooth_markdown.dart';
 
-import '../models/chat_message.dart';
-import '../models/attachment.dart';
+import '../core/app_colors.dart';
 import '../core/theme_manager.dart';
 import '../l10n/app_localizations.dart';
+import '../models/attachment.dart';
+import '../models/chat_message.dart';
+import 'attachment_preview.dart';
 
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final VoidCallback? onEdit;
+  final VoidCallback? onRegenerate;
+  final VoidCallback? onBranch;
+  final VoidCallback? onRecall;
   final Future<void> Function(Attachment attachment)? onDownloadAttachment;
 
   const MessageBubble({
     super.key,
     required this.message,
     this.onEdit,
+    this.onRegenerate,
+    this.onBranch,
+    this.onRecall,
     this.onDownloadAttachment,
   });
+
+  bool _hasComplexMarkdown(String text) {
+    if (text.contains('```') || text.contains('**') || text.contains('](')) {
+      return true;
+    }
+    if (RegExp(r'(^|\n)\s*(#{1,6}|[-*+]|\d+\.|>)\s').hasMatch(text)) {
+      return true;
+    }
+    return text.contains('\n|') && text.contains('|');
+  }
 
   Future<void> _copy(BuildContext context, String text) async {
     try {
@@ -49,6 +65,7 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final isUser = message.role == ChatRole.user;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final codeBlockTheme = theme.extension<CodeBlockTheme>();
 
@@ -66,15 +83,17 @@ class MessageBubble extends StatelessWidget {
       ),
       codeBlockPadding: const EdgeInsets.all(16),
       codeBlockStyle: TextStyle(
-        fontFamily: 'Consolas',
-        fontSize: 14,
-        height: 1.65,
+        fontFamily: 'monospace',
+        fontFamilyFallback: AppColors.monoFontFallback,
+        fontSize: 13.5,
+        height: 1.6,
         color:
             codeBlockTheme?.foreground ??
             (isDark ? const Color(0xFFD4D4D4) : const Color(0xFF24292F)),
       ),
       inlineCodeStyle: TextStyle(
-        fontFamily: 'Consolas',
+        fontFamily: 'monospace',
+        fontFamilyFallback: AppColors.monoFontFallback,
         fontSize: 13,
         color: isDark ? const Color(0xFFFFA198) : const Color(0xFFCF222E),
         backgroundColor: isDark
@@ -83,36 +102,80 @@ class MessageBubble extends StatelessWidget {
       ),
     );
 
+    final parsed = isUser
+        ? _ParsedContent(thinking: null, answer: message.content)
+        : _parseThinkingContent(message.content);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final parentWidth = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
         final isPhone = parentWidth < 600;
-        final horizontalMargin = isPhone ? 8.0 : 12.0;
+        final horizontalMargin = isPhone ? 10.0 : 16.0;
         final availableWidth = (parentWidth - horizontalMargin * 2).clamp(
           0.0,
           double.infinity,
         );
-        // Tính theo vùng chat thực tế, không theo toàn bộ chiều rộng màn hình.
-        final maxBubbleWidth = isPhone ? availableWidth : parentWidth * 0.92;
+        final maxUserWidth = isPhone ? availableWidth * 0.88 : availableWidth * 0.78;
 
         return Align(
           alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
-            width: isUser ? null : maxBubbleWidth,
+            width: isUser ? null : availableWidth,
             margin: EdgeInsets.symmetric(
               vertical: 6,
               horizontal: horizontalMargin,
             ),
             constraints: BoxConstraints(
-              maxWidth: isUser ? maxBubbleWidth * 0.96 : maxBubbleWidth,
+              maxWidth: isUser ? maxUserWidth : availableWidth,
             ),
             child: Column(
               crossAxisAlignment: isUser
                   ? CrossAxisAlignment.end
                   : CrossAxisAlignment.start,
               children: [
+                if (!isUser &&
+                    message.modelLabel != null &&
+                    message.modelLabel!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4, left: 2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest.withValues(
+                          alpha: 0.8,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 12,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              message.modelLabel!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
                 // ATTACHMENTS
                 if (message.attachments.isNotEmpty)
                   Padding(
@@ -125,7 +188,7 @@ class MessageBubble extends StatelessWidget {
                           : WrapAlignment.start,
                       children: message.attachments
                           .map(
-                            (attachment) => _AttachmentPreview(
+                            (attachment) => MessageAttachmentPreview(
                               attachment: attachment,
                               onDownload: onDownloadAttachment,
                             ),
@@ -134,63 +197,117 @@ class MessageBubble extends StatelessWidget {
                     ),
                   ),
 
+                // REASONING BLOCK (for DeepSeek R1 / OpenRouter thinking models)
+                if (parsed.thinking != null && parsed.thinking!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: _ThinkingDisclosure(text: parsed.thinking!),
+                  ),
+
                 // MESSAGE CONTENT
-                Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.symmetric(
-                    vertical: 12,
-                    horizontal: isPhone ? 12 : 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isUser
-                        ? theme.colorScheme.primaryContainer
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: theme.colorScheme.outlineVariant.withValues(
-                        alpha: 0.45,
-                      ),
-                      width: 0.8,
+                if (parsed.answer.isNotEmpty)
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      vertical: isUser ? 10 : 6,
+                      horizontal: isUser ? (isPhone ? 13 : 15) : 4,
                     ),
+                    decoration: isUser
+                        ? BoxDecoration(
+                            color: colors.primaryContainer,
+                            borderRadius: const BorderRadius.only(
+                              topLeft: Radius.circular(18),
+                              topRight: Radius.circular(18),
+                              bottomLeft: Radius.circular(18),
+                              bottomRight: Radius.circular(6),
+                            ),
+                          )
+                        : null,
+                    child: isUser && !_hasComplexMarkdown(parsed.answer)
+                        ? SelectableText(
+                            parsed.answer,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              height: 1.45,
+                              color: colors.onPrimaryContainer,
+                            ),
+                          )
+                        : SmoothMarkdown(
+                            data: parsed.answer,
+                            styleSheet: isUser
+                                ? markdownStyle.copyWith(
+                                    paragraphStyle: theme.textTheme.bodyMedium
+                                        ?.copyWith(
+                                      height: 1.45,
+                                      color: colors.onPrimaryContainer,
+                                    ),
+                                  )
+                                : markdownStyle,
+                            codeBuilder: (code, language) {
+                              return _CodeBlock(
+                                code: code,
+                                language: language,
+                                isDark: isDark,
+                                codeTheme: codeBlockTheme,
+                              );
+                            },
+                            useEnhancedComponents: true,
+                            selectable: true,
+                            enableCache: true,
+                          ),
                   ),
-                  child: message.content.isEmpty
-                      ? const SizedBox.shrink()
-                      : SmoothMarkdown(
-                          data: message.content,
-                          styleSheet: markdownStyle,
-                          codeBuilder: (code, language) {
-                            return _CodeBlock(
-                              code: code,
-                              language: language,
-                              isDark: isDark,
-                              codeTheme: codeBlockTheme,
-                            );
-                          },
-                          useEnhancedComponents: true,
-                          selectable: true,
-                          enableCache: true,
-                        ),
-                ),
 
                 // MESSAGE ACTIONS
                 if (message.content.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 3, right: 4),
+                    padding: const EdgeInsets.only(top: 2),
                     child: Align(
-                      alignment: Alignment.centerRight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      alignment: isUser
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 2,
+                        runSpacing: 2,
                         children: [
                           _ActionButton(
                             icon: Icons.copy_rounded,
                             tooltip: AppLocalizations.of(context).copy,
-                            onPressed: () => _copy(context, message.content),
+                            onPressed: () => _copy(
+                              context,
+                              parsed.answer.isNotEmpty
+                                  ? parsed.answer
+                                  : message.content,
+                            ),
                           ),
+                          if (isUser && onRecall != null)
+                            _ActionButton(
+                              icon: Icons.replay_rounded,
+                              tooltip:
+                                  Localizations.localeOf(context).languageCode ==
+                                      'vi'
+                                  ? 'Gửi lại prompt'
+                                  : 'Recall Prompt',
+                              onPressed: onRecall!,
+                            ),
                           if (isUser && onEdit != null)
                             _ActionButton(
                               icon: Icons.edit_outlined,
                               tooltip: AppLocalizations.of(context).edit,
                               onPressed: onEdit!,
+                            ),
+                          if (!isUser && onRegenerate != null)
+                            _ActionButton(
+                              icon: Icons.refresh_rounded,
+                              tooltip: AppLocalizations.of(context).regenerate,
+                              onPressed: onRegenerate!,
+                            ),
+                          if (onBranch != null)
+                            _ActionButton(
+                              icon: Icons.call_split_rounded,
+                              tooltip:
+                                  Localizations.localeOf(context).languageCode ==
+                                      'vi'
+                                  ? 'Tạo nhánh hội thoại'
+                                  : 'Branch Conversation',
+                              onPressed: onBranch!,
                             ),
                         ],
                       ),
@@ -205,201 +322,72 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
-// ============================================================
-// ATTACHMENT PREVIEW
-// ============================================================
+class _ParsedContent {
+  final String? thinking;
+  final String answer;
 
-class _AttachmentPreview extends StatelessWidget {
-  final Attachment attachment;
-  final Future<void> Function(Attachment attachment)? onDownload;
+  const _ParsedContent({required this.thinking, required this.answer});
+}
 
-  const _AttachmentPreview({required this.attachment, this.onDownload});
-
-  String _formatSize(int? size) {
-    if (size == null) return '';
-
-    if (size < 1024) return '$size B';
-
-    if (size < 1024 * 1024) {
-      return '${(size / 1024).toStringAsFixed(1)} KB';
-    }
-
-    return '${(size / (1024 * 1024)).toStringAsFixed(1)} MB';
+_ParsedContent _parseThinkingContent(String raw) {
+  final openIdx = raw.indexOf('<think>');
+  if (openIdx < 0) {
+    return _ParsedContent(thinking: null, answer: raw);
   }
-
-  IconData _getIcon() {
-    final extension = attachment.name.split('.').last.toLowerCase();
-
-    return switch (extension) {
-      'pdf' => Icons.picture_as_pdf_outlined,
-      'docx' => Icons.description_outlined,
-      'xlsx' || 'csv' => Icons.table_chart_outlined,
-      'pptx' => Icons.slideshow_outlined,
-      'txt' || 'md' => Icons.text_snippet_outlined,
-      'png' ||
-      'jpg' ||
-      'jpeg' ||
-      'webp' ||
-      'gif' ||
-      'bmp' ||
-      'tif' ||
-      'tiff' ||
-      'heic' ||
-      'heif' => Icons.image_outlined,
-      _ => Icons.insert_drive_file_outlined,
-    };
+  final closeIdx = raw.indexOf('</think>', openIdx + 7);
+  if (closeIdx < 0) {
+    final thinking = raw.substring(openIdx + 7).trim();
+    final prefix = raw.substring(0, openIdx).trim();
+    return _ParsedContent(thinking: thinking, answer: prefix);
   }
+  final thinking = raw.substring(openIdx + 7, closeIdx).trim();
+  final before = raw.substring(0, openIdx).trim();
+  final after = raw.substring(closeIdx + 8).trim();
+  final answer = [before, after].where((s) => s.isNotEmpty).join('\n\n');
+  return _ParsedContent(thinking: thinking, answer: answer);
+}
+
+class _ThinkingDisclosure extends StatelessWidget {
+  final String text;
+
+  const _ThinkingDisclosure({required this.text});
 
   @override
   Widget build(BuildContext context) {
-    if (attachment.isImage) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () => _openImage(context),
-                child: Image.file(
-                  File(attachment.path),
-                  width: 180,
-                  height: 140,
-                  cacheWidth: 360,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) {
-                    return _fileCard(context);
-                  },
-                ),
-              ),
-            ),
-          ),
-          if (onDownload != null) ...[
-            const SizedBox(height: 2),
-            _downloadButton(context),
-          ],
-        ],
-      );
-    }
-
-    return _fileCard(context);
-  }
-
-  Future<void> _openImage(BuildContext context) async {
-    final imageFile = File(attachment.path);
-
-    try {
-      if (!await imageFile.exists() || !context.mounted) return;
-
-      await showDialog<void>(
-        context: context,
-        barrierColor: Colors.black87,
-        builder: (dialogContext) => Dialog(
-          backgroundColor: Colors.black,
-          insetPadding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: MediaQuery.sizeOf(dialogContext).width * 0.92,
-            height: MediaQuery.sizeOf(dialogContext).height * 0.84,
-            child: Stack(
-              children: [
-                SizedBox.expand(
-                  child: InteractiveViewer(
-                    minScale: 0.5,
-                    maxScale: 5,
-                    child: Center(
-                      child: Image.file(
-                        imageFile,
-                        fit: BoxFit.contain,
-                        cacheWidth: 1800,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const Icon(
-                              Icons.broken_image_outlined,
-                              color: Colors.white70,
-                              size: 56,
-                            ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 4,
-                  right: 4,
-                  child: IconButton.filledTonal(
-                    tooltip: AppLocalizations.of(dialogContext).close,
-                    onPressed: () => Navigator.of(dialogContext).pop(),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    } catch (error, stackTrace) {
-      debugPrint('MessageBubble: unable to open image: $error\n$stackTrace');
-    }
-  }
-
-  Widget _fileCard(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final size = _formatSize(attachment.size);
+    final colors = theme.colorScheme;
 
     return Container(
-      constraints: const BoxConstraints(maxWidth: 260),
-      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
+        color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: theme.colorScheme.outlineVariant),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.7)),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            attachment.isImage ? Icons.image_outlined : _getIcon(),
-            size: 30,
-            color: theme.colorScheme.primary,
+      child: ExpansionTile(
+        dense: true,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        leading: Icon(
+          Icons.psychology_outlined,
+          size: 18,
+          color: colors.primary,
+        ),
+        title: Text(
+          l10n.thinkingProcess,
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: FontWeight.w600,
           ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  attachment.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-                if (size.isNotEmpty)
-                  Text(size, style: theme.textTheme.bodySmall),
-                if (onDownload != null) _downloadButton(context),
-              ],
+        ),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SelectableText(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _downloadButton(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: onDownload == null ? null : () => onDownload!(attachment),
-        icon: const Icon(Icons.download_outlined, size: 16),
-        label: Text(AppLocalizations.of(context).download),
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
       ),
     );
   }
@@ -451,19 +439,14 @@ class _CodeBlock extends StatelessWidget {
 
   String get _rawLanguage => (language ?? '').trim().toLowerCase();
 
-  // Chỉ nhận diện terminal khi AI khai báo rõ ràng.
   bool get _isTerminal => _rawLanguage == 'terminal';
 
-  // Tên hiển thị trên header.
   String get _displayLanguage {
     if (_isTerminal) return 'TERMINAL';
-
     if (_rawLanguage.isEmpty) return 'CODE';
-
     return _rawLanguage.toUpperCase();
   }
 
-  // Chuyển alias về tên ngôn ngữ highlighter.
   String get _highlightLanguage {
     const aliases = {
       'terminal': 'bash',
@@ -510,7 +493,6 @@ class _CodeBlock extends StatelessWidget {
     };
 
     if (_rawLanguage.isEmpty) return 'plaintext';
-
     return aliases[_rawLanguage] ?? _rawLanguage;
   }
 
@@ -518,11 +500,9 @@ class _CodeBlock extends StatelessWidget {
     if (codeTheme != null && isDark) {
       return codeTheme!.background;
     }
-
     if (isDark) {
       return _isTerminal ? const Color(0xFF17191D) : const Color(0xFF1E1E1E);
     }
-
     return _isTerminal ? const Color(0xFFF1F3F5) : const Color(0xFFF6F8FA);
   }
 
@@ -530,7 +510,6 @@ class _CodeBlock extends StatelessWidget {
     if (isDark) {
       return Colors.white.withValues(alpha: _isTerminal ? 0.18 : 0.14);
     }
-
     return const Color(0xFFD8DEE4);
   }
 
@@ -579,7 +558,6 @@ class _CodeBlock extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // HEADER
           Row(
             children: [
               Expanded(
@@ -604,10 +582,7 @@ class _CodeBlock extends StatelessWidget {
               ),
             ],
           ),
-
           const SizedBox(height: 8),
-
-          // CODE CONTENT
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: SelectionArea(
@@ -617,9 +592,10 @@ class _CodeBlock extends StatelessWidget {
                 theme: highlightTheme,
                 padding: EdgeInsets.zero,
                 textStyle: const TextStyle(
-                  fontFamily: 'Consolas',
-                  fontSize: 14,
-                  height: 1.65,
+                  fontFamily: 'monospace',
+                  fontFamilyFallback: AppColors.monoFontFallback,
+                  fontSize: 13.5,
+                  height: 1.6,
                 ),
               ),
             ),

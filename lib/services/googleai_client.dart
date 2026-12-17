@@ -1,27 +1,18 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:io';
 
 import 'package:googleai_dart/googleai_dart.dart' hide File;
 
 import '../core/constants.dart';
+import '../models/attachment.dart';
 import '../models/chat_message.dart';
+import '../platform/file_bridge.dart';
 import '../services/attachment/file_extractor.dart';
 import '../services/attachment/models/extracted_file.dart';
 import 'ai_client.dart';
+import 'ai_exceptions.dart';
 
-class AiRequestTimeoutException implements Exception {
-  final String message;
-  final Duration timeout;
-
-  const AiRequestTimeoutException({
-    required this.message,
-    required this.timeout,
-  });
-
-  @override
-  String toString() => message;
-}
+export 'ai_exceptions.dart' show AiRequestTimeoutException;
 
 class GoogleAiClient implements AiClient {
   final String apiKey;
@@ -51,11 +42,14 @@ class GoogleAiClient implements AiClient {
     );
   }
 
-  Future<ExtractedFile> _extractAttachment(String filePath) async {
-    final file = File(filePath);
-    final stat = await file.stat();
+  Future<ExtractedFile> _extractAttachment(Attachment attachment) async {
+    final filePath = attachment.path;
+    final stat = await FileBridge.stat(
+      filePath,
+      inlineBase64: attachment.inlineData,
+    );
     final cacheKey =
-        '$filePath|${stat.size}|${stat.modified.microsecondsSinceEpoch}';
+        '$filePath|${attachment.id}|${stat?.size ?? 0}|${stat?.modifiedMicros ?? 0}';
 
     final cached = _attachmentCache.remove(cacheKey);
     if (cached != null) {
@@ -64,8 +58,12 @@ class GoogleAiClient implements AiClient {
       return cached.file;
     }
 
-    final extracted = await _fileExtractor.extract(filePath);
-    final int statSize = stat.size;
+    final extracted = await _fileExtractor.extract(
+      filePath,
+      inlineBase64: attachment.inlineData,
+      fallbackFileName: attachment.name,
+    );
+    final int statSize = stat?.size ?? extracted.size;
     final int byteCount = extracted.bytes?.length ?? 0;
     final int textLength = (extracted.text?.length ?? 0) * 2;
     final int estimatedWeight = statSize >= byteCount
@@ -100,11 +98,12 @@ class GoogleAiClient implements AiClient {
   Future<Content?> _buildContent(ChatMessage message) async {
     final parts = <Part>[];
     for (final attachment in message.attachments) {
-      if (attachment.path.trim().isEmpty) {
+      if (attachment.path.trim().isEmpty &&
+          (attachment.inlineData == null || attachment.inlineData!.isEmpty)) {
         throw Exception('Không có đường dẫn của tệp "${attachment.name}".');
       }
 
-      final extracted = await _extractAttachment(attachment.path);
+      final extracted = await _extractAttachment(attachment);
 
       if (extracted.isImage || extracted.isPdf) {
         if (!extracted.hasBytes) {
@@ -151,16 +150,6 @@ class GoogleAiClient implements AiClient {
     String? systemPrompt,
   }) async* {
     final contents = <Content>[];
-    if (systemPrompt != null && systemPrompt.isNotEmpty) {
-      contents.add(Content(role: 'user', parts: [Part.text(systemPrompt)]));
-
-      contents.add(
-        Content(
-          role: 'model',
-          parts: [Part.text('Đã hiểu quy tắc ATL. Tôi sẽ tuân thủ.')],
-        ),
-      );
-    }
     for (final message in messages) {
       final content = await _buildContent(message);
 
@@ -173,10 +162,16 @@ class GoogleAiClient implements AiClient {
       throw Exception('Không có nội dung để gửi đến Gemini.');
     }
 
+    final systemInstruction =
+        systemPrompt != null && systemPrompt.trim().isNotEmpty
+        ? Content(parts: [Part.text(systemPrompt.trim())])
+        : null;
+
     final responseStream = _client.models.streamGenerateContent(
       model: model,
       request: GenerateContentRequest(
         contents: contents,
+        systemInstruction: systemInstruction,
         generationConfig: GenerationConfig(),
       ),
     );

@@ -1,8 +1,8 @@
 name: alpha
-description: "Alpha - BYOK"
+description: "Alpha - Multi-Platform BYOK & Local AI Assistant"
 publish_to: "none"
 
-version: 0.1.1+2
+version: 1.0.0+1
 
 environment:
   sdk: ">=3.10.7 <4.0.0"
@@ -32,6 +32,8 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: ^0.20.2
+  url_launcher: ^6.3.0
+  yaml: ^3.1.0
 
 dev_dependencies:
   flutter_test:

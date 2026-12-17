@@ -70,6 +70,19 @@ class XmlUtils {
     return null;
   }
 
+  /// Lấy OpenXML relationship ID (ưu tiên `r:id` trước `id` số thứ tự).
+  static String? getRelationshipId(XmlElement element) {
+    for (final attribute in element.attributes) {
+      if (attribute.name.local == 'id' &&
+          (attribute.name.prefix == 'r' ||
+              attribute.name.qualified == 'r:id')) {
+        return attribute.value;
+      }
+    }
+
+    return getAttribute(element, 'id');
+  }
+
   /// Kiểm tra element có tồn tại không.
   static bool hasElement(XmlNode node, String name) {
     return findElement(node, name) != null;

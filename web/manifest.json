@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#17171D",
     "theme_color": "#17171D",
-    "description": "Alpha - ứng dụng chat AI đa nền tảng",
+    "description": "Alpha - Multi-Platform BYOK & Local AI Workspace",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

@@ -26,6 +26,11 @@ class ShortcutDefinition {
     'sidebar' => l10n.shortcutSidebar,
     'keymap' => l10n.shortcutKeymap,
     'stop' => l10n.shortcutStop,
+    'branch' => l10n.shortcutBranch,
+    'compress' => l10n.shortcutCompress,
+    'export' => l10n.shortcutExport,
+    'stats' => l10n.shortcutStats,
+    'skills' => l10n.shortcutSkills,
     _ => label,
   };
 }
@@ -34,12 +39,17 @@ class KeyboardShortcutsService {
   static const _storageKey = 'keyboard_shortcuts_v1';
 
   static const definitions = <ShortcutDefinition>[
-    ShortcutDefinition('file', 'File – Thêm tệp', 'Ctrl + F'),
-    ShortcutDefinition('search', 'Search – Tìm tin nhắn', 'Ctrl + K'),
-    ShortcutDefinition('new', 'New – Cuộc trò chuyện mới', 'Ctrl + N'),
-    ShortcutDefinition('delete', 'Delete – Xóa cuộc trò chuyện', 'Ctrl + D'),
-    ShortcutDefinition('sidebar', 'Sidebar – Đóng/mở thanh bên', 'Esc'),
-    ShortcutDefinition('keymap', 'Keymap – Danh sách phím tắt', r'Ctrl + \'),
+    ShortcutDefinition('file', 'File – Attach file', 'Ctrl + F'),
+    ShortcutDefinition('search', 'Search – Search messages', 'Ctrl + K'),
+    ShortcutDefinition('new', 'New – New conversation', 'Ctrl + N'),
+    ShortcutDefinition('delete', 'Delete – Delete conversation', 'Ctrl + D'),
+    ShortcutDefinition('branch', 'Branch – Branch conversation', 'Ctrl + B'),
+    ShortcutDefinition('compress', 'Compress – Compress context', 'Ctrl + M'),
+    ShortcutDefinition('export', 'Export – Export JSON', 'Ctrl + E'),
+    ShortcutDefinition('stats', 'Stats – Model Analytics & P/P', 'Ctrl + T'),
+    ShortcutDefinition('skills', 'Skills – Skills & Memory', 'Ctrl + L'),
+    ShortcutDefinition('sidebar', 'Sidebar – Toggle sidebar', 'Esc'),
+    ShortcutDefinition('keymap', 'Keymap – Shortcut list', r'Ctrl + \'),
     ShortcutDefinition(
       'stop',
       'Stop generation',
@@ -66,10 +76,6 @@ class KeyboardShortcutsService {
 
     final result = _defaults();
     final used = <String>{};
-    final reservedDefaults = {
-      for (final definition in definitions)
-        if (definition.editable) definition.defaultKey.toLowerCase(),
-    };
     var changed = false;
 
     for (final definition in definitions) {
@@ -85,12 +91,9 @@ class KeyboardShortcutsService {
         changed = true;
       }
 
-      final isCustom = value != definition.defaultKey;
-      final conflictsWithDefault =
-          isCustom && reservedDefaults.contains(value.toLowerCase());
-      if (!isValidCombination(value) ||
-          conflictsWithDefault ||
-          used.contains(value.toLowerCase())) {
+      final isInvalid = !isValidCombination(value) ||
+          used.contains(value.toLowerCase());
+      if (isInvalid) {
         value = definition.defaultKey;
         changed = true;
       }
@@ -130,18 +133,11 @@ class KeyboardShortcutsService {
   Future<void> save(Map<String, String> shortcuts) async {
     final normalized = _defaults();
     final used = <String>{};
-    final reservedDefaults = {
-      for (final definition in definitions)
-        if (definition.editable) definition.defaultKey.toLowerCase(),
-    };
 
     for (final definition in definitions) {
       if (!definition.editable) continue;
       var value = shortcuts[definition.id]?.trim() ?? definition.defaultKey;
-      final isCustom = value != definition.defaultKey;
-      if (!isValidCombination(value) ||
-          (isCustom && reservedDefaults.contains(value.toLowerCase())) ||
-          used.contains(value.toLowerCase())) {
+      if (!isValidCombination(value) || used.contains(value.toLowerCase())) {
         value = definition.defaultKey;
       }
       if (used.contains(value.toLowerCase())) continue;

@@ -5,30 +5,61 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
-import '../core/api_key_fingerprint.dart';
+import '../models/ai_provider_preset.dart';
+import '../models/api_key_account.dart';
+import 'ai_exceptions.dart';
 
 enum ModelCategory { textOut, image, video, audio, embedding, other }
 
 enum ModelStatus { available, unavailable, notTested }
 
+enum ModelVerificationSource {
+  metadata,
+  runtimeVerified,
+  manualTest,
+  customConfigured,
+  fallbackList,
+}
+
 class AvailableAiModel {
   final String name;
   final String displayName;
   final String description;
+  final String providerId;
+  final List<String> keyIds;
   final ModelCategory category;
   final ModelStatus status;
   final List<String> methods;
   final int? rpd;
+  final int? contextLength;
+  final bool isFree;
+  final bool supportsVision;
+  final bool supportsReasoning;
+  final ModelVerificationSource verificationSource;
 
   const AvailableAiModel({
     required this.name,
     required this.displayName,
     required this.description,
+    this.providerId = ProviderRegistry.googleId,
+    this.keyIds = const [],
     required this.category,
     required this.status,
     required this.methods,
     this.rpd,
+    this.contextLength,
+    this.isFree = false,
+    this.supportsVision = false,
+    this.supportsReasoning = false,
+    this.verificationSource = ModelVerificationSource.metadata,
   });
+
+  String get uniqueKey => '$providerId::$name';
+
+  String get providerName => ProviderRegistry.byId(providerId).displayName;
+
+  bool get isUsableChatModel =>
+      category == ModelCategory.textOut && status != ModelStatus.unavailable;
 
   String get categoryLabel {
     switch (category) {
@@ -54,7 +85,7 @@ class AvailableAiModel {
       case ModelStatus.unavailable:
         return 'Unavailable';
       case ModelStatus.notTested:
-        return 'Chưa kiểm tra / lỗi tạm thời';
+        return 'Unverified';
     }
   }
 
@@ -62,10 +93,17 @@ class AvailableAiModel {
     'name': name,
     'displayName': displayName,
     'description': description,
+    'providerId': providerId,
+    'keyIds': keyIds,
     'category': category.name,
     'status': status.name,
     'methods': methods,
     'rpd': rpd,
+    'contextLength': contextLength,
+    'isFree': isFree,
+    'supportsVision': supportsVision,
+    'supportsReasoning': supportsReasoning,
+    'verificationSource': verificationSource.name,
   };
 
   factory AvailableAiModel.fromJson(Map<String, dynamic> json) {
@@ -73,6 +111,10 @@ class AvailableAiModel {
       name: json['name'] as String,
       displayName: json['displayName'] as String? ?? json['name'] as String,
       description: json['description'] as String? ?? '',
+      providerId: json['providerId'] as String? ?? ProviderRegistry.googleId,
+      keyIds: (json['keyIds'] as List<dynamic>? ?? const [])
+          .map((e) => e.toString())
+          .toList(growable: false),
       category: ModelCategory.values.firstWhere(
         (e) => e.name == json['category'],
         orElse: () => ModelCategory.other,
@@ -81,193 +123,252 @@ class AvailableAiModel {
         (e) => e.name == json['status'],
         orElse: () => ModelStatus.notTested,
       ),
-      methods: (json['methods'] as List<dynamic>? ?? [])
+      methods: (json['methods'] as List<dynamic>? ?? const [])
           .map((e) => e.toString())
-          .toList(),
-      rpd: json['rpd'] as int?,
+          .toList(growable: false),
+      rpd: (json['rpd'] as num?)?.toInt(),
+      contextLength: (json['contextLength'] as num?)?.toInt(),
+      isFree: json['isFree'] as bool? ?? false,
+      supportsVision: json['supportsVision'] as bool? ?? false,
+      supportsReasoning: json['supportsReasoning'] as bool? ?? false,
+      verificationSource: ModelVerificationSource.values.firstWhere(
+        (e) => e.name == json['verificationSource'],
+        orElse: () => ModelVerificationSource.metadata,
+      ),
     );
   }
 
-  AvailableAiModel copyWith({ModelStatus? status}) {
+  AvailableAiModel copyWith({
+    String? displayName,
+    String? description,
+    String? providerId,
+    List<String>? keyIds,
+    ModelCategory? category,
+    ModelStatus? status,
+    int? contextLength,
+    bool? isFree,
+    bool? supportsVision,
+    bool? supportsReasoning,
+    ModelVerificationSource? verificationSource,
+  }) {
     return AvailableAiModel(
       name: name,
-      displayName: displayName,
-      description: description,
-      category: category,
+      displayName: displayName ?? this.displayName,
+      description: description ?? this.description,
+      providerId: providerId ?? this.providerId,
+      keyIds: keyIds ?? this.keyIds,
+      category: category ?? this.category,
       status: status ?? this.status,
       methods: methods,
       rpd: rpd,
+      contextLength: contextLength ?? this.contextLength,
+      isFree: isFree ?? this.isFree,
+      supportsVision: supportsVision ?? this.supportsVision,
+      supportsReasoning: supportsReasoning ?? this.supportsReasoning,
+      verificationSource: verificationSource ?? this.verificationSource,
     );
   }
 }
 
+class KeyValidationResult {
+  final bool ok;
+  final int chatModelCount;
+  final String? errorMessage;
+  final AiErrorKind? errorKind;
+
+  const KeyValidationResult({
+    required this.ok,
+    this.chatModelCount = 0,
+    this.errorMessage,
+    this.errorKind,
+  });
+}
+
+/// Zero-token model discovery & metadata filtering service.
+///
+/// Never sends automatic completion/generateContent prompts to probe models.
+/// Filtering uses free `/models` metadata + deterministic capability classifiers +
+/// passive runtime health learned from real user conversations.
 class ModelDiscoveryService {
-  static const String _baseUrl = AiConstants.modelsApiUrl;
-  static const String _cachePrefix = AiConstants.modelCachePrefix;
+  static const String _cachePrefix = 'discovered_models_cache_v3_';
+  static const String _runtimeHealthPrefix = 'model_runtime_health_v1_';
   static const Duration _cacheDuration = AiConstants.modelCacheDuration;
 
-  // Giữ API public nội bộ để không đổi tên và cho phép module tiếp tục sử dụng.
   static const List<String> freeModels = AiConstants.freeModels;
 
-  static const Map<String, int> _rpdByModel = {};
+  static const List<String> _imageKeywords = [
+    'imagen',
+    'dall-e',
+    'gpt-image',
+    'nano-banana',
+    'image-gen',
+    '-image',
+    'flux',
+    'sdxl',
+    'stable-diffusion',
+    'midjourney',
+  ];
 
-  static const List<String> _imageKeywords = ['imagen', 'image', 'nano-banana'];
-
-  static const List<String> _videoKeywords = ['veo', 'video'];
+  static const List<String> _videoKeywords = ['veo', 'sora', 'video'];
 
   static const List<String> _audioKeywords = [
     'tts',
+    'whisper',
     'transcribe',
     'speech',
     'audio',
     'live',
     'native-audio',
+    'realtime',
     'music',
   ];
 
-  static const List<String> _otherKeywords = [
+  static const List<String> _embeddingKeywords = [
+    'embedding',
+    'embed',
+    'rerank',
+    'bge-',
+  ];
+
+  static const List<String> _nonChatSpecializedKeywords = [
     'computer-use',
     'computer_use',
     'deep-research',
     'deep_research',
-    'research',
-    'agent',
-    'antigravity',
     'robotics',
+    'moderation',
+    'guard',
+    'shield',
+    'babbage',
+    'davinci',
+    'aqa',
+    'bison',
+    'gecko',
   ];
 
+  final http.Client? _injectedHttpClient;
   final Map<String, Future<List<AvailableAiModel>>> _inFlight = {};
 
-  String _fingerprint(String apiKey) => ApiKeyFingerprint.of(apiKey.trim());
+  ModelDiscoveryService({http.Client? httpClient})
+    : _injectedHttpClient = httpClient;
 
   String _normalizeName(String name) {
     return name.startsWith('models/') ? name.substring(7) : name;
   }
 
-  ModelCategory _classify(
-    String name,
-    String displayName,
-    List<String> methods,
-  ) {
-    final normalizedName = _normalizeName(name).toLowerCase();
-    final value = '$normalizedName ${displayName.toLowerCase()}';
-
-    // Ưu tiên whitelist trước các keyword khác để tránh phân loại nhầm.
-    if (freeModels.contains(normalizedName)) {
-      return ModelCategory.textOut;
-    }
-
-    bool containsKeyword(List<String> keywords) {
-      return keywords.any(value.contains);
-    }
-
-    if (methods.contains('generateVideos') || containsKeyword(_videoKeywords)) {
-      return ModelCategory.video;
-    }
-
-    // Không dùng methods.contains('predict') chung chung vì predict
-    // không đồng nghĩa mọi model đều là model tạo ảnh.
-    if (containsKeyword(_imageKeywords)) {
-      return ModelCategory.image;
-    }
-
-    if (methods.contains('bidiGenerateContent') ||
-        containsKeyword(_audioKeywords)) {
-      return ModelCategory.audio;
-    }
-
-    if (methods.contains('embedContent') ||
-        containsKeyword(['embedding', 'embed'])) {
-      return ModelCategory.embedding;
-    }
-
-    if (containsKeyword(_otherKeywords)) {
-      return ModelCategory.other;
-    }
-
-    if (methods.contains('generateContent')) {
-      return ModelCategory.textOut;
-    }
-
-    return ModelCategory.other;
-  }
-
-  Future<List<AvailableAiModel>?> _readFreshCache(String apiKey) async {
-    final prefs = await SharedPreferences.getInstance();
-    final cacheKey = '$_cachePrefix${_fingerprint(apiKey)}';
-    final raw = prefs.getString(cacheKey);
-
-    if (raw == null || raw.isEmpty) return null;
-
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) {
-        // Cache phiên bản cũ không có timestamp, nên không dùng làm cache
-        // hợp lệ; lần này sẽ tải và kiểm tra lại rồi ghi cache v2.
-        return null;
-      }
-
-      final checkedAtMs = decoded['checkedAt'] as int?;
-      final rawModels = decoded['models'] as List<dynamic>?;
-
-      if (checkedAtMs == null || rawModels == null) return null;
-
-      final checkedAt = DateTime.fromMillisecondsSinceEpoch(
-        checkedAtMs,
-        isUtc: true,
-      );
-      final age = DateTime.now().toUtc().difference(checkedAt);
-
-      if (age.isNegative || age >= _cacheDuration) return null;
-
-      return rawModels
-          .map(
-            (item) => AvailableAiModel.fromJson(item as Map<String, dynamic>),
-          )
-          .toList();
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _saveCache(String apiKey, List<AvailableAiModel> models) async {
-    final prefs = await SharedPreferences.getInstance();
-    final cacheKey = '$_cachePrefix${_fingerprint(apiKey)}';
-
-    await prefs.setString(
-      cacheKey,
-      jsonEncode({
-        'checkedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
-        'models': models.map((e) => e.toJson()).toList(),
-      }),
-    );
-  }
-
+  /// Legacy single-Gemini-key entry point preserved for backwards compatibility.
   Future<List<AvailableAiModel>> getModels(
     String apiKey, {
     bool forceRefresh = false,
+  }) {
+    final trimmed = apiKey.trim();
+    if (trimmed.isEmpty) {
+      return Future.error(Exception('Vui lòng nhập Gemini API Key.'));
+    }
+    final tempAccount = ApiKeyAccount(
+      id: 'legacy_google',
+      providerId: ProviderRegistry.googleId,
+      label: 'Google Gemini',
+      apiKey: trimmed,
+    );
+    return getModelsForAccount(tempAccount, forceRefresh: forceRefresh);
+  }
+
+  /// Discovers and filters models for an entire multi-key pool using 0 tokens.
+  Future<List<AvailableAiModel>> getModelsForPool(
+    List<ApiKeyAccount> accounts, {
+    bool forceRefresh = false,
   }) async {
-    final key = apiKey.trim();
-    if (key.isEmpty) {
-      throw Exception('Vui lòng nhập Gemini API Key.');
+    final enabled = accounts
+        .where((a) => a.enabled && a.hasValidConfiguration)
+        .toList(growable: false);
+    if (enabled.isEmpty) return const [];
+
+    // Deduplicate identical (provider, baseUrl, apiKey) fingerprints when fetching.
+    final byFingerprint = <String, List<ApiKeyAccount>>{};
+    for (final account in enabled) {
+      byFingerprint.putIfAbsent(account.fingerprint, () => []).add(account);
     }
 
-    final fingerprint = _fingerprint(key);
-    final forceKey = '$fingerprint:force';
-    final normalKey = '$fingerprint:normal';
+    final merged = <String, AvailableAiModel>{};
+    final errors = <Object>[];
+
+    await Future.wait(
+      byFingerprint.values.map((group) async {
+        final primary = group.first;
+        final groupKeyIds = group.map((a) => a.id).toList(growable: false);
+        try {
+          final discovered = await getModelsForAccount(
+            primary,
+            forceRefresh: forceRefresh,
+          );
+          for (final model in discovered) {
+            final withKeys = model.copyWith(keyIds: groupKeyIds);
+            final existing = merged[withKeys.uniqueKey];
+            if (existing == null) {
+              merged[withKeys.uniqueKey] = withKeys;
+            } else {
+              final combinedKeys = {
+                ...existing.keyIds,
+                ...groupKeyIds,
+              }.toList(growable: false);
+              merged[withKeys.uniqueKey] = existing.copyWith(
+                keyIds: combinedKeys,
+                status: _pickBetterStatus(existing.status, withKeys.status),
+                contextLength: existing.contextLength ?? withKeys.contextLength,
+                isFree: existing.isFree || withKeys.isFree,
+                supportsVision:
+                    existing.supportsVision || withKeys.supportsVision,
+                supportsReasoning:
+                    existing.supportsReasoning || withKeys.supportsReasoning,
+              );
+            }
+          }
+        } catch (error) {
+          errors.add(error);
+        }
+      }),
+    );
+
+    if (merged.isEmpty && errors.isNotEmpty) {
+      throw errors.first;
+    }
+
+    final list = merged.values.toList();
+    _sortModels(list);
+    return list;
+  }
+
+  /// Zero-token model discovery for a single configured [ApiKeyAccount].
+  Future<List<AvailableAiModel>> getModelsForAccount(
+    ApiKeyAccount account, {
+    bool forceRefresh = false,
+  }) async {
+    if (!account.hasValidConfiguration) {
+      throw Exception('Thiếu thông tin xác thực hoặc URL cho ${account.label}.');
+    }
+
+    final fp = account.fingerprint;
+    final forceKey = '$fp:force';
+    final normalKey = '$fp:normal';
     final requestKey = forceRefresh ? forceKey : normalKey;
 
-    // A regular request can join an ongoing forced refresh, but a forced
-    // request must never join a regular request that may return stale cache.
     final activeRequest =
         _inFlight[requestKey] ?? (!forceRefresh ? _inFlight[forceKey] : null);
-    if (activeRequest != null) return activeRequest;
+    if (activeRequest != null) {
+      final res = await activeRequest;
+      return res
+          .map((m) => m.copyWith(keyIds: [account.id]))
+          .toList(growable: false);
+    }
 
-    final future = _getModelsInternal(key, forceRefresh: forceRefresh);
+    final future = _getModelsInternal(account, forceRefresh: forceRefresh);
     _inFlight[requestKey] = future;
-
     try {
-      return await future;
+      final res = await future;
+      return res
+          .map((m) => m.copyWith(keyIds: [account.id]))
+          .toList(growable: false);
     } finally {
       if (identical(_inFlight[requestKey], future)) {
         _inFlight.remove(requestKey);
@@ -275,178 +376,719 @@ class ModelDiscoveryService {
     }
   }
 
-  Future<List<AvailableAiModel>> _getModelsInternal(
-    String apiKey, {
-    required bool forceRefresh,
-  }) async {
-    if (!forceRefresh) {
-      final cached = await _readFreshCache(apiKey);
-      if (cached != null) return cached;
+  /// Validates an API key using ONLY `GET /models` (consumes 0 tokens).
+  Future<KeyValidationResult> validateAccountZeroToken(
+    ApiKeyAccount account,
+  ) async {
+    try {
+      final models = await getModelsForAccount(account, forceRefresh: true);
+      final chatCount = models.where((m) => m.isUsableChatModel).length;
+      return KeyValidationResult(ok: true, chatModelCount: chatCount);
+    } catch (error) {
+      final classified = AiErrorClassifier.classify(
+        error,
+        providerId: account.providerId,
+        keyId: account.id,
+      );
+      return KeyValidationResult(
+        ok: false,
+        errorMessage: classified.message,
+        errorKind: classified.kind,
+      );
     }
-
-    final models = <AvailableAiModel>[];
-    final seen = <String>{};
-    String? pageToken;
-
-    do {
-      final uri = Uri.parse(
-        _baseUrl,
-      ).replace(queryParameters: {'pageSize': '1000', 'pageToken': ?pageToken});
-
-      final response = await http
-          .get(uri, headers: {'x-goog-api-key': apiKey})
-          .timeout(AiConstants.modelListRequestTimeout);
-
-      if (response.statusCode != 200) {
-        throw Exception(
-          'Không thể tải danh sách model '
-          '(${response.statusCode}): ${response.body}',
-        );
-      }
-
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final items = data['models'] as List<dynamic>? ?? [];
-
-      for (final item in items) {
-        final model = item as Map<String, dynamic>;
-        final rawName = model['name'] as String? ?? '';
-        if (rawName.isEmpty) continue;
-
-        final name = _normalizeName(rawName);
-        final normalizedName = name.toLowerCase();
-        if (!seen.add(normalizedName)) continue;
-
-        final methods =
-            (model['supportedGenerationMethods'] as List<dynamic>? ?? [])
-                .map((e) => e.toString())
-                .toList();
-
-        final displayName = model['displayName'] as String? ?? name;
-        final category = _classify(name, displayName, methods);
-
-        models.add(
-          AvailableAiModel(
-            name: name,
-            displayName: displayName,
-            description: model['description'] as String? ?? '',
-            category: category,
-            status: ModelStatus.notTested,
-            methods: methods,
-            rpd: _rpdByModel[normalizedName],
-          ),
-        );
-      }
-
-      pageToken = data['nextPageToken'] as String?;
-    } while (pageToken != null && pageToken.isNotEmpty);
-
-    // Bổ sung whitelist nếu API list không trả về một model trong danh sách.
-    // Probe thực tế sẽ quyết định model đó Available hay Unavailable.
-    for (final name in freeModels) {
-      if (seen.add(name)) {
-        models.add(
-          AvailableAiModel(
-            name: name,
-            displayName: name,
-            description: 'Gemini Text-out model',
-            category: ModelCategory.textOut,
-            status: ModelStatus.notTested,
-            methods: const ['generateContent'],
-          ),
-        );
-      }
-    }
-
-    final testedModels = await _testTextModels(apiKey, models);
-    _sortModels(testedModels);
-    await _saveCache(apiKey, testedModels);
-
-    return testedModels;
   }
 
-  Future<List<AvailableAiModel>> _testTextModels(
-    String apiKey,
-    List<AvailableAiModel> models,
+  /// Opt-in manual test for ONE single model (only invoked on explicit user tap).
+  Future<ModelStatus> testSingleModel(
+    ApiKeyAccount account,
+    String modelName,
   ) async {
-    final result = List<AvailableAiModel>.from(models);
-    final textIndexes = <int>[];
+    final client = _injectedHttpClient ?? http.Client();
+    final ownsClient = _injectedHttpClient == null;
+    try {
+      if (account.preset.protocol == AiProtocol.geminiNative) {
+        final uri = Uri.parse(
+          '${account.effectiveBaseUrl}/models/$modelName:generateContent',
+        );
+        final response = await client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': account.apiKey.trim(),
+              },
+              body: jsonEncode({
+                'contents': [
+                  {
+                    'role': 'user',
+                    'parts': [
+                      {'text': 'OK'},
+                    ],
+                  },
+                ],
+                'generationConfig': {'maxOutputTokens': 1},
+              }),
+            )
+            .timeout(AiConstants.modelTestRequestTimeout);
 
-    for (var i = 0; i < result.length; i++) {
-      if (result[i].category == ModelCategory.textOut) {
-        textIndexes.add(i);
+        final status = _statusFromProbeResponse(response.statusCode);
+        await recordRuntimeStatus(account, modelName, status);
+        return status;
+      }
+
+      final uri = Uri.parse('${account.effectiveBaseUrl}/chat/completions');
+      final response = await client
+          .post(
+            uri,
+            headers: {
+              'Content-Type': 'application/json',
+              ...account.preset.buildHeaders(apiKey: account.apiKey),
+            },
+            body: jsonEncode({
+              'model': modelName,
+              'messages': [
+                {'role': 'user', 'content': 'OK'},
+              ],
+              'max_tokens': 1,
+            }),
+          )
+          .timeout(AiConstants.modelTestRequestTimeout);
+
+      final status = _statusFromProbeResponse(response.statusCode);
+      await recordRuntimeStatus(account, modelName, status);
+      return status;
+    } on TimeoutException {
+      return ModelStatus.notTested;
+    } catch (_) {
+      return ModelStatus.notTested;
+    } finally {
+      if (ownsClient) client.close();
+    }
+  }
+
+  ModelStatus _statusFromProbeResponse(int statusCode) {
+    if (statusCode >= 200 && statusCode < 300) return ModelStatus.available;
+    if (statusCode == 400 ||
+        statusCode == 401 ||
+        statusCode == 403 ||
+        statusCode == 404) {
+      return ModelStatus.unavailable;
+    }
+    return ModelStatus.notTested;
+  }
+
+  /// Records passive health observed from real chat calls (no wasted probes).
+  Future<void> recordRuntimeStatus(
+    ApiKeyAccount account,
+    String modelName,
+    ModelStatus status,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final healthKey = '$_runtimeHealthPrefix${account.fingerprint}';
+      final raw = prefs.getString(healthKey);
+      final Map<String, dynamic> map = raw != null && raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+
+      map[modelName] = {
+        'status': status.name,
+        'updatedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
+      };
+      await prefs.setString(healthKey, jsonEncode(map));
+    } catch (_) {
+      // Cache write errors must never interrupt chat flow.
+    }
+  }
+
+  Future<Map<String, ModelStatus>> _readRuntimeHealth(String fingerprint) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_runtimeHealthPrefix$fingerprint');
+      if (raw == null || raw.isEmpty) return const {};
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final now = DateTime.now().toUtc();
+      final result = <String, ModelStatus>{};
+      for (final entry in decoded.entries) {
+        if (entry.value is! Map) continue;
+        final map = entry.value as Map;
+        final updatedAtMs = (map['updatedAt'] as num?)?.toInt();
+        if (updatedAtMs == null) continue;
+        final age = now.difference(
+          DateTime.fromMillisecondsSinceEpoch(updatedAtMs, isUtc: true),
+        );
+        if (age >= _cacheDuration) continue;
+        final statusName = map['status']?.toString();
+        result[entry.key.toString()] = ModelStatus.values.firstWhere(
+          (s) => s.name == statusName,
+          orElse: () => ModelStatus.notTested,
+        );
+      }
+      return result;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<List<AvailableAiModel>> _getModelsInternal(
+    ApiKeyAccount account, {
+    required bool forceRefresh,
+  }) async {
+    final runtimeHealth = await _readRuntimeHealth(account.fingerprint);
+
+    if (!forceRefresh) {
+      final cached = await _readFreshCache(account.fingerprint);
+      if (cached != null) {
+        return _applyRuntimeHealthAndCustom(cached, account, runtimeHealth);
       }
     }
 
-    // Test tối đa 3 model cùng lúc để giảm thời gian chờ nhưng không tạo
-    // một đợt request quá lớn.
-    const batchSize = AiConstants.modelTestBatchSize;
+    final List<AvailableAiModel> discovered;
+    if (account.preset.protocol == AiProtocol.geminiNative) {
+      discovered = await _fetchGoogleModels(account);
+    } else {
+      discovered = await _fetchOpenAiModels(account);
+    }
 
-    for (var start = 0; start < textIndexes.length; start += batchSize) {
-      final batchIndexes = textIndexes.skip(start).take(batchSize).toList();
+    final merged = _applyRuntimeHealthAndCustom(
+      discovered,
+      account,
+      runtimeHealth,
+    );
+    _sortModels(merged);
+    await _saveCache(account.fingerprint, merged);
+    return merged;
+  }
 
-      final statuses = await Future.wait(
-        batchIndexes.map((index) => _testTextModel(apiKey, result[index].name)),
-      );
+  List<AvailableAiModel> _applyRuntimeHealthAndCustom(
+    List<AvailableAiModel> models,
+    ApiKeyAccount account,
+    Map<String, ModelStatus> runtimeHealth,
+  ) {
+    final result = <AvailableAiModel>[];
+    final seen = <String>{};
 
-      for (var i = 0; i < batchIndexes.length; i++) {
-        final index = batchIndexes[i];
-        result[index] = result[index].copyWith(status: statuses[i]);
+    for (final model in models) {
+      final normalized = model.name.toLowerCase();
+      seen.add(normalized);
+      final learned = runtimeHealth[model.name];
+      if (learned != null) {
+        result.add(
+          model.copyWith(
+            status: learned,
+            verificationSource: ModelVerificationSource.runtimeVerified,
+          ),
+        );
+      } else {
+        result.add(model);
       }
+    }
+
+    for (final customId in account.customModelIds) {
+      final trimmed = customId.trim();
+      if (trimmed.isEmpty || !seen.add(trimmed.toLowerCase())) continue;
+      final learned = runtimeHealth[trimmed];
+      result.add(
+        AvailableAiModel(
+          name: trimmed,
+          displayName: trimmed,
+          description: 'Custom configured model',
+          providerId: account.providerId,
+          keyIds: [account.id],
+          category: ModelCategory.textOut,
+          status: learned ?? ModelStatus.available,
+          methods: const ['chat.completions'],
+          supportsVision: _inferVisionSupport(trimmed),
+          supportsReasoning: _inferReasoningSupport(trimmed),
+          verificationSource: ModelVerificationSource.customConfigured,
+        ),
+      );
     }
 
     return result;
   }
 
-  Future<ModelStatus> _testTextModel(String apiKey, String modelName) async {
+  Future<List<AvailableAiModel>> _fetchGoogleModels(
+    ApiKeyAccount account,
+  ) async {
+    final client = _injectedHttpClient ?? http.Client();
+    final ownsClient = _injectedHttpClient == null;
+    final baseUrl = account.effectiveBaseUrl;
+    final models = <AvailableAiModel>[];
+    final seen = <String>{};
+    String? pageToken;
+
     try {
-      final uri = Uri.parse('$_baseUrl/$modelName:generateContent');
+      do {
+        final uri = Uri.parse('$baseUrl/models').replace(
+          queryParameters: {'pageSize': '1000', 'pageToken': ?pageToken},
+        );
+        final response = await client
+            .get(uri, headers: {'x-goog-api-key': account.apiKey.trim()})
+            .timeout(AiConstants.modelListRequestTimeout);
 
-      final response = await http
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': apiKey,
-            },
-            body: jsonEncode({
-              'contents': [
-                {
-                  'role': 'user',
-                  'parts': [
-                    {'text': 'Reply with OK.'},
-                  ],
-                },
-              ],
-              'generationConfig': {
-                'maxOutputTokens': AiConstants.modelTestMaxOutputTokens,
-              },
-            }),
-          )
-          .timeout(AiConstants.modelTestRequestTimeout);
+        if (response.statusCode != 200) {
+          final isVertexStyleKey = account.apiKey.trim().startsWith('AQ.');
+          if (isVertexStyleKey ||
+              response.statusCode == 400 ||
+              response.statusCode == 404 ||
+              response.statusCode >= 500) {
+            for (final fallback in _buildGoogleFallbackModels(account)) {
+              if (seen.add(fallback.name.toLowerCase())) {
+                models.add(fallback);
+              }
+            }
+            return models;
+          }
+          throw AiErrorClassifier.fromHttpStatus(
+            statusCode: response.statusCode,
+            bodyMessage:
+                'Không thể tải danh sách model (${response.statusCode}): ${response.body}',
+            providerId: account.providerId,
+            keyId: account.id,
+          );
+        }
 
-      if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final candidates = data['candidates'] as List<dynamic>? ?? [];
-        return candidates.isNotEmpty
-            ? ModelStatus.available
-            : ModelStatus.notTested;
+        final items = data['models'] as List<dynamic>? ?? const [];
+
+        for (final item in items) {
+          if (item is! Map<String, dynamic>) continue;
+          final rawName = item['name'] as String? ?? '';
+          if (rawName.isEmpty) continue;
+
+          final name = _normalizeName(rawName);
+          final normalizedName = name.toLowerCase();
+          if (!seen.add(normalizedName)) continue;
+
+          final methods =
+              (item['supportedGenerationMethods'] as List<dynamic>? ?? const [])
+                  .map((e) => e.toString())
+                  .toList(growable: false);
+
+          final displayName = item['displayName'] as String? ?? name;
+          final category = _classifyGoogle(name, displayName, methods);
+          final inputLimit = (item['inputTokenLimit'] as num?)?.toInt();
+
+          models.add(
+            AvailableAiModel(
+              name: name,
+              displayName: displayName,
+              description: item['description'] as String? ?? '',
+              providerId: account.providerId,
+              keyIds: [account.id],
+              category: category,
+              status: category == ModelCategory.textOut
+                  ? ModelStatus.available
+                  : ModelStatus.notTested,
+              methods: methods,
+              contextLength: inputLimit,
+              isFree:
+                  normalizedName.contains('flash') ||
+                  normalizedName.contains('gemma') ||
+                  normalizedName.contains('lite'),
+              supportsVision:
+                  category == ModelCategory.textOut &&
+                  _inferGoogleVisionSupport(normalizedName),
+              supportsReasoning:
+                  normalizedName.contains('thinking') ||
+                  normalizedName.contains('2.5') ||
+                  normalizedName.contains('3') ||
+                  normalizedName.contains('4'),
+              verificationSource: ModelVerificationSource.metadata,
+            ),
+          );
+        }
+
+        pageToken = data['nextPageToken'] as String?;
+      } while (pageToken != null && pageToken.isNotEmpty);
+
+      // Only add fallback models if Google API returned no usable chat models.
+      if (!models.any((m) => m.category == ModelCategory.textOut)) {
+        for (final fallback in _buildGoogleFallbackModels(account)) {
+          if (seen.add(fallback.name.toLowerCase())) {
+            models.add(fallback);
+          }
+        }
       }
 
-      // Các lỗi xác thực/model không hỗ trợ là unavailable.
-      if (response.statusCode == 400 ||
-          response.statusCode == 401 ||
-          response.statusCode == 403 ||
-          response.statusCode == 404) {
-        return ModelStatus.unavailable;
+      return models;
+    } finally {
+      if (ownsClient) client.close();
+    }
+  }
+
+  List<AvailableAiModel> _buildGoogleFallbackModels(ApiKeyAccount account) {
+    final ids = account.customModelIds.isNotEmpty
+        ? account.customModelIds
+        : account.preset.fallbackModels;
+    return ids
+        .map((id) {
+          final lower = id.toLowerCase();
+          return AvailableAiModel(
+            name: id,
+            displayName: id,
+            description: 'Google Gemini chat model',
+            providerId: account.providerId,
+            keyIds: [account.id],
+            category: ModelCategory.textOut,
+            status: ModelStatus.notTested,
+            methods: const ['generateContent'],
+            isFree: lower.contains('flash') || lower.contains('lite'),
+            supportsVision: _inferGoogleVisionSupport(lower),
+            supportsReasoning:
+                lower.contains('2.5') ||
+                lower.contains('3') ||
+                lower.contains('4'),
+            verificationSource: account.customModelIds.isNotEmpty
+                ? ModelVerificationSource.customConfigured
+                : ModelVerificationSource.fallbackList,
+          );
+        })
+        .toList(growable: false);
+  }
+
+  Future<List<AvailableAiModel>> _fetchOpenAiModels(
+    ApiKeyAccount account,
+  ) async {
+    final client = _injectedHttpClient ?? http.Client();
+    final ownsClient = _injectedHttpClient == null;
+    final baseUrl = account.effectiveBaseUrl;
+    final headers = account.preset.buildHeaders(apiKey: account.apiKey);
+
+    try {
+      final uri = Uri.parse('$baseUrl/models');
+      final response = await client
+          .get(uri, headers: headers)
+          .timeout(AiConstants.modelListRequestTimeout);
+
+      if (response.statusCode == 401 ||
+          response.statusCode == 402 ||
+          response.statusCode == 403) {
+        throw AiErrorClassifier.fromHttpStatus(
+          statusCode: response.statusCode,
+          bodyMessage:
+              'Xác thực API Key thất bại (${response.statusCode}): ${response.body}',
+          providerId: account.providerId,
+          keyId: account.id,
+        );
       }
 
-      // 429, 5xx... có thể là lỗi tạm thời; không kết luận model hỏng.
-      return ModelStatus.notTested;
-    } on TimeoutException {
-      return ModelStatus.notTested;
-    } catch (_) {
+      if (response.statusCode != 200) {
+        // Custom/proxy servers sometimes disable GET /models. Fall back gracefully
+        // to custom configured models or curated defaults without throwing.
+        if (account.customModelIds.isNotEmpty ||
+            account.preset.fallbackModels.isNotEmpty) {
+          return _buildFallbackModels(account);
+        }
+        throw AiErrorClassifier.fromHttpStatus(
+          statusCode: response.statusCode,
+          bodyMessage:
+              'Không thể tải danh sách model (${response.statusCode}): ${response.body}',
+          providerId: account.providerId,
+          keyId: account.id,
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+      final List<dynamic> items;
+      if (decoded is Map<String, dynamic>) {
+        items = (decoded['data'] ?? decoded['models'] ?? const [])
+            as List<dynamic>;
+      } else if (decoded is List) {
+        items = decoded;
+      } else {
+        items = const [];
+      }
+
+      final models = <AvailableAiModel>[];
+      final seen = <String>{};
+
+      for (final raw in items) {
+        if (raw is! Map) continue;
+        final item = Map<String, dynamic>.from(raw);
+        final id = (item['id'] ?? item['name'] ?? '').toString().trim();
+        if (id.isEmpty || !seen.add(id.toLowerCase())) continue;
+
+        final displayName = (item['name'] ?? id).toString().trim();
+        final description = (item['description'] ?? '').toString();
+        final contextLength =
+            (item['context_length'] ?? item['context_window'] as num?)
+                ?.toInt();
+
+        final arch = item['architecture'] is Map
+            ? Map<String, dynamic>.from(item['architecture'] as Map)
+            : null;
+        final inputModalities =
+            (arch?['input_modalities'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString().toLowerCase())
+                .toSet();
+        final outputModalities =
+            (arch?['output_modalities'] as List<dynamic>? ?? const [])
+                .map((e) => e.toString().toLowerCase())
+                .toSet();
+
+        final pricing = item['pricing'] is Map
+            ? Map<String, dynamic>.from(item['pricing'] as Map)
+            : null;
+        final isFree = _inferOpenAiFreeTier(
+          account: account,
+          modelId: id,
+          pricing: pricing,
+        );
+
+        final category = _classifyOpenAi(
+          id: id,
+          displayName: displayName,
+          outputModalities: outputModalities,
+        );
+
+        final supportsVision =
+            inputModalities.contains('image') || _inferVisionSupport(id);
+        final supportsReasoning = _inferReasoningSupport(id);
+
+        models.add(
+          AvailableAiModel(
+            name: id,
+            displayName: displayName.isEmpty ? id : displayName,
+            description: description,
+            providerId: account.providerId,
+            keyIds: [account.id],
+            category: category,
+            status: category == ModelCategory.textOut
+                ? ModelStatus.available
+                : ModelStatus.notTested,
+            methods: const ['chat.completions'],
+            contextLength: contextLength,
+            isFree: isFree,
+            supportsVision: supportsVision,
+            supportsReasoning: supportsReasoning,
+            verificationSource: ModelVerificationSource.metadata,
+          ),
+        );
+      }
+
+      if (models.isEmpty) {
+        return _buildFallbackModels(account);
+      }
+      return models;
+    } finally {
+      if (ownsClient) client.close();
+    }
+  }
+
+  List<AvailableAiModel> _buildFallbackModels(ApiKeyAccount account) {
+    final ids = account.customModelIds.isNotEmpty
+        ? account.customModelIds
+        : account.preset.fallbackModels;
+    return ids
+        .map(
+          (id) => AvailableAiModel(
+            name: id,
+            displayName: id,
+            description: '${account.preset.displayName} model',
+            providerId: account.providerId,
+            keyIds: [account.id],
+            category: ModelCategory.textOut,
+            status: ModelStatus.available,
+            methods: const ['chat.completions'],
+            isFree: _inferOpenAiFreeTier(account: account, modelId: id),
+            supportsVision: _inferVisionSupport(id),
+            supportsReasoning: _inferReasoningSupport(id),
+            verificationSource: account.customModelIds.isNotEmpty
+                ? ModelVerificationSource.customConfigured
+                : ModelVerificationSource.fallbackList,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  bool _isZeroPrice(Object? value) {
+    if (value == null) return false;
+    final numVal = num.tryParse(value.toString().trim());
+    return numVal != null && numVal == 0;
+  }
+
+  bool _inferOpenAiFreeTier({
+    required ApiKeyAccount account,
+    required String modelId,
+    Map<String, dynamic>? pricing,
+  }) {
+    final lower = modelId.toLowerCase();
+    if (lower.endsWith(':free')) return true;
+    if (account.providerId == ProviderRegistry.ollamaId) return true;
+    if (pricing != null) {
+      return _isZeroPrice(pricing['prompt']) &&
+          _isZeroPrice(pricing['completion']);
+    }
+    const freeByDefaultProviders = <String>{
+      ProviderRegistry.nvidiaId,
+      ProviderRegistry.groqId,
+      ProviderRegistry.cerebrasId,
+      ProviderRegistry.githubId,
+      ProviderRegistry.huggingfaceId,
+      ProviderRegistry.sambanovaId,
+    };
+    if (freeByDefaultProviders.contains(account.providerId)) {
+      return true;
+    }
+    if (account.providerId == ProviderRegistry.mistralId &&
+        (lower.contains('small') || lower.contains('7b') || lower.contains('nemo'))) {
+      return true;
+    }
+    if (account.providerId == ProviderRegistry.qwenId &&
+        (lower.contains('turbo') || lower.contains('flash'))) {
+      return true;
+    }
+    return false;
+  }
+
+  ModelCategory _classifyGoogle(
+    String name,
+    String displayName,
+    List<String> methods,
+  ) {
+    final normalizedName = _normalizeName(name).toLowerCase();
+    final value = '$normalizedName ${displayName.toLowerCase()}';
+
+    bool containsKeyword(List<String> keywords) => keywords.any(value.contains);
+
+    if (methods.contains('generateVideos') || containsKeyword(_videoKeywords)) {
+      return ModelCategory.video;
+    }
+    if (containsKeyword(_imageKeywords)) {
+      return ModelCategory.image;
+    }
+    if ((methods.contains('bidiGenerateContent') &&
+            !methods.contains('generateContent')) ||
+        containsKeyword(_audioKeywords)) {
+      return ModelCategory.audio;
+    }
+    if (methods.contains('embedContent') ||
+        containsKeyword(_embeddingKeywords)) {
+      return ModelCategory.embedding;
+    }
+    if (containsKeyword(_nonChatSpecializedKeywords)) {
+      return ModelCategory.other;
+    }
+    if (methods.contains('generateContent')) {
+      return ModelCategory.textOut;
+    }
+    return ModelCategory.other;
+  }
+
+  ModelCategory _classifyOpenAi({
+    required String id,
+    required String displayName,
+    required Set<String> outputModalities,
+  }) {
+    final value = '${id.toLowerCase()} ${displayName.toLowerCase()}';
+
+    if (outputModalities.isNotEmpty && !outputModalities.contains('text')) {
+      if (outputModalities.contains('image')) return ModelCategory.image;
+      if (outputModalities.contains('audio')) return ModelCategory.audio;
+      if (outputModalities.contains('video')) return ModelCategory.video;
+      return ModelCategory.other;
+    }
+
+    if (_embeddingKeywords.any(value.contains)) return ModelCategory.embedding;
+    if (_videoKeywords.any(value.contains)) return ModelCategory.video;
+    if (_imageKeywords.any(value.contains)) return ModelCategory.image;
+    if (_audioKeywords.any(value.contains)) return ModelCategory.audio;
+    if (_nonChatSpecializedKeywords.any(value.contains)) {
+      return ModelCategory.other;
+    }
+    return ModelCategory.textOut;
+  }
+
+  bool _inferGoogleVisionSupport(String lowerName) {
+    return !lowerName.contains('1.0') &&
+        (lowerName.contains('gemini') || lowerName.contains('gemma-3'));
+  }
+
+  bool _inferVisionSupport(String id) {
+    final lower = id.toLowerCase();
+    return lower.contains('vision') ||
+        lower.contains('-vl') ||
+        lower.contains('gpt-4o') ||
+        lower.contains('gpt-4.1') ||
+        lower.contains('gpt-4.5') ||
+        lower.contains('gpt-5') ||
+        lower.contains('gemini') ||
+        lower.contains('claude-3') ||
+        lower.contains('claude-4') ||
+        lower.contains('claude-sonnet-4') ||
+        lower.contains('claude-opus-4') ||
+        lower.contains('pixtral') ||
+        lower.contains('grok-2-vision') ||
+        lower.contains('grok-3') ||
+        lower.contains('llama-4');
+  }
+
+  bool _inferReasoningSupport(String id) {
+    final lower = id.toLowerCase();
+    return lower.contains('reasoner') ||
+        lower.contains('-r1') ||
+        lower.contains('/r1') ||
+        lower.contains('qwq') ||
+        lower.contains('thinking') ||
+        RegExp(r'(^|[-/])o[134]($|[-.])').hasMatch(lower);
+  }
+
+  ModelStatus _pickBetterStatus(ModelStatus a, ModelStatus b) {
+    if (a == ModelStatus.available || b == ModelStatus.available) {
+      return ModelStatus.available;
+    }
+    if (a == ModelStatus.notTested || b == ModelStatus.notTested) {
       return ModelStatus.notTested;
     }
+    return ModelStatus.unavailable;
+  }
+
+  Future<List<AvailableAiModel>?> _readFreshCache(String fingerprint) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('$_cachePrefix$fingerprint');
+    if (raw == null || raw.isEmpty) return null;
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      final checkedAtMs = decoded['checkedAt'] as int?;
+      final rawModels = decoded['models'] as List<dynamic>?;
+      if (checkedAtMs == null || rawModels == null) return null;
+
+      final checkedAt = DateTime.fromMillisecondsSinceEpoch(
+        checkedAtMs,
+        isUtc: true,
+      );
+      final age = DateTime.now().toUtc().difference(checkedAt);
+      if (age.isNegative || age >= _cacheDuration) return null;
+
+      return rawModels
+          .map(
+            (item) => AvailableAiModel.fromJson(
+              Map<String, dynamic>.from(item as Map),
+            ),
+          )
+          .toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _saveCache(
+    String fingerprint,
+    List<AvailableAiModel> models,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      '$_cachePrefix$fingerprint',
+      jsonEncode({
+        'checkedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
+        'models': models.map((e) => e.toJson()).toList(),
+      }),
+    );
   }
 
   void _sortModels(List<AvailableAiModel> models) {
@@ -463,7 +1105,13 @@ class ModelDiscoveryService {
       final groupComparison = order[a.category]!.compareTo(order[b.category]!);
       if (groupComparison != 0) return groupComparison;
 
-      return a.displayName.compareTo(b.displayName);
+      final freeCmp = (b.isFree ? 1 : 0).compareTo(a.isFree ? 1 : 0);
+      if (freeCmp != 0) return freeCmp;
+
+      final providerCmp = a.providerId.compareTo(b.providerId);
+      if (providerCmp != 0) return providerCmp;
+
+      return a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase());
     });
   }
 }

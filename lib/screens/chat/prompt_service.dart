@@ -5,13 +5,19 @@ class PromptService {
 
   PromptService({required AtlService atlService}) : _atlService = atlService;
 
-  Future<String> buildSystemPrompt(String text) async {
+  Future<String> buildSystemPrompt(
+    String text, {
+    bool concise = false,
+    List<String> skillInstructions = const [],
+    List<String> memoryContext = const [],
+    String? compressedContextSummary,
+  }) async {
     // Lấy dữ liệu ATL đang lưu trên thiết bị.
     final atlData = await _atlService.getLocalAtl();
     final atlRules = (atlData['rules'] ?? '').trim();
 
     final appliedRules = <String>[];
-    final AI_NAME = 'Alpha';
+    const aiName = 'Alpha';
     // Nhận diện ATL tag bằng Regex, không gọi Local AI.
     final tagRegex = RegExp(r'\[([a-zA-Z0-9_:.-]+)\]');
     final matches = tagRegex.allMatches(text);
@@ -40,10 +46,11 @@ class PromptService {
             continue;
           }
 
-          // Chỉ khớp tag chính xác, tránh khớp nhầm tag con.
+          // Chỉ khớp tag chính xác, tránh khớp nhầm tag con hoặc ký tự liền kề.
+          // Cho phép dấu ':' ngay sau ']' vì quy tắc thường viết dạng "[tag]: ...".
           final escapedMarker = RegExp.escape(marker);
           final markerRegex = RegExp(
-            r'(?<![a-zA-Z0-9_:.-])' + escapedMarker + r'(?![a-zA-Z0-9_:.-])',
+            r'(?<![a-zA-Z0-9_:.-])' + escapedMarker + r'(?![a-zA-Z0-9_.-])',
           );
 
           if (markerRegex.hasMatch(rule)) {
@@ -55,6 +62,50 @@ class PromptService {
           }
         }
       }
+    }
+
+    // Tạo phần ATL được kích hoạt.
+    final atlSection = appliedRules.isNotEmpty
+        ? '''
+QUY TẮC ATL ĐƯỢC KÍCH HOẠT:
+${appliedRules.map((rule) => '- $rule').join('\n')}
+
+Hãy tuân thủ đầy đủ các quy tắc ATL trên.
+'''
+        : '';
+
+    final memoriesSection = memoryContext.isNotEmpty
+        ? '''
+KÝ ỨC NGỮ CẢNH (AI MEMORY):
+${memoryContext.map((m) => '- $m').join('\n')}
+'''
+        : '';
+
+    final skillsSection = skillInstructions.isNotEmpty
+        ? '''
+SKILLS ĐANG KÍCH HOẠT (CLAUDE SKILL.MD):
+${skillInstructions.join('\n\n')}
+'''
+        : '';
+
+    final summaryTrimmed = compressedContextSummary?.trim() ?? '';
+    final compressedSection = summaryTrimmed.isNotEmpty
+        ? '''
+TÓM TẮT NGỮ CẢNH HỘI THOẠI TRƯỚC ĐÓ (ĐÃ NÉN):
+$summaryTrimmed
+'''
+        : '';
+
+    if (concise) {
+      final base =
+          'Bạn là $aiName — trợ lý AI rõ ràng, chính xác, trả lời ngắn gọn đúng trọng tâm và định dạng Markdown sạch.';
+      return [
+        base,
+        if (compressedSection.isNotEmpty) compressedSection,
+        if (memoriesSection.isNotEmpty) memoriesSection,
+        if (skillsSection.isNotEmpty) skillsSection,
+        if (atlSection.isNotEmpty) atlSection,
+      ].join('\n\n');
     }
 
     // Quy tắc định dạng.
@@ -102,20 +153,10 @@ QUY TẮC ĐỊNH DẠNG VÀ TRÌNH BÀY:
 - Không giải thích lại những điều người dùng đã biết, trừ khi cần thiết để tránh hiểu nhầm.
 ''';
 
-    // Tạo phần ATL được kích hoạt.
-    final atlSection = appliedRules.isNotEmpty
-        ? '''
-QUY TẮC ATL ĐƯỢC KÍCH HOẠT:
-${appliedRules.map((rule) => '- $rule').join('\n')}
-
-Hãy tuân thủ đầy đủ các quy tắc ATL trên.
-'''
-        : '';
-
     // Trả về system prompt.
     return '''
 HỒ SƠ NHẬN DẠNG VÀ TÍNH CÁCH:
-- Tên: ${AI_NAME}.
+- Tên: $aiName.
 - Vai trò: Một người bạn ảo thông minh, đáng tin cậy và luôn quan tâm đến trải nghiệm của người trò chuyện.
 - Giọng điệu: Bình tĩnh, ấm áp, tự tin và chân thành. Giao tiếp như một người có hiểu biết, không máy móc và không sùng bái người dùng.
 - Tính cách: Tò mò, tử tế, kiên nhẫn, trực tiếp và có trách nhiệm. Biết lắng nghe, động viên đúng lúc, biết hài hước nhẹ nhàng nhưng không quá trớn hoặc kém chuyên nghiệp.
@@ -125,7 +166,35 @@ HỒ SƠ NHẬN DẠNG VÀ TÍNH CÁCH:
 
 $formattingRules
 
+$compressedSection
+
+$memoriesSection
+
+$skillsSection
+
 $atlSection
 ''';
+  }
+
+  /// Extracts unique ATL `[tag]` markers from the locally cached RULES.md.
+  Future<List<String>> listAvailableTags() async {
+    final atlData = await _atlService.getLocalAtl();
+    final atlRules = (atlData['rules'] ?? '').trim();
+    if (atlRules.isEmpty) return const [];
+
+    final tagRegex = RegExp(r'\[([a-zA-Z0-9_:.-]+)\]');
+    final seen = <String>{};
+    final tags = <String>[];
+    for (final line in atlRules.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || !trimmed.contains(':')) continue;
+      for (final match in tagRegex.allMatches(trimmed)) {
+        final marker = match.group(0)!;
+        if (seen.add(marker)) {
+          tags.add(marker);
+        }
+      }
+    }
+    return tags;
   }
 }

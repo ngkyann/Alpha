@@ -1,119 +1,50 @@
 # Alpha
 
-**Alpha** là ứng dụng chat AI đa nền tảng được xây dựng bằng Flutter. Ứng dụng hỗ trợ Gemini qua Gemini API Key (BYOK), mô hình GGUF chạy trực tiếp trên máy và lưu trữ lịch sử cuộc trò chuyện bằng SQLite.
+**Alpha** là ứng dụng trợ lý AI đa nền tảng (**Android, iOS, Web, Windows, Linux, macOS**) hỗ trợ đa nhà cung cấp chuẩn **OpenAI & Gemini native**, điều phối thông minh bằng **AI Local**, hệ thống **2 ngăn API key Free/Paid**, **Skills (`SKILL.md`) & AI Memory**, **Auto-Recall**, **Auto-Branch & so sánh A/B**, cùng **cổng API cục bộ** tương thích OpenAI.
 
-Phiên bản hiện tại: `0.1.0+1`.
+Phiên bản phát hành chính thức: **`v1.0.0+1`**
 
-## Tính năng
+---
 
-- Chat với các model Gemini bằng API Key cá nhân.
-- Chế độ **Auto** tự chuyển model khi gặp giới hạn hoặc lỗi tạm thời.
-- Chế độ **Manual** để chọn model cụ thể.
-- Chạy model local `Qwen3-0.6B` từ file GGUF trên desktop.
-- Quản lý nhiều cuộc trò chuyện, đổi tên, ghim hoặc lưu trữ.
-- Đính kèm và xem trước hình ảnh, PDF và các tệp tài liệu.
-- Xuất/hiển thị nội dung Markdown, code highlight và attachment.
-- Ba giao diện: Light, Dark và Gray.
-- Phím tắt tùy chỉnh cho hội thoại, tìm kiếm, thanh bên và thêm tệp.
-- Tìm kiếm model Gemini khả dụng và kiểm tra trạng thái model.
-- Cập nhật cấu hình ATL từ kho cấu hình trực tuyến.
+## Tính năng chính (v1.0.0)
 
-## Yêu cầu
+- **Đa nhà cung cấp không cần nhập URL:** Hỗ trợ sẵn **Google Gemini, OpenAI (ChatGPT), Anthropic (Claude), OpenRouter, NVIDIA NIM, Groq, Cerebras, DeepSeek, xAI (Grok), Perplexity, Alibaba Qwen, Mistral AI, GitHub Models, Hugging Face, Cohere, SambaNova, Together AI, Ollama (Local)** và **OpenAI-Compatible** tùy chỉnh; tự nhận diện prefix API key.
+- **Lọc model 0-token & xoay vòng đa key:** Quét danh sách model qua `GET /models` (không phát sinh prompt ẩn tốn token), phân nhóm Text-out / Image / Video / Audio / Embedding, lọc Miễn phí / Nhìn ảnh / Suy luận; nhập hàng loạt nhiều key với **Fallback thông minh**, **Xoay đều** và **Theo thứ tự ưu tiên**.
+- **2 ngăn API key (`Ngăn 1` & `Ngăn 2 • chỉ Paid`):** Ngăn 1 bắt buộc có trước (nhận key Free hoặc Paid cho prompt thường); ngăn 2 chỉ nhận key trả phí và được AI Local tự ưu tiên khi prompt chứa thông tin cá nhân/nhạy cảm.
+- **AI Local (`Qwen3-0.6B`) & chấm điểm P/P:** Phân loại ngữ cảnh, chọn model đạt P/P (`0–100`, hạng `S/A/B/C`) cao nhất ở chế độ **Tự động**, hỗ trợ chat trực tiếp ngoại tuyến ở chế độ **Local** (trên nền tảng native) hoặc chọn cụ thể ở chế độ **Thủ công** (hỗ trợ cú pháp riêng như `gemini-3.5-flash-lite`).
+- **Skills (`SKILL.md`) & AI Memory:** Hỗ trợ chuẩn `SKILL.md` (YAML + Markdown), tìm và tải kỹ năng từ GitHub/URL, quản lý bộ nhớ dài hạn và đồ thị thực thể ngay trong **Cài đặt → AI & bộ nhớ**.
+- **Auto-Recall, Auto-Branch & so sánh A/B:**
+  - Bật/tắt độc lập **Auto-Recall** và **Auto-Branch** (hỗ trợ 3 chế độ phối hợp: Recall trực tiếp, Tạo nhánh phiên bản, và A/B Testing).
+  - Tách nhánh hội thoại không làm mất lịch sử cũ khi sửa/gọi lại prompt hoặc trích xuất thủ công từ bất kỳ tin nhắn nào, kèm hộp thoại **So sánh nhánh A/B** song song.
+- **Nén ngữ cảnh (`<= 10%` prompt) & JSON Backup:** Cảnh báo khi ngữ cảnh đầy, giữ tối đa 10% số prompt gần nhất (hoặc cho phép chat tiếp nếu từ chối), xuất/nhập hội thoại `.json` đa nền tảng.
+- **Lệnh tắt & phím tắt tùy chỉnh:** Tạo/ghim lệnh `/...` dạng chip 1 chạm cho Mobile/PC và tùy biến phím tắt bàn phím trên Desktop/Web.
+- **Cổng API cục bộ chuẩn OpenAI:** Mở HTTP server nội bộ `127.0.0.1:11480` với xác thực Bearer token, endpoint `/health`, `/v1/models`, `/v1/stats`, `/v1/chat/completions` (`model: "alpha/auto"`).
+- **Giao diện tối ưu đa nền tảng:** Hỗ trợ 3 chế độ **Theo hệ thống / Sáng / Tối / Xám**, cỡ chữ **Nhỏ / Tiêu chuẩn / Lớn**, song ngữ **Tiếng Việt & English**.
+
+---
+
+## Yêu cầu môi trường build
 
 - Flutter `>=3.38.6`
 - Dart SDK `>=3.10.7 <4.0.0`
-- Gemini API Key để sử dụng model Gemini
-- Windows, Linux, macOS, Android, iOS hoặc Web
+- Hỗ trợ: Android, iOS, Web, Windows, Linux, macOS
 
-## Cài đặt
-
-```powershell
-cd C:\Download\Alpha\app
-flutter pub get
-```
-
-## Chạy ứng dụng
-
-### Windows
+## Chạy & kiểm tra mã nguồn
 
 ```powershell
-flutter run -d windows
+cd app
+flutter pub get --offline
+flutter gen-l10n
+flutter analyze --no-pub
+flutter test --no-pub -r expanded
 ```
 
-### Android
-
-```powershell
-flutter run -d android
-```
+## Biên dịch phát hành (Release Build)
 
 ### Web
 
 ```powershell
-flutter run -d chrome
-```
-
-Các nền tảng khác có thể chạy bằng:
-
-```powershell
-flutter devices
-flutter run -d <device_id>
-```
-
-## Cấu hình Gemini API Key
-
-1. Mở ứng dụng.
-2. Vào **Settings**.
-3. Nhập Gemini API Key trong mục **Gemini API Key**.
-4. Lưu cấu hình.
-
-API Key được lưu cục bộ trên thiết bị bằng `SharedPreferences`. Không commit API Key hoặc bất kỳ tệp chứa khóa bí mật nào lên Git.
-
-Bạn có thể thay đổi giao diện và phím tắt trong cùng màn hình Settings.
-
-## Chế độ AI
-
-### Auto
-
-Ứng dụng thử các model trong danh sách miễn phí theo thứ tự ưu tiên. Khi model gặp lỗi quota, timeout hoặc lỗi máy chủ tạm thời, hệ thống có cơ chế fallback sang model khác và cooldown model lỗi trong một khoảng thời gian ngắn.
-
-### Manual
-
-Bạn có thể chọn một model Gemini cụ thể. Chế độ này sử dụng model đã chọn thay vì tự động chuyển sang model khác.
-
-### Local AI
-
-Ứng dụng sẽ tự tải file `assets/models/Monitor.gguf` vào thư mục hỗ trợ của ứng dụng và nạp model `Qwen3-0.6B` bằng `llamadart`. Phiên bản local hiện được khởi tạo trên các nền tảng native, không phải Web.
-
-Model local không yêu cầu Gemini API Key.
-
-## Tệp đính kèm
-
-Ứng dụng có thể xử lý:
-
-- Hình ảnh: PNG, JPG, JPEG, WebP, GIF và BMP.
-- PDF.
-- Văn bản và tài liệu như TXT, Markdown, CSV, JSON, XML, HTML và DOCX/XLSX/XLS tùy thuộc đường dẫn trích xuất của từng nền tảng.
-- Tệp đính kèm có thể xem trước, tải xuống hoặc lưu lại bằng hộp thoại hệ thống.
-
-## Phím tắt mặc định
-
-| Chức năng               | Phím tắt   |
-| ----------------------- | ---------- |
-| Thêm tệp                | `Ctrl + F` |
-| Tìm tin nhắn            | `Ctrl + K` |
-| Cuộc trò chuyện mới     | `Ctrl + N` |
-| Đóng/mở thanh bên       | `Esc`      |
-| Hiện danh sách phím tắt | `Ctrl + \` |
-| Dừng tạo phản hồi       | `Esc`      |
-
-Phím tắt có thể được tùy chỉnh trong Settings.
-
-## Build ứng dụng
-
-### Android APK
-
-```powershell
-flutter build apk --release
+flutter build web --release
 ```
 
 ### Windows
@@ -122,44 +53,21 @@ flutter build apk --release
 flutter build windows --release
 ```
 
-### Web
+### Android APK (khuyến nghị tách ABI để giảm dung lượng tải)
 
 ```powershell
-flutter build web --release
+flutter build apk --release --split-per-abi
 ```
 
-Các file build đầu ra nằm trong thư mục `build/` của dự án.
-
-## Kiểm tra mã nguồn
+### Android App Bundle (Google Play)
 
 ```powershell
-flutter analyze
-flutter test
+flutter build appbundle --release
 ```
 
-## Cấu trúc thư mục
+---
 
-```text
-lib/
-├── core/          # Theme, constants và dependency toàn ứng dụng
-├── models/        # Model cuộc trò chuyện, tin nhắn và attachment
-├── screens/       # Chat và Settings
-├── services/      # Gemini, local AI, SQLite, settings và ATL
-└── widgets/       # Composer, message bubble và widget giao diện
-assets/
-└── models/        # File model GGUF đóng gói cùng ứng dụng
-```
+## Chính sách bảo mật & bản quyền
 
-## Ghi chú kỹ thuật
-
-- Lịch sử chat và metadata cuộc trò chuyện được lưu bằng SQLite.
-- Trên Windows, Linux và macOS, ứng dụng sử dụng `sqflite_common_ffi`.
-- Cấu hình người dùng được lưu bằng `SharedPreferences`.
-- Model local được nạp vào RAM khi ứng dụng khởi động.
-- Ứng dụng không lưu hoặc mã hóa Gemini API Key ở máy chủ của dự án; API Key thuộc cấu hình cục bộ của thiết bị.
-
-## Giấy phép
-
-Dự án được phát hành theo **MIT License**. Xem chi tiết tại [LICENSE](LICENSE).
-
-Bản dịch tiếng Việt nằm ngay dưới phần MIT License gốc trong tệp LICENSE để thuận tiện tham khảo. Chỉ bản tiếng Anh là văn bản pháp lý có hiệu lực.
+- Ứng dụng hoạt động theo mô hình **Local-First & BYOK (Bring Your Own Key)**: toàn bộ API key, lịch sử SQLite, nhánh hội thoại, ký ức AI và thống kê P/P được lưu trực tiếp trên thiết bị của bạn.
+- **Trạng thái mã nguồn:** Alpha hiện là **phần mềm mã nguồn đóng (Closed-Source)** và chưa có kế hoạch mở mã nguồn trong tương lai gần. Xem chi tiết tại [LICENSE](LICENSE), [docs/TERMS_OF_USE.md](docs/TERMS_OF_USE.md), [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) và [docs/SECURITY.md](docs/SECURITY.md).

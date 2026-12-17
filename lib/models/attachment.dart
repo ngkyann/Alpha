@@ -7,12 +7,15 @@ class Attachment {
   final String id;
   final String name;
 
-  /// Đường dẫn lưu trữ thực tế của file.
+  /// Đường dẫn lưu trữ thực tế (native) hoặc đường dẫn ảo (`web://...` trên Web).
   final String path;
 
   final AttachmentType type;
   final String? mimeType;
   final int? size;
+
+  /// Optional base64 payload used on Web so small attachments survive reloads.
+  final String? inlineData;
 
   /// Người dùng gửi hoặc AI tạo ra.
   final AttachmentSource source;
@@ -27,6 +30,7 @@ class Attachment {
     required this.type,
     this.mimeType,
     this.size,
+    this.inlineData,
     this.source = AttachmentSource.user,
     this.createdAt,
   });
@@ -50,13 +54,14 @@ class Attachment {
       'type': type.name,
       'mimeType': mimeType,
       'size': size,
+      if (inlineData != null) 'inlineData': inlineData,
       'source': source.name,
       'createdAt': createdAt?.millisecondsSinceEpoch,
     };
   }
 
   /// Tạo Attachment từ Map.
-  /// Tương thích với dữ liệu cũ chưa có source và createdAt.
+  /// Tương thích với dữ liệu cũ chưa có source, createdAt, hoặc inlineData.
   factory Attachment.fromMap(Map<String, dynamic> map) {
     final sourceName = map['source'] as String?;
 
@@ -70,6 +75,7 @@ class Attachment {
       ),
       mimeType: map['mimeType'] as String?,
       size: (map['size'] as num?)?.toInt(),
+      inlineData: map['inlineData'] as String?,
       source: AttachmentSource.values.firstWhere(
         (value) => value.name == sourceName,
         orElse: () => AttachmentSource.user,
@@ -89,10 +95,12 @@ class Attachment {
     AttachmentType? type,
     String? mimeType,
     int? size,
+    String? inlineData,
     AttachmentSource? source,
     DateTime? createdAt,
     bool clearMimeType = false,
     bool clearSize = false,
+    bool clearInlineData = false,
     bool clearCreatedAt = false,
   }) {
     return Attachment(
@@ -102,6 +110,7 @@ class Attachment {
       type: type ?? this.type,
       mimeType: clearMimeType ? null : mimeType ?? this.mimeType,
       size: clearSize ? null : size ?? this.size,
+      inlineData: clearInlineData ? null : inlineData ?? this.inlineData,
       source: source ?? this.source,
       createdAt: clearCreatedAt ? null : createdAt ?? this.createdAt,
     );

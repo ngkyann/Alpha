@@ -7,7 +7,7 @@
 **Trợ lý AI đa nền tảng — Local-First, BYOK & điều phối thông minh**
 
 [![Version](https://img.shields.io/badge/version-1.1.0%2B2-2563eb?style=flat-square)](https://github.com/ngkyann/Alpha)
-[![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.41.0-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.44.0-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Web%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-475569?style=flat-square)](#yêu-cầu-môi-trường-build)
 [![License](https://img.shields.io/badge/license-Source--Available-dc2626?style=flat-square)](LICENSE)
 
@@ -65,8 +65,8 @@ Mã nguồn Alpha được công khai theo giấy phép **Source-Available (Non-
 
 ## Yêu cầu môi trường build
 
-- **Flutter:** `>=3.41.0`
-- **Dart SDK:** `>=3.10.7 <4.0.0`
+- **Flutter:** `>=3.44.0`
+- **Dart SDK:** `>=3.12.0 <4.0.0`
 - **Android:** `minSdk = 24` (yêu cầu bởi `flutter_secure_storage` v11)
 - **Linux:** cần thêm gói `libsecret-1-dev` (cùng `clang`, `cmake`, `ninja-build`, `pkg-config`, `libgtk-3-dev`, `liblzma-dev`)
 - **Nền tảng hỗ trợ:** Android, iOS, Web, Windows, Linux, macOS

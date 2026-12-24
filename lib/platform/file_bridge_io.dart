@@ -100,14 +100,23 @@ abstract final class FileBridge {
     required String fileName,
   }) async {
     final directory = await _storageDir();
+    final safeId = sanitizeAttachmentId(attachmentId);
     final safeName = _sanitizeFileName(fileName);
     final extension = p.extension(safeName);
     final baseName = p.basenameWithoutExtension(safeName);
-    final destinationPath = p.join(
-      directory.path,
-      '${attachmentId}_$baseName$extension',
+    final destinationPath = p.normalize(
+      p.absolute(
+        p.join(
+          directory.path,
+          '${safeId}_$baseName$extension',
+        ),
+      ),
     );
-    final tempPath = '$destinationPath.$attachmentId.tmp';
+    final root = p.normalize(p.absolute(directory.path));
+    if (!p.isWithin(root, destinationPath)) {
+      throw ArgumentError('Invalid attachment destination path.');
+    }
+    final tempPath = '$destinationPath.$safeId.tmp';
     final tempFile = File(tempPath);
     try {
       await tempFile.writeAsBytes(bytes, flush: true);
@@ -191,6 +200,12 @@ abstract final class FileBridge {
     } catch (_) {
       return null;
     }
+  }
+
+  static String sanitizeAttachmentId(String raw) {
+    final cleaned = raw.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    if (cleaned.isEmpty) return 'att';
+    return cleaned.length > 64 ? cleaned.substring(0, 64) : cleaned;
   }
 
   static String _sanitizeFileName(String fileName) {

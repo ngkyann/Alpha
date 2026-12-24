@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../core/app_dependencies.dart';
 import '../models/chat_message.dart';
 import '../screens/chat/prompt_service.dart';
+import 'ai_exceptions.dart';
 import 'ai_manager.dart';
 import 'ai_rotation_manager.dart';
 import 'api_key_pool_service.dart';
@@ -16,6 +19,7 @@ import 'atl_service.dart';
 import 'model_discovery_service.dart';
 import 'model_stats_service.dart';
 import 'orchestrator.dart';
+import 'secure_secret_store.dart';
 import 'settings_service.dart';
 import 'skill_service.dart';
 
@@ -46,6 +50,28 @@ class AlphaApiServerService {
   static const _tokenPrefKey = 'alpha_local_api_token_v1';
   static const _portPrefKey = 'alpha_local_api_port_v1';
   static const _allowLanPrefKey = 'alpha_local_api_allow_lan_v1';
+  static const int maxRequestBodyBytes = 2 * 1024 * 1024; // 2 MB
+
+  /// Generates a 256-bit cryptographically secure Bearer token.
+  static String generateSecureToken() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(32, (_) => rng.nextInt(256));
+    return 'alpha_${base64UrlEncode(bytes).replaceAll('=', '')}';
+  }
+
+  /// Constant-time comparison to avoid leaking Bearer tokens via timing.
+  static bool constantTimeEquals(String a, String b) {
+    final ab = utf8.encode(a);
+    final bb = utf8.encode(b);
+    var diff = ab.length ^ bb.length;
+    final maxLen = ab.length > bb.length ? ab.length : bb.length;
+    for (var i = 0; i < maxLen; i++) {
+      final av = i < ab.length ? ab[i] : 0;
+      final bv = i < bb.length ? bb[i] : 0;
+      diff |= av ^ bv;
+    }
+    return diff == 0;
+  }
 
   final ValueNotifier<bool> isRunning = ValueNotifier<bool>(false);
   final ValueNotifier<List<ApiServerLogEntry>> logs =
@@ -66,10 +92,15 @@ class AlphaApiServerService {
   Future<void> init() async {
     if (_initialized && _token.isNotEmpty) return;
     final prefs = await SharedPreferences.getInstance();
-    var savedToken = prefs.getString(_tokenPrefKey) ?? '';
+    var savedToken =
+        await SecureSecretStore.readWithLegacyMigration(
+          _tokenPrefKey,
+          prefs: prefs,
+        ) ??
+        '';
     if (savedToken.isEmpty) {
-      savedToken = 'alpha_${const Uuid().v4().replaceAll('-', '').substring(0, 24)}';
-      await prefs.setString(_tokenPrefKey, savedToken);
+      savedToken = generateSecureToken();
+      await SecureSecretStore.write(_tokenPrefKey, savedToken);
     }
     _token = savedToken;
     _port = prefs.getInt(_portPrefKey) ?? 11480;
@@ -79,8 +110,9 @@ class AlphaApiServerService {
 
   Future<String> regenerateToken() async {
     final prefs = await SharedPreferences.getInstance();
-    _token = 'alpha_${const Uuid().v4().replaceAll('-', '').substring(0, 24)}';
-    await prefs.setString(_tokenPrefKey, _token);
+    _token = generateSecureToken();
+    await SecureSecretStore.write(_tokenPrefKey, _token);
+    await prefs.remove(_tokenPrefKey);
     return _token;
   }
 
@@ -138,9 +170,8 @@ class AlphaApiServerService {
   Future<void> _handleRequest(HttpRequest request) async {
     final res = request.response;
     res.headers
-      ..set('Access-Control-Allow-Origin', '*')
-      ..set('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-      ..set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      ..set('X-Content-Type-Options', 'nosniff')
+      ..set('Cache-Control', 'no-store');
 
     if (request.method == 'OPTIONS') {
       res.statusCode = HttpStatus.noContent;
@@ -159,9 +190,9 @@ class AlphaApiServerService {
       return;
     }
 
-    // Require Bearer token for all /v1/* endpoints.
+    // Require constant-time Bearer token match for all /v1/* endpoints.
     final auth = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
-    if (auth != 'Bearer $_token') {
+    if (!constantTimeEquals(auth, 'Bearer $_token')) {
       await _writeJson(res, HttpStatus.unauthorized, {
         'error': {
           'message': 'Unauthorized. Provide Authorization: Bearer <alpha_token>.',
@@ -185,11 +216,28 @@ class AlphaApiServerService {
         });
         _appendLog(request.method, path, 404, 'Not found');
       }
-    } catch (error) {
-      await _writeJson(res, HttpStatus.internalServerError, {
-        'error': {'message': error.toString()},
+    } on _BadRequestException catch (e) {
+      await _writeJson(res, HttpStatus.badRequest, {
+        'error': {
+          'message': e.message,
+          'type': 'invalid_request_error',
+        },
       });
-      _appendLog(request.method, path, 500, error.toString());
+      _appendLog(request.method, path, 400, e.message);
+    } on _PayloadTooLargeException {
+      await _writeJson(res, HttpStatus.requestEntityTooLarge, {
+        'error': {
+          'message': 'Request body exceeds 2 MB limit.',
+          'type': 'invalid_request_error',
+        },
+      });
+      _appendLog(request.method, path, 413, 'Payload too large');
+    } catch (error) {
+      final safeDetail = AiErrorClassifier.redactSecrets(error.toString());
+      await _writeJson(res, HttpStatus.internalServerError, {
+        'error': {'message': 'Internal server error'},
+      });
+      _appendLog(request.method, path, 500, safeDetail);
     }
   }
 
@@ -230,15 +278,45 @@ class AlphaApiServerService {
     _appendLog('GET', '/v1/stats', 200, '${stats.length} entries');
   }
 
+  Future<String> _readBodyWithLimit(HttpRequest request) async {
+    final declared = request.contentLength;
+    if (declared > maxRequestBodyBytes) {
+      throw const _PayloadTooLargeException();
+    }
+    final builder = BytesBuilder(copy: false);
+    var total = 0;
+    await for (final chunk in request) {
+      total += chunk.length;
+      if (total > maxRequestBodyBytes) {
+        throw const _PayloadTooLargeException();
+      }
+      builder.add(chunk);
+    }
+    return utf8.decode(builder.takeBytes());
+  }
+
   Future<void> _handleChatCompletions(
     HttpRequest request,
     HttpResponse res,
   ) async {
-    final bodyText = await utf8.decoder.bind(request).join();
-    final body = jsonDecode(bodyText) as Map<String, dynamic>;
+    final bodyText = await _readBodyWithLimit(request);
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(bodyText);
+    } on FormatException {
+      throw const _BadRequestException('Invalid JSON body.');
+    }
+    if (decoded is! Map) {
+      throw const _BadRequestException('Request body must be a JSON object.');
+    }
+    final body = Map<String, dynamic>.from(decoded);
+    final rawMessagesValue = body['messages'];
+    if (rawMessagesValue != null && rawMessagesValue is! List) {
+      throw const _BadRequestException('messages must be a JSON array.');
+    }
     final requestedModel = (body['model'] ?? 'alpha/auto').toString().trim();
     final stream = body['stream'] as bool? ?? false;
-    final rawMessages = body['messages'] as List<dynamic>? ?? const [];
+    final rawMessages = rawMessagesValue as List<dynamic>? ?? const [];
 
     final chatMessages = <ChatMessage>[];
     String? callerSystemPrompt;
@@ -404,4 +482,13 @@ class AlphaApiServerService {
     res.write(jsonEncode(data));
     await res.close();
   }
+}
+
+class _PayloadTooLargeException implements Exception {
+  const _PayloadTooLargeException();
+}
+
+class _BadRequestException implements Exception {
+  final String message;
+  const _BadRequestException(this.message);
 }

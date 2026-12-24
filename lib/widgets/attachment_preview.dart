@@ -141,11 +141,13 @@ class ComposerAttachmentPreview extends StatelessWidget {
 class MessageAttachmentPreview extends StatelessWidget {
   final Attachment attachment;
   final Future<void> Function(Attachment attachment)? onDownload;
+  final bool alignEnd;
 
   const MessageAttachmentPreview({
     super.key,
     required this.attachment,
     this.onDownload,
+    this.alignEnd = false,
   });
 
   @override
@@ -153,7 +155,9 @@ class MessageAttachmentPreview extends StatelessWidget {
     if (attachment.isImage) {
       return Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: alignEnd
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
@@ -161,16 +165,20 @@ class MessageAttachmentPreview extends StatelessWidget {
               color: Colors.transparent,
               child: InkWell(
                 onTap: () => _openImage(context),
-                child: FileBridge.buildImage(
-                  path: attachment.path,
-                  inlineBase64: attachment.inlineData,
-                  width: 180,
-                  height: 140,
-                  cacheWidth: 360,
-                  fit: BoxFit.contain,
-                  errorBuilder: (context, error, stackTrace) {
-                    return _fileCard(context);
-                  },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: 240,
+                    maxHeight: 200,
+                  ),
+                  child: FileBridge.buildImage(
+                    path: attachment.path,
+                    inlineBase64: attachment.inlineData,
+                    cacheWidth: 480,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return _fileCard(context);
+                    },
+                  ),
                 ),
               ),
             ),
@@ -294,17 +302,14 @@ class MessageAttachmentPreview extends StatelessWidget {
   }
 
   Widget _downloadButton(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton.icon(
-        onPressed: onDownload == null ? null : () => onDownload!(attachment),
-        icon: const Icon(Icons.download_outlined, size: 16),
-        label: Text(AppLocalizations.of(context).download),
-        style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
+    return TextButton.icon(
+      onPressed: onDownload == null ? null : () => onDownload!(attachment),
+      icon: const Icon(Icons.download_outlined, size: 16),
+      label: Text(AppLocalizations.of(context).download),
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
     );
   }

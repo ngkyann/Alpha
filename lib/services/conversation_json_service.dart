@@ -22,9 +22,11 @@ class ConversationImportResult {
 }
 
 /// Cross-platform export & import for Alpha conversations (single or full bundle)
-/// in `alpha_conversation_export_v1` JSON format, preserving branches & compression state.
+/// in `alpha_conversation_export_v2` JSON format (backwards-compatible with v1),
+/// preserving branches, prompt versions, temporary-chat TTL, & compression state.
 class ConversationJsonService {
-  static const String schemaVersion = 'alpha_conversation_export_v1';
+  static const String schemaVersion = 'alpha_conversation_export_v2';
+  static const int maxImportBytes = 50 * 1024 * 1024; // 50 MB
   static const Uuid _uuid = Uuid();
 
   final DatabaseService _db;
@@ -75,6 +77,10 @@ class ConversationJsonService {
                           .map((a) => a.toMap())
                           .toList(growable: false),
                       'modelLabel': m.modelLabel,
+                      'versionGroupId': m.versionGroupId,
+                      'versionIndex': m.versionIndex,
+                      'isActiveVersion': m.isActiveVersion,
+                      'branchParentVersionId': m.branchParentVersionId,
                     },
                   )
                   .toList(growable: false),
@@ -88,6 +94,11 @@ class ConversationJsonService {
   /// Imports single-conversation JSON or bundle JSON safely with fresh non-colliding IDs
   /// while keeping branch links intact inside the imported bundle.
   Future<ConversationImportResult> importFromJsonString(String rawJson) async {
+    if (utf8.encode(rawJson).length > maxImportBytes) {
+      throw const FormatException(
+        'Conversation JSON backup exceeds the 50 MB safety limit.',
+      );
+    }
     final decoded = jsonDecode(rawJson);
     final List<dynamic> rawEntries;
 
@@ -148,6 +159,7 @@ class ConversationJsonService {
           : (convIdMap[oldParentConv] ?? oldParentConv);
 
       final msgIdMap = <String, String>{};
+      final versionGroupMap = <String, String>{};
       final rawMsgMaps = <Map<String, dynamic>>[];
       for (final rawMsg in entry.rawMsgs) {
         if (rawMsg is! Map) continue;
@@ -156,6 +168,10 @@ class ConversationJsonService {
         final newMsgId = _uuid.v4();
         if (oldMsgId.isNotEmpty) {
           msgIdMap[oldMsgId] = newMsgId;
+        }
+        final oldGroupId = (m['versionGroupId'] ?? '').toString().trim();
+        if (oldGroupId.isNotEmpty) {
+          versionGroupMap.putIfAbsent(oldGroupId, _uuid.v4);
         }
         m['_assignedMsgId'] = newMsgId;
         rawMsgMaps.add(m);
@@ -185,6 +201,9 @@ class ConversationJsonService {
         compressionDeclined:
             map['compressionDeclined'] == 1 ||
             map['compressionDeclined'] == true,
+        expiresAt: (map['expiresAt'] as num?)?.toInt(),
+        extendedDayCount: (map['extendedDayCount'] as num? ?? 0).toInt(),
+        lastExtendedAt: (map['lastExtendedAt'] as num?)?.toInt(),
       );
 
       final parsedMessages = <ChatMessage>[];
@@ -194,6 +213,13 @@ class ConversationJsonService {
             ? ChatRole.assistant
             : ChatRole.user;
         final rawParentMsg = (m['parentId'] ?? '').toString().trim();
+        final rawGroupId = (m['versionGroupId'] ?? '').toString().trim();
+        final rawBranchParent =
+            (m['branchParentVersionId'] ?? '').toString().trim();
+        final rawActive = m['isActiveVersion'];
+        final isActiveVersion = rawActive == null
+            ? true
+            : (rawActive == true || rawActive == 1);
         final attachments = (m['attachments'] as List<dynamic>? ?? const [])
             .whereType<Map>()
             .map((rawAtt) {
@@ -216,6 +242,14 @@ class ConversationJsonService {
             content: (m['content'] ?? '').toString(),
             attachments: attachments,
             modelLabel: m['modelLabel'] as String?,
+            versionGroupId: rawGroupId.isEmpty
+                ? null
+                : (versionGroupMap[rawGroupId] ?? rawGroupId),
+            versionIndex: (m['versionIndex'] as num? ?? 1).toInt(),
+            isActiveVersion: isActiveVersion,
+            branchParentVersionId: rawBranchParent.isEmpty
+                ? null
+                : (msgIdMap[rawBranchParent] ?? rawBranchParent),
           ),
         );
       }
@@ -265,6 +299,11 @@ class ConversationJsonService {
     }
     if (bytes == null || bytes.isEmpty) {
       throw const FormatException('Could not read JSON file bytes.');
+    }
+    if (bytes.length > maxImportBytes) {
+      throw const FormatException(
+        'Conversation JSON backup exceeds the 50 MB safety limit.',
+      );
     }
 
     final content = utf8.decode(bytes);

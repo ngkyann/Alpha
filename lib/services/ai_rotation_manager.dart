@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import '../models/ai_generation_config.dart';
 import '../models/ai_provider_preset.dart';
 import '../models/api_key_account.dart';
 import '../models/chat_message.dart';
@@ -499,6 +500,7 @@ class AiRotationManager implements AiClient {
   Stream<String> _sendViaPool(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
     required bool isManual,
   }) async* {
     if (!isManual && !ApiKeyPoolService.hasAutoEligibleApiKey(enabledAccounts)) {
@@ -548,11 +550,14 @@ class AiRotationManager implements AiClient {
 
     for (var i = 0; i < candidates.length; i++) {
       final candidate = candidates[i];
+      final adaptiveTimeout = AiConstants.resolveFirstChunkTimeout(
+        modelId: candidate.modelId,
+        providerId: candidate.account.providerId,
+        generationConfig: generationConfig,
+      );
       final client = _createClient(
         candidate,
-        firstChunkTimeout: isManual && candidates.length == 1
-            ? AiConstants.manualFirstChunkTimeout
-            : const Duration(seconds: 20),
+        firstChunkTimeout: adaptiveTimeout,
       );
 
       var receivedChunk = false;
@@ -575,6 +580,7 @@ class AiRotationManager implements AiClient {
         await for (final chunk in client.sendStream(
           messages,
           systemPrompt: systemPrompt,
+          generationConfig: generationConfig,
         )) {
           if (chunk.isEmpty) continue;
           if (!receivedChunk) {
@@ -673,6 +679,7 @@ class AiRotationManager implements AiClient {
   Stream<String> _sendOffline(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) async* {
     final service = localService!;
     if (!service.isReady) {
@@ -753,8 +760,10 @@ class AiRotationManager implements AiClient {
     prompt.write('Trợ lý:');
 
     try {
+      final localTemp = generationConfig?.normalized().temperature ?? 0.0;
       await for (final chunk in service.generateResponseStream(
         prompt.toString(),
+        temperature: localTemp,
       )) {
         if (chunk.isNotEmpty) yield chunk;
       }
@@ -768,6 +777,7 @@ class AiRotationManager implements AiClient {
   Stream<String> sendStream(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) {
     if (kIsWeb && mode == AiMode.offline) {
       return Stream<String>.error(
@@ -775,11 +785,16 @@ class AiRotationManager implements AiClient {
       );
     }
     if (mode == AiMode.offline) {
-      return _sendOffline(messages, systemPrompt: systemPrompt);
+      return _sendOffline(
+        messages,
+        systemPrompt: systemPrompt,
+        generationConfig: generationConfig,
+      );
     }
     return _sendViaPool(
       messages,
       systemPrompt: systemPrompt,
+      generationConfig: generationConfig,
       isManual: mode == AiMode.manual,
     );
   }

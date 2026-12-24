@@ -176,7 +176,7 @@ void main() {
 
     await tester.tap(find.text('Local'));
     await tester.pumpAndSettle();
-    expect(find.text('Qwen3-0.6B • Ready on this device'), findsOneWidget);
+    expect(find.text('Alpha AI • Ready on this device'), findsOneWidget);
 
     await tester.tap(find.text('Manual'));
     await tester.pumpAndSettle();

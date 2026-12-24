@@ -515,7 +515,10 @@ class AppLocalizationsVi extends AppLocalizations {
   String get modelCategoryOther => 'Khác';
 
   @override
-  String get shortcutFile => 'Tệp – Thêm tệp';
+  String get shortcutPalette => 'Bảng lệnh – Tìm kiếm & hành động';
+
+  @override
+  String get shortcutFile => 'Tệp – Tải tệp lên';
 
   @override
   String get shortcutSearch => 'Tìm kiếm – Tìm tin nhắn';
@@ -536,7 +539,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get shortcutStop => 'Dừng tạo phản hồi';
 
   @override
-  String get shortcutBranch => 'Nhánh – Tạo nhánh hội thoại';
+  String get shortcutBranch => 'Nhánh – Rẽ nhánh từ prompt cuối';
 
   @override
   String get shortcutCompress => 'Nén – Nén ngữ cảnh';
@@ -563,20 +566,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get addApiKey => 'Thêm API key';
-
-  @override
-  String get batchImportKeys => 'Nhập nhiều API key';
-
-  @override
-  String get batchImportHint => 'Dán mỗi dòng một API key';
-
-  @override
-  String get batchImportPreview => 'Xem trước các key nhận diện được';
-
-  @override
-  String importSelectedKeys(Object count) {
-    return 'Nhập $count key';
-  }
 
   @override
   String get provider => 'Nhà cung cấp';

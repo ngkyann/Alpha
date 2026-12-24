@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../core/constants.dart';
@@ -6,55 +8,29 @@ import 'database_service.dart';
 
 /// Manages Claude-compatible `SKILL.md` skills stored locally in SQLite.
 class SkillService {
+  static const String bundleSchema = 'alpha_skills_bundle_v1';
+  static const int maxImportBytes = 2 * 1024 * 1024; // 2 MB
+
   final DatabaseService _databaseService;
 
   SkillService({DatabaseService? databaseService})
     : _databaseService = databaseService ?? DatabaseService();
 
+  /// Only `find-skills` ships pre-installed by default; other curated skills
+  /// live in `SkillDiscoveryService.curatedCatalog`.
   static final List<String> _builtInMarkdowns = [
     '''---
-name: spec-kit
-description: Structured specification-driven workflow (Specify -> Plan -> Tasks -> Verify).
-triggers: ["spec", "specification", "architecture", "roadmap", "thiết kế", "kế hoạch", "đặc tả"]
-tags: ["planning", "architecture", "spec-kit"]
----
-# Spec-Kit Structured Engineering Workflow
-When this skill is active:
-1. Clarify the exact goal, constraints, and non-goals first.
-2. Break the solution into explicit sections: **Specification**, **Architecture & Data Flow**, **Actionable Tasks**, and **Acceptance & Test Criteria**.
-3. Surface edge cases, platform differences, and verification steps explicitly before writing implementation details.''',
-    '''---
-name: ai-memory
-description: Persistent cross-session memory extraction and recall.
-triggers: ["remember", "memory", "nhớ", "ghi nhớ", "preference", "sở thích", "stack của tôi"]
-tags: ["memory", "context", "persistence"]
----
-# AI Memory Protocol
-When this skill is active:
-1. Respect and incorporate the recalled long-term user/project memories naturally without repeating them robotically.
-2. When the user shares durable facts (tech stack, coding style, project goals, preferences), acknowledge what is worth remembering concisely.
-3. Flag any contradiction between current request and stored memory politely.''',
-    '''---
-name: graphiti-context
-description: Entity-relationship knowledge graph for tracking projects, tools, and dependencies.
-triggers: ["graph", "graphiti", "relationship", "liên kết", "dependency", "kiến trúc dự án"]
-tags: ["knowledge-graph", "graphiti", "context"]
----
-# Knowledge Graph Context
-When this skill is active:
-1. Reason explicitly over entity relationships (Project -> Uses -> Framework, Service -> DependsOn -> Database).
-2. Highlight upstream/downstream impact across linked components before recommending changes.
-3. Keep naming and entity references consistent across responses.''',
-    '''---
 name: find-skills
-description: Helps discover, evaluate, and format reusable SKILL.md workflows.
-triggers: ["find skill", "tìm skill", "tải skill", "skill mới"]
-tags: ["discovery", "skills"]
+description: Discovers, searches, inspects, and installs real SKILL.md workflows from GitHub and the web.
+triggers: ["find skill", "tìm skill", "tải skill", "skill mới", "install skill", "cài skill"]
+tags: ["discovery", "skills", "agent"]
 ---
-# Find Skills Assistant
-When this skill is active:
-1. Recommend modular, single-purpose `SKILL.md` instructions using standard YAML frontmatter + Markdown.
-2. When drafting a new skill for the user, always output a valid `---` YAML frontmatter block (`name`, `description`, `triggers`, `tags`) followed by clear numbered rules.''',
+# Find Skills Assistant (Tool-Enabled)
+When this skill is active and Alpha's tool loop is available:
+1. Search GitHub repositories or the curated catalog using `search_skills` with concise keywords (do not invent URLs).
+2. If you need live web references, call `web_search` or `fetch_url`.
+3. When installing a real skill from a URL, call `install_skill` — Alpha will always ask the user for confirmation before saving it into SQLite.
+4. When drafting a custom skill manually, output valid `---` YAML frontmatter (`name`, `description`, `triggers`, `tags`) followed by concise numbered rules.''',
   ];
 
   Future<void> ensureBuiltInSkills() async {
@@ -87,6 +63,20 @@ When this skill is active:
     return rows.map(AiSkill.fromMap).toList(growable: false);
   }
 
+  /// Progressive Disclosure catalog: compact 1-line summary per enabled skill
+  /// injected on every turn while full `SKILL.md` loads only on demand.
+  static String buildCatalogSummary(List<AiSkill> skills) {
+    final enabled = skills.where((s) => s.enabled).toList(growable: false);
+    if (enabled.isEmpty) return '';
+    final buffer = StringBuffer();
+    for (final s in enabled) {
+      final desc = s.description.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final clipped = desc.length > 140 ? '${desc.substring(0, 140)}...' : desc;
+      buffer.writeln('- `/${s.slug}` (${s.name}): $clipped');
+    }
+    return buffer.toString().trim();
+  }
+
   Future<AiSkill> installFromMarkdown(
     String rawMarkdown, {
     String? fallbackSlug,
@@ -106,6 +96,100 @@ When this skill is active:
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
     return skill;
+  }
+
+  /// Exports a single skill in standard `SKILL.md` format.
+  String exportSkillMarkdown(AiSkill skill) => skill.rawMarkdown;
+
+  /// Exports multiple skills into a portable JSON bundle.
+  String exportAllSkillsJson(List<AiSkill> skills) {
+    final payload = {
+      'schema': bundleSchema,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'count': skills.length,
+      'skills': skills
+          .map(
+            (s) => {
+              'slug': s.slug,
+              'name': s.name,
+              'description': s.description,
+              'rawMarkdown': s.rawMarkdown,
+              'sourceUrl': s.sourceUrl,
+              'enabled': s.enabled,
+              'autoActivate': s.autoActivate,
+            },
+          )
+          .toList(growable: false),
+    };
+    return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// Imports skills from either a `.md` (`SKILL.md`) file or a `.json` bundle.
+  Future<List<AiSkill>> importSkillsFromContent(
+    String content, {
+    String? fileName,
+  }) async {
+    if (utf8.encode(content).length > maxImportBytes) {
+      throw const FormatException(
+        'Skill import exceeds the 2 MB safety limit.',
+      );
+    }
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return const [];
+
+    final isJsonFile = (fileName ?? '').toLowerCase().endsWith('.json') ||
+        trimmed.startsWith('{') ||
+        trimmed.startsWith('[');
+
+    if (isJsonFile) {
+      final decoded = jsonDecode(trimmed);
+      final List<dynamic> items;
+      if (decoded is Map<String, dynamic> && decoded['skills'] is List) {
+        items = decoded['skills'] as List<dynamic>;
+      } else if (decoded is List) {
+        items = decoded;
+      } else {
+        throw const FormatException('Invalid skills JSON bundle.');
+      }
+
+      final imported = <AiSkill>[];
+      for (final item in items) {
+        if (item is String && item.trim().isNotEmpty) {
+          imported.add(await installFromMarkdown(item));
+        } else if (item is Map) {
+          final map = Map<String, dynamic>.from(item);
+          final rawMd = (map['rawMarkdown'] ?? map['markdown'] ?? '').toString();
+          if (rawMd.trim().isEmpty) continue;
+          final skill = await installFromMarkdown(
+            rawMd,
+            fallbackSlug: map['slug']?.toString(),
+            sourceUrl: map['sourceUrl']?.toString(),
+          );
+          if (map['enabled'] is bool) {
+            await setSkillEnabled(skill.slug, map['enabled'] as bool);
+          }
+          if (map['autoActivate'] is bool) {
+            await setSkillAutoActivate(skill.slug, map['autoActivate'] as bool);
+          }
+          imported.add(skill);
+        }
+      }
+      return imported;
+    }
+
+    final fallbackSlug = fileName
+        ?.replaceAll(RegExp(r'\.(md|markdown|txt)$', caseSensitive: false), '')
+        .trim();
+    final skill = await installFromMarkdown(
+      trimmed,
+      fallbackSlug:
+          fallbackSlug != null &&
+              fallbackSlug.isNotEmpty &&
+              fallbackSlug.toLowerCase() != 'skill'
+          ? AiSkill.slugify(fallbackSlug)
+          : null,
+    );
+    return [skill];
   }
 
   Future<void> setSkillEnabled(String slug, bool enabled) async {

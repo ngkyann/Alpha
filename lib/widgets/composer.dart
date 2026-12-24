@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../core/responsive.dart';
 import '../l10n/app_localizations.dart';
+import '../models/ai_generation_config.dart';
 import '../services/attachment/models/attachment_input.dart';
 import '../services/custom_shortcuts_service.dart';
 import 'attachment_preview.dart';
@@ -15,6 +16,22 @@ class ComposerSubmission {
   final List<AttachmentInput> files;
 
   const ComposerSubmission({required this.text, required this.files});
+}
+
+enum _TriggerKind { slashShortcut, atlTag }
+
+class _ActiveTrigger {
+  final _TriggerKind kind;
+  final int startOffset;
+  final int endOffset;
+  final String query;
+
+  const _ActiveTrigger({
+    required this.kind,
+    required this.startOffset,
+    required this.endOffset,
+    required this.query,
+  });
 }
 
 class Composer extends StatefulWidget {
@@ -28,8 +45,12 @@ class Composer extends StatefulWidget {
   final VoidCallback? onTapRoutePill;
   final List<String> availableAtlTags;
   final List<PromptShortcut> promptShortcuts;
-  final bool preferPaidSlot;
-  final ValueChanged<bool>? onTogglePreferPaid;
+  final bool isDevMode;
+  final bool isTemporaryChat;
+  final AiGenerationConfig generationConfig;
+  final VoidCallback? onOpenAiControls;
+  final ValueChanged<String>? onTextChanged;
+  final ValueChanged<bool>? onFocusChanged;
 
   const Composer({
     super.key,
@@ -43,8 +64,12 @@ class Composer extends StatefulWidget {
     this.onTapRoutePill,
     this.availableAtlTags = const [],
     this.promptShortcuts = const [],
-    this.preferPaidSlot = false,
-    this.onTogglePreferPaid,
+    this.isDevMode = false,
+    this.isTemporaryChat = false,
+    this.generationConfig = AiGenerationConfig.balanced,
+    this.onOpenAiControls,
+    this.onTextChanged,
+    this.onFocusChanged,
   });
 
   @override
@@ -58,6 +83,11 @@ class ComposerState extends State<Composer> {
   final List<AttachmentInput> _selectedFiles = [];
 
   bool _isPicking = false;
+  bool _suppressDraftNotify = false;
+
+  bool get hasFocus => _focusNode.hasFocus;
+
+  String get currentText => _controller.text;
 
   bool get _canSubmit =>
       widget.enabled &&
@@ -69,6 +99,11 @@ class ComposerState extends State<Composer> {
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS);
+
+  bool get _supportsCamera =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
@@ -140,22 +175,26 @@ class ComposerState extends State<Composer> {
     _focusNode.requestFocus();
   }
 
-  void _insertAtlTag(String tag) {
-    final current = _controller.text;
-    final prefix = current.isEmpty || current.endsWith(' ') ? '' : ' ';
-    final next = '$current$prefix$tag ';
+  /// Restores a per-conversation draft without forcibly stealing keyboard focus.
+  void setDraftText(String text) {
+    if (_controller.text == text) return;
+    _suppressDraftNotify = true;
     _controller.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
     );
-    _focusNode.requestFocus();
+    _suppressDraftNotify = false;
   }
 
   void _onChanged() {
+    if (!_suppressDraftNotify) {
+      widget.onTextChanged?.call(_controller.text);
+    }
     if (mounted) setState(() {});
   }
 
   void _onFocusChanged() {
+    widget.onFocusChanged?.call(_focusNode.hasFocus);
     if (mounted) setState(() {});
   }
 
@@ -163,55 +202,146 @@ class ComposerState extends State<Composer> {
     return Localizations.localeOf(context).languageCode == 'vi' ? vi : en;
   }
 
+  _ActiveTrigger? _detectActiveTrigger() {
+    final text = _controller.text;
+    final sel = _controller.selection;
+    final cursor = sel.isValid ? sel.extentOffset : text.length;
+    if (cursor <= 0 || cursor > text.length) return null;
+
+    final beforeCursor = text.substring(0, cursor);
+
+    // Check `[` ATL tag trigger (Dev Mode only).
+    if (widget.isDevMode && widget.availableAtlTags.isNotEmpty) {
+      final openBracket = beforeCursor.lastIndexOf('[');
+      if (openBracket >= 0) {
+        final slice = beforeCursor.substring(openBracket + 1);
+        if (!slice.contains(']') && !slice.contains('\n')) {
+          return _ActiveTrigger(
+            kind: _TriggerKind.atlTag,
+            startOffset: openBracket,
+            endOffset: cursor,
+            query: slice.trim().toLowerCase(),
+          );
+        }
+      }
+    }
+
+    // Check `/` shortcut command trigger (at start of line or after whitespace).
+    final slashIdx = beforeCursor.lastIndexOf('/');
+    if (slashIdx >= 0) {
+      final validBoundary =
+          slashIdx == 0 ||
+          RegExp(r'\s').hasMatch(beforeCursor[slashIdx - 1]);
+      if (validBoundary) {
+        final slice = beforeCursor.substring(slashIdx + 1);
+        if (!slice.contains(RegExp(r'\s'))) {
+          return _ActiveTrigger(
+            kind: _TriggerKind.slashShortcut,
+            startOffset: slashIdx,
+            endOffset: cursor,
+            query: slice.toLowerCase(),
+          );
+        }
+      }
+    }
+
+    return null;
+  }
+
+  void _replaceTriggerRange(_ActiveTrigger trigger, String replacement) {
+    final text = _controller.text;
+    final nextText =
+        text.substring(0, trigger.startOffset) +
+        replacement +
+        text.substring(trigger.endOffset);
+    final nextOffset = trigger.startOffset + replacement.length;
+    _controller.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: nextOffset),
+    );
+    _focusNode.requestFocus();
+  }
+
+  void _applyShortcutSuggestion(
+    _ActiveTrigger trigger,
+    PromptShortcut shortcut,
+  ) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    if (shortcut.template.contains('{{input}}')) {
+      _replaceTriggerRange(trigger, '${shortcut.trigger} ');
+      return;
+    }
+    final expanded = CustomShortcutsService.applyLocalized(
+      shortcut,
+      '',
+      isVi: isVi,
+    );
+    _replaceTriggerRange(trigger, expanded);
+  }
+
+  void _applyAtlSuggestion(_ActiveTrigger trigger, String rawTag) {
+    final cleaned = rawTag.trim();
+    final withBrackets = cleaned.startsWith('[') && cleaned.endsWith(']')
+        ? cleaned
+        : '[${cleaned.replaceAll('[', '').replaceAll(']', '')}]';
+    _replaceTriggerRange(trigger, '$withBrackets ');
+  }
+
   Future<void> _chooseAttachmentSource() async {
     if (!widget.enabled || widget.isGenerating || _isPicking) return;
 
-    if (!_supportsGallery) {
+    if (!_supportsGallery && !_supportsCamera) {
       await pickFiles();
       return;
     }
 
-    setState(() => _isPicking = true);
-    String? source;
-    try {
-      final l10n = AppLocalizations.of(context);
-      source = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+    final l10n = AppLocalizations.of(context);
+    final source = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_supportsCamera)
               ListTile(
+                key: const ValueKey('composer-attach-camera'),
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: Text(_localized('Chụp ảnh', 'Take Photo')),
+                onTap: () => Navigator.pop(sheetContext, 'camera'),
+              ),
+            if (_supportsGallery)
+              ListTile(
+                key: const ValueKey('composer-attach-gallery'),
                 leading: const Icon(Icons.photo_library_outlined),
                 title: Text(
-                  _localized('Chọn ảnh từ thư viện', 'Choose photos'),
+                  _localized('Chọn ảnh từ thư viện', 'Choose Photos'),
                 ),
                 onTap: () => Navigator.pop(sheetContext, 'gallery'),
               ),
-              ListTile(
-                leading: const Icon(Icons.attach_file_rounded),
-                title: Text(l10n.addAttachment),
-                onTap: () => Navigator.pop(sheetContext, 'files'),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
+            ListTile(
+              key: const ValueKey('composer-attach-files'),
+              leading: const Icon(Icons.attach_file_rounded),
+              title: Text(l10n.addAttachment),
+              onTap: () => Navigator.pop(sheetContext, 'files'),
+            ),
+            const SizedBox(height: 8),
+          ],
         ),
-      );
-    } finally {
-      if (mounted) setState(() => _isPicking = false);
-    }
+      ),
+    );
 
     if (!mounted) return;
-    if (source == 'gallery') {
+    if (source == 'camera') {
+      await _captureCameraPhoto();
+    } else if (source == 'gallery') {
       await _pickGalleryImages();
     } else if (source == 'files') {
       await pickFiles();
     }
   }
 
-  /// Public method used by the Ctrl+F shortcut to open the file picker.
+  /// Public method used by the Ctrl+U shortcut to open the file picker.
   Future<void> pickFiles() async {
     if (!widget.enabled || widget.isGenerating || _isPicking) return;
     setState(() => _isPicking = true);
@@ -249,6 +379,52 @@ class ComposerState extends State<Composer> {
       debugPrint('[Composer] File picker error: $error');
       debugPrintStack(stackTrace: stackTrace);
       _showPickerError();
+    } finally {
+      if (mounted) setState(() => _isPicking = false);
+    }
+  }
+
+  Future<void> _captureCameraPhoto() async {
+    if (!widget.enabled || widget.isGenerating || _isPicking) return;
+    setState(() => _isPicking = true);
+
+    try {
+      final photo = await _imagePicker.pickImage(source: ImageSource.camera);
+      if (!mounted || photo == null) return;
+
+      if (kIsWeb || photo.path.isEmpty) {
+        final bytes = await photo.readAsBytes();
+        if (bytes.isEmpty) return;
+        _addPickedFiles([
+          AttachmentInput(
+            name: photo.name,
+            path: '',
+            size: bytes.length,
+            bytes: bytes,
+          ),
+        ]);
+      } else {
+        final size = await photo.length();
+        _addPickedFiles([
+          AttachmentInput(name: photo.name, path: photo.path, size: size),
+        ]);
+      }
+    } catch (error, stackTrace) {
+      debugPrint('[Composer] Camera capture error: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              _localized(
+                'Không thể mở máy ảnh trên thiết bị này.',
+                'Could not open camera on this device.',
+              ),
+            ),
+          ),
+        );
     } finally {
       if (mounted) setState(() => _isPicking = false);
     }
@@ -326,31 +502,6 @@ class ComposerState extends State<Composer> {
     setState(() => _selectedFiles.removeAt(index));
   }
 
-  void _applyShortcut(PromptShortcut shortcut) {
-    final current = _controller.text.trim();
-    if (shortcut.template.contains('{{input}}') && current.isEmpty) {
-      // Pre-fill command prefix so user can type topic before sending.
-      final text = '${shortcut.trigger} ';
-      _controller.value = TextEditingValue(
-        text: text,
-        selection: TextSelection.collapsed(offset: text.length),
-      );
-      _focusNode.requestFocus();
-      return;
-    }
-    final isVi = Localizations.localeOf(context).languageCode == 'vi';
-    final expanded = CustomShortcutsService.applyLocalized(
-      shortcut,
-      current,
-      isVi: isVi,
-    );
-    _controller.value = TextEditingValue(
-      text: expanded,
-      selection: TextSelection.collapsed(offset: expanded.length),
-    );
-    _focusNode.requestFocus();
-  }
-
   void _submit() {
     if (!_canSubmit) return;
 
@@ -382,6 +533,96 @@ class ComposerState extends State<Composer> {
     widget.onSend(submission);
   }
 
+  Widget _buildTriggerPopup(BuildContext context, _ActiveTrigger trigger) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+
+    if (trigger.kind == _TriggerKind.slashShortcut) {
+      final matches = widget.promptShortcuts
+          .where((s) {
+            if (!s.enabled) return false;
+            if (trigger.query.isEmpty) return true;
+            final trig = s.trigger.toLowerCase().replaceFirst('/', '');
+            final title = CustomShortcutsService.displayTitle(
+              s,
+              isVi: isVi,
+            ).toLowerCase();
+            return trig.contains(trigger.query) ||
+                title.contains(trigger.query);
+          })
+          .take(6)
+          .toList(growable: false);
+
+      if (matches.isEmpty) return const SizedBox.shrink();
+
+      return _SuggestionCard(
+        key: const ValueKey('composer-slash-popup'),
+        colors: colors,
+        children: [
+          for (final shortcut in matches)
+            ListTile(
+              dense: true,
+              leading: Icon(
+                Icons.bolt_rounded,
+                size: 18,
+                color: colors.primary,
+              ),
+              title: Text(
+                shortcut.trigger,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                CustomShortcutsService.displayTitle(shortcut, isVi: isVi),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11.5),
+              ),
+              onTap: () => _applyShortcutSuggestion(trigger, shortcut),
+            ),
+        ],
+      );
+    }
+
+    // ATL tag popup (Dev Mode only).
+    final tagMatches = widget.availableAtlTags
+        .where((tag) {
+          if (trigger.query.isEmpty) return true;
+          return tag.toLowerCase().contains(trigger.query);
+        })
+        .take(8)
+        .toList(growable: false);
+
+    if (tagMatches.isEmpty) return const SizedBox.shrink();
+
+    return _SuggestionCard(
+      key: const ValueKey('composer-atl-popup'),
+      colors: colors,
+      children: [
+        for (final tag in tagMatches)
+          ListTile(
+            dense: true,
+            leading: Icon(
+              Icons.sell_outlined,
+              size: 17,
+              color: colors.primary,
+            ),
+            title: Text(
+              tag,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            onTap: () => _applyAtlSuggestion(trigger, tag),
+          ),
+      ],
+    );
+  }
+
   @override
   void dispose() {
     _controller.removeListener(_onChanged);
@@ -397,6 +638,11 @@ class ComposerState extends State<Composer> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final showDesktopHint = AppBreakpoints.supportsDesktopShortcuts(context);
+    final activeTrigger = _detectActiveTrigger();
+    final hasAiOverrides = widget.generationConfig.hasOverrides;
+    const tempAmber = Color(0xFFD97706);
+    final isDark = theme.brightness == Brightness.dark;
+    final accentColor = widget.isTemporaryChat ? tempAmber : colors.primary;
 
     return SafeArea(
       top: false,
@@ -410,76 +656,8 @@ class ComposerState extends State<Composer> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (widget.promptShortcuts.any((s) => s.enabled && s.pinnedToBar) ||
-                    widget.onTogglePreferPaid != null) ...[
-                  Builder(
-                    builder: (context) {
-                      final isVi =
-                          Localizations.localeOf(context).languageCode == 'vi';
-                      return SizedBox(
-                        height: 32,
-                        child: ListView(
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            if (widget.onTogglePreferPaid != null)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: FilterChip(
-                                  visualDensity: VisualDensity.compact,
-                                  side: BorderSide.none,
-                                  backgroundColor:
-                                      colors.surfaceContainerHighest.withValues(
-                                        alpha: 0.55,
-                                      ),
-                                  avatar: Icon(
-                                    widget.preferPaidSlot
-                                        ? Icons.verified_user_rounded
-                                        : Icons.shield_outlined,
-                                    size: 14,
-                                  ),
-                                  label: Text(
-                                    isVi
-                                        ? (widget.preferPaidSlot
-                                              ? 'Key trả phí'
-                                              : 'Tự động key')
-                                        : (widget.preferPaidSlot
-                                              ? 'Paid Key'
-                                              : 'Auto Key'),
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                  selected: widget.preferPaidSlot,
-                                  onSelected: widget.enabled
-                                      ? widget.onTogglePreferPaid
-                                      : null,
-                                ),
-                              ),
-                            for (final shortcut in widget.promptShortcuts.where(
-                              (s) => s.enabled && s.pinnedToBar,
-                            ))
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ActionChip(
-                                  visualDensity: VisualDensity.compact,
-                                  side: BorderSide.none,
-                                  backgroundColor:
-                                      colors.surfaceContainerHighest.withValues(
-                                        alpha: 0.45,
-                                      ),
-                                  label: Text(
-                                    '${shortcut.trigger} · ${CustomShortcutsService.displayTitle(shortcut, isVi: isVi)}',
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                  onPressed:
-                                      widget.enabled && !widget.isGenerating
-                                      ? () => _applyShortcut(shortcut)
-                                      : null,
-                                ),
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                if (activeTrigger != null) ...[
+                  _buildTriggerPopup(context, activeTrigger),
                   const SizedBox(height: 6),
                 ],
                 if (_selectedFiles.isNotEmpty) ...[
@@ -503,22 +681,33 @@ class ComposerState extends State<Composer> {
                   const SizedBox(height: 8),
                 ],
                 Container(
+                  key: const ValueKey('composer-container'),
                   padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
                   decoration: BoxDecoration(
-                    color: colors.surface,
+                    color: widget.isTemporaryChat
+                        ? Color.alphaBlend(
+                            tempAmber.withValues(alpha: isDark ? 0.08 : 0.045),
+                            colors.surface,
+                          )
+                        : colors.surface,
                     borderRadius: BorderRadius.circular(22),
                     border: Border.all(
-                      color: _focusNode.hasFocus
-                          ? colors.primary.withValues(alpha: 0.75)
-                          : colors.outlineVariant,
+                      color: widget.isTemporaryChat
+                          ? tempAmber.withValues(
+                              alpha: _focusNode.hasFocus ? 0.9 : 0.6,
+                            )
+                          : (_focusNode.hasFocus
+                                ? colors.primary.withValues(alpha: 0.75)
+                                : colors.outlineVariant),
+                      width: widget.isTemporaryChat ? 1.4 : 1.0,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(
-                          alpha: theme.brightness == Brightness.dark
-                              ? 0.12
-                              : 0.045,
-                        ),
+                        color: widget.isTemporaryChat
+                            ? tempAmber.withValues(alpha: isDark ? 0.16 : 0.1)
+                            : Colors.black.withValues(
+                                alpha: isDark ? 0.12 : 0.045,
+                              ),
                         blurRadius: 18,
                         offset: const Offset(0, 5),
                       ),
@@ -530,6 +719,7 @@ class ComposerState extends State<Composer> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         IconButton(
+                          key: const ValueKey('composer-attach-btn'),
                           tooltip: l10n.addAttachment,
                           onPressed:
                               widget.enabled &&
@@ -550,27 +740,29 @@ class ComposerState extends State<Composer> {
                             foregroundColor: colors.onSurfaceVariant,
                           ),
                         ),
-                        if (widget.availableAtlTags.isNotEmpty)
-                          PopupMenuButton<String>(
-                            tooltip: l10n.atlTagsHelper,
-                            enabled: widget.enabled && !widget.isGenerating,
-                            icon: Icon(
-                              Icons.sell_outlined,
-                              size: 19,
-                              color: colors.onSurfaceVariant,
+                        if (widget.onOpenAiControls != null)
+                          IconButton(
+                            key: const ValueKey('composer-ai-controls-btn'),
+                            tooltip: _localized('Điều chỉnh AI', 'AI Controls'),
+                            onPressed: widget.enabled && !widget.isGenerating
+                                ? widget.onOpenAiControls
+                                : null,
+                            icon: Badge(
+                              isLabelVisible: hasAiOverrides,
+                              smallSize: 7,
+                              backgroundColor: colors.primary,
+                              child: Icon(
+                                Icons.tune_rounded,
+                                size: 20,
+                                color: hasAiOverrides
+                                    ? colors.primary
+                                    : colors.onSurfaceVariant,
+                              ),
                             ),
-                            onSelected: _insertAtlTag,
-                            itemBuilder: (_) => widget.availableAtlTags
-                                .map(
-                                  (tag) => PopupMenuItem<String>(
-                                    value: tag,
-                                    child: Text(tag),
-                                  ),
-                                )
-                                .toList(),
                           ),
                         Expanded(
                           child: TextField(
+                            key: const ValueKey('composer-input'),
                             controller: _controller,
                             focusNode: _focusNode,
                             minLines: 1,
@@ -579,7 +771,12 @@ class ComposerState extends State<Composer> {
                             keyboardType: TextInputType.multiline,
                             textInputAction: TextInputAction.newline,
                             decoration: InputDecoration(
-                              hintText: l10n.messagePlaceholder,
+                              hintText: widget.isTemporaryChat
+                                  ? _localized(
+                                      'Nhắn tin tạm thời cho Alpha...',
+                                      'Message Alpha temporarily...',
+                                    )
+                                  : l10n.messagePlaceholder,
                               filled: false,
                               border: InputBorder.none,
                               enabledBorder: InputBorder.none,
@@ -609,10 +806,12 @@ class ComposerState extends State<Composer> {
                             style: IconButton.styleFrom(
                               backgroundColor: widget.isGenerating
                                   ? colors.error
-                                  : colors.primary,
+                                  : accentColor,
                               foregroundColor: widget.isGenerating
                                   ? colors.onError
-                                  : colors.onPrimary,
+                                  : (widget.isTemporaryChat
+                                        ? Colors.white
+                                        : colors.onPrimary),
                               disabledBackgroundColor:
                                   colors.surfaceContainerHighest,
                               disabledForegroundColor: colors.onSurfaceVariant,
@@ -641,6 +840,40 @@ class ComposerState extends State<Composer> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SuggestionCard extends StatelessWidget {
+  final ColorScheme colors;
+  final List<Widget> children;
+
+  const _SuggestionCard({
+    super.key,
+    required this.colors,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 220),
+      child: Material(
+        color: colors.surface,
+        elevation: 6,
+        shadowColor: Colors.black26,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: children,
           ),
         ),
       ),

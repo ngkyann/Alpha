@@ -516,10 +516,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelCategoryOther => 'Other';
 
   @override
-  String get shortcutFile => 'File – Add File';
+  String get shortcutPalette => 'Command Palette – Search & Actions';
 
   @override
-  String get shortcutSearch => 'Search – Search Messages';
+  String get shortcutFile => 'File – Upload File';
+
+  @override
+  String get shortcutSearch => 'Search – Find Messages';
 
   @override
   String get shortcutNew => 'New – New Conversation';
@@ -537,7 +540,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutStop => 'Stop Generation';
 
   @override
-  String get shortcutBranch => 'Branch – Branch Conversation';
+  String get shortcutBranch => 'Branch – Branch from Last Prompt';
 
   @override
   String get shortcutCompress => 'Compress – Compress Context';
@@ -564,20 +567,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get addApiKey => 'Add API Key';
-
-  @override
-  String get batchImportKeys => 'Import Multiple Keys';
-
-  @override
-  String get batchImportHint => 'Paste one API key per line';
-
-  @override
-  String get batchImportPreview => 'Detected Keys Preview';
-
-  @override
-  String importSelectedKeys(Object count) {
-    return 'Import $count Keys';
-  }
 
   @override
   String get provider => 'Provider';

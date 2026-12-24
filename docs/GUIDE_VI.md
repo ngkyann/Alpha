@@ -14,35 +14,32 @@ Nếu bạn chưa từng có API Key, nên bắt đầu với **Google Gemini** 
    - Bấm **"Mở trang lấy Key"** → đăng nhập bằng tài khoản Google/GitHub.
    - Bấm **Create API Key** và sao chép chuỗi key.
    - Quay lại Alpha, bấm **"Dán Key ngay"** → dán chuỗi key vào → bấm **Lưu**. Alpha tự nhận diện nhà cung cấp và tự điền sẵn endpoint chuẩn, **không cần nhập URL**.
-4. Nếu bạn có nhiều key (VD: 2–3 key Gemini hoặc vừa có Gemini + OpenRouter + Groq), bấm **"Nhập nhiều API Key"** và dán mỗi key một dòng để xoay vòng tự động khi hết lượt miễn phí.
+4. Nếu bạn có nhiều key (VD: 2–3 key Gemini hoặc vừa có Gemini + OpenRouter + Groq), bấm **"Thêm API key"** để thêm từng key vào **Ngăn 1** hoặc **Ngăn 2 (chỉ Paid)** nhằm xoay vòng tự động khi hết lượt miễn phí.
 
 ---
 
 ## Phần 2: AI Local Điều Phối & Bảng Thống Kê P/P
 
-- **Vai trò của AI Local (`Qwen3-0.6B`):** Không chỉ dùng để chat offline, khi bạn để chế độ **Auto**, AI Local (kết hợp phân tích nhanh) sẽ tự động đọc câu hỏi của bạn để xác định:
+- **Vai trò của AI Local (`Alpha AI`):** Không chỉ dùng để chat offline (trên Android, iOS, Windows, Linux, macOS; bản Web không dùng model `.gguf`), khi bạn để chế độ **Auto**, AI Local (kết hợp phân tích nhanh) sẽ tự động đọc câu hỏi của bạn để xác định:
   - Đây là câu hỏi **Coding**, **Reasoning (suy luận sâu)**, **Summarization (tóm tắt)**, **Vision (có ảnh)** hay **Quick Chat**?
   - Skill `SKILL.md` nào và ký ức (`ai-memory`) nào cần kích hoạt?
   - Model nào trong toàn bộ các API Key bạn đang có đạt điểm **P/P (Performance / Price)** cao nhất cho đúng yêu cầu đó?
 - **Xem Bảng Thống Kê P/P:**
-  - Mở thanh bên (**Sidebar**) → chọn **Thống kê model & P/P** (hoặc bấm biểu tượng biểu đồ trên thanh tiêu đề).
+  - Bật **Dev Mode** trong **Cài đặt → Chế độ làm việc**, sau đó chọn **Thống kê model & P/P** ngay trong Cài đặt.
   - Bạn có thể gõ thử một câu prompt mẫu vào ô **"Thử đánh giá P/P"** để xem AI Local chấm điểm `0–100` (hạng `S / A / B / C`) và lý do chọn model cho từng provider.
 
 ---
 
-## Phần 3: Tích Hợp Claude Skills (`SKILL.md`) & AI Memory
+## Phần 3: Tích Hợp Skills (`SKILL.md`), Duyệt Web Realtime & AI Memory
 
 Alpha sử dụng chung chuẩn **`SKILL.md` của Claude** (phần đầu là YAML `---`, phần dưới là hướng dẫn Markdown).
 
-1. Mở **Sidebar** → chọn **Skills** (hoặc bấm biểu tượng mảnh ghép trên thanh tiêu đề).
-2. **4 Skill tích hợp sẵn:**
-   - `spec-kit`: Lập đặc tả & lộ trình kỹ thuật bài bản (`Spec → Plan → Tasks`).
-   - `ai-memory`: Ghi nhớ sở thích, tech stack và ngữ cảnh dự án xuyên suốt các cuộc trò chuyện.
-   - `graphiti-context`: Lưu các mối quan hệ thực thể (VD: `User —[uses]→ Flutter`).
-   - `find-skills`: Hỗ trợ tìm và định dạng kỹ năng `SKILL.md` mới.
+1. Mở **Sidebar** → chọn **Skills**.
+2. **Skill mặc định tích hợp sẵn:** chỉ **`find-skills`** (hỗ trợ tìm & cài skill thật qua công cụ agent). Các kỹ năng gợi ý khác (`spec-kit`, `ai-memory`, `graphiti-context`, `graphify`) nằm sẵn trong tab **Khám phá skills** để bạn cài khi cần.
 3. **Cách tự động tìm & tải skill từ GitHub:**
-   - Chuyển sang tab **Tìm & Tải (GitHub)**.
-   - Gõ từ khóa (VD: `flutter`, `code-review`, `memory`, `spec`) rồi bấm **Tìm**, hoặc dán trực tiếp link repo GitHub / link raw `SKILL.md` rồi bấm **Tải từ URL**.
+   - Chuyển sang tab **Khám phá skills**.
+   - Gõ từ khóa (VD: `graphify`, `flutter`, `code-review`, `memory`, `spec`) rồi bấm **Tìm**, hoặc dán trực tiếp link repo GitHub / link raw `SKILL.md` rồi bấm **Tải từ URL**.
+   - Có thể xuất/nhập kỹ năng bằng tệp `.md` hoặc `.json` ngay trên thanh tiêu đề **Skills**.
    - Bấm **Tải & Cài** → Skill sẽ tự hoạt động khi gặp từ khóa hoặc khi bạn gõ `/tên-skill` trong ô chat!
 
 ---

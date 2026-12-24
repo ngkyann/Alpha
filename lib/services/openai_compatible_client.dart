@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../core/constants.dart';
+import '../models/ai_generation_config.dart';
 import '../models/ai_provider_preset.dart';
 import '../models/attachment.dart';
 import '../models/chat_message.dart';
@@ -160,7 +161,9 @@ class OpenAiCompatibleClient implements AiClient {
   Stream<String> sendStream(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) async* {
+    final cfg = generationConfig?.normalized();
     final normalizedBase = ProviderRegistry.normalizeOpenAiBaseUrl(baseUrl);
     if (normalizedBase.isEmpty) {
       throw AiProviderException(
@@ -199,35 +202,67 @@ class OpenAiCompatibleClient implements AiClient {
       ...preset.buildHeaders(apiKey: apiKey),
     };
 
-    final uri = Uri.parse('$normalizedBase/chat/completions');
-    final request = http.Request('POST', uri)
-      ..headers.addAll(headers)
-      ..body = jsonEncode({
-        'model': model,
+    final wantsWebSearch = cfg?.webSearchMode == true;
+    final useOpenRouterOnline =
+        wantsWebSearch &&
+        providerId == ProviderRegistry.openrouterId &&
+        !model.endsWith(':online');
+    final useOpenAiWebSearch =
+        wantsWebSearch && providerId == ProviderRegistry.openaiId;
+
+    Map<String, dynamic> buildBody({required bool withWebSearch}) {
+      return <String, dynamic>{
+        'model': withWebSearch && useOpenRouterOnline
+            ? '$model:online'
+            : model,
         'messages': payloadMessages,
         'stream': true,
-      });
+        if (withWebSearch && useOpenAiWebSearch)
+          'web_search_options': const <String, dynamic>{},
+        if (cfg?.temperature != null) 'temperature': cfg!.temperature,
+        if (cfg?.topP != null) 'top_p': cfg!.topP,
+        if (cfg?.maxOutputTokens != null) 'max_tokens': cfg!.maxOutputTokens,
+      };
+    }
 
+    final uri = Uri.parse('$normalizedBase/chat/completions');
     final client = _injectedClient ?? http.Client();
     final ownsClient = _injectedClient == null;
     var openedReasoningBlock = false;
     var closedReasoningBlock = false;
 
     try {
-      final sendFuture = client.send(request);
-      final streamedResponse = firstChunkTimeout != null
-          ? await sendFuture.timeout(
-              firstChunkTimeout!,
-              onTimeout: () => throw AiRequestTimeoutException(
-                message:
-                    'Model $model không phản hồi trong ${firstChunkTimeout!.inSeconds} giây.',
-                timeout: firstChunkTimeout!,
-                providerId: providerId,
-                modelId: model,
-                keyId: keyId,
-              ),
-            )
-          : await sendFuture;
+      Future<http.StreamedResponse> dispatch({required bool withWebSearch}) {
+        final req = http.Request('POST', uri)
+          ..headers.addAll(headers)
+          ..body = jsonEncode(buildBody(withWebSearch: withWebSearch));
+        final sendFuture = client.send(req);
+        return firstChunkTimeout != null
+            ? sendFuture.timeout(
+                firstChunkTimeout!,
+                onTimeout: () => throw AiRequestTimeoutException(
+                  message:
+                      'Model $model không phản hồi trong ${firstChunkTimeout!.inSeconds} giây.',
+                  timeout: firstChunkTimeout!,
+                  providerId: providerId,
+                  modelId: model,
+                  keyId: keyId,
+                ),
+              )
+            : sendFuture;
+      }
+
+      var streamedResponse = await dispatch(
+        withWebSearch: useOpenRouterOnline || useOpenAiWebSearch,
+      );
+
+      // Safe fallback when a provider/model rejects native web search parameters.
+      if ((useOpenRouterOnline || useOpenAiWebSearch) &&
+          (streamedResponse.statusCode == 400 ||
+              streamedResponse.statusCode == 404)) {
+        await streamedResponse.stream.drain<void>();
+        streamedResponse = await dispatch(withWebSearch: false);
+      }
 
       if (streamedResponse.statusCode < 200 ||
           streamedResponse.statusCode >= 300) {

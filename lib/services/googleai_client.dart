@@ -4,6 +4,7 @@ import 'dart:collection';
 import 'package:googleai_dart/googleai_dart.dart' hide File;
 
 import '../core/constants.dart';
+import '../models/ai_generation_config.dart';
 import '../models/attachment.dart';
 import '../models/chat_message.dart';
 import '../platform/file_bridge.dart';
@@ -148,7 +149,9 @@ class GoogleAiClient implements AiClient {
   Stream<String> sendStream(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) async* {
+    final cfg = generationConfig?.normalized();
     final contents = <Content>[];
     for (final message in messages) {
       final content = await _buildContent(message);
@@ -167,21 +170,33 @@ class GoogleAiClient implements AiClient {
         ? Content(parts: [Part.text(systemPrompt.trim())])
         : null;
 
-    final responseStream = _client.models.streamGenerateContent(
-      model: model,
-      request: GenerateContentRequest(
-        contents: contents,
-        systemInstruction: systemInstruction,
-        generationConfig: GenerationConfig(),
-      ),
+    final useGoogleSearch = cfg?.webSearchMode == true;
+
+    Stream<GenerateContentResponse> openStream({required bool withSearch}) {
+      return _client.models.streamGenerateContent(
+        model: model,
+        request: GenerateContentRequest(
+          contents: contents,
+          systemInstruction: systemInstruction,
+          tools: withSearch ? const [Tool(googleSearch: GoogleSearch())] : null,
+          generationConfig: GenerationConfig(
+            temperature: cfg?.temperature,
+            topP: cfg?.topP,
+            topK: cfg?.topK,
+            maxOutputTokens: cfg?.maxOutputTokens,
+          ),
+        ),
+      );
+    }
+
+    var searchFallbackUsed = false;
+    var responseStream = openStream(withSearch: useGoogleSearch);
+    var iterator = StreamIterator<String>(
+      responseStream
+          .map((response) => response.text)
+          .where((text) => text != null && text.isNotEmpty)
+          .cast<String>(),
     );
-
-    final textStream = responseStream
-        .map((response) => response.text)
-        .where((text) => text != null && text.isNotEmpty)
-        .cast<String>();
-
-    final iterator = StreamIterator<String>(textStream);
 
     var receivedFirstChunk = false;
 
@@ -191,26 +206,50 @@ class GoogleAiClient implements AiClient {
             ? idleTimeout
             : firstChunkTimeout;
 
-        final bool hasNext;
+        bool hasNext;
+        try {
+          if (timeout != null) {
+            hasNext = await iterator.moveNext().timeout(
+              timeout,
+              onTimeout: () {
+                final isFirstChunk = !receivedFirstChunk;
 
-        if (timeout != null) {
-          hasNext = await iterator.moveNext().timeout(
-            timeout,
-            onTimeout: () {
-              final isFirstChunk = !receivedFirstChunk;
-
-              throw AiRequestTimeoutException(
-                message: isFirstChunk
-                    ? 'Model $model không phản hồi trong '
-                          '${timeout.inSeconds} giây.'
-                    : 'Model $model không gửi dữ liệu mới trong '
-                          '${timeout.inSeconds} giây.',
-                timeout: timeout,
-              );
-            },
+                throw AiRequestTimeoutException(
+                  message: isFirstChunk
+                      ? 'Model $model không phản hồi trong '
+                            '${timeout.inSeconds} giây.'
+                      : 'Model $model không gửi dữ liệu mới trong '
+                            '${timeout.inSeconds} giây.',
+                  timeout: timeout,
+                );
+              },
+            );
+          } else {
+            hasNext = await iterator.moveNext();
+          }
+        } catch (error) {
+          final msg = error.toString().toLowerCase();
+          final looksUnsupportedTool =
+              useGoogleSearch &&
+              !receivedFirstChunk &&
+              !searchFallbackUsed &&
+              (msg.contains('400') ||
+                  msg.contains('tool') ||
+                  msg.contains('search') ||
+                  msg.contains('grounding') ||
+                  msg.contains('unsupported') ||
+                  msg.contains('invalid'));
+          if (!looksUnsupportedTool) rethrow;
+          searchFallbackUsed = true;
+          await iterator.cancel();
+          responseStream = openStream(withSearch: false);
+          iterator = StreamIterator<String>(
+            responseStream
+                .map((response) => response.text)
+                .where((text) => text != null && text.isNotEmpty)
+                .cast<String>(),
           );
-        } else {
-          hasNext = await iterator.moveNext();
+          continue;
         }
 
         if (!hasNext) break;

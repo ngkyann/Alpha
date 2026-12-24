@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../models/ai_skill.dart';
@@ -164,6 +168,101 @@ tags: ["custom"]
     controller.dispose();
   }
 
+  Future<void> _exportAllSkills() async {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    try {
+      final jsonStr = _skillService.exportAllSkillsJson(_installed);
+      final bytes = utf8.encode(jsonStr);
+      final saved = await FilePicker.saveFile(
+        dialogTitle: isVi ? 'Xuất tất cả skills (.json)' : 'Export All Skills',
+        fileName: 'alpha_skills_bundle.json',
+        bytes: bytes,
+        mimeType: 'application/json',
+      );
+      if (!mounted) return;
+      if (saved != null || kIsWeb) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isVi
+                  ? 'Đã xuất ${_installed.length} skill ra JSON!'
+                  : 'Exported ${_installed.length} skills to JSON!',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
+  Future<void> _exportSingleSkill(AiSkill skill) async {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    try {
+      final bytes = utf8.encode(_skillService.exportSkillMarkdown(skill));
+      final saved = await FilePicker.saveFile(
+        dialogTitle: isVi ? 'Xuất SKILL.md' : 'Export SKILL.md',
+        fileName: '${skill.slug}.md',
+        bytes: bytes,
+        mimeType: 'text/markdown',
+      );
+      if (!mounted) return;
+      if (saved != null || kIsWeb) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isVi
+                  ? 'Đã xuất "${skill.name}" (.md)'
+                  : 'Exported "${skill.name}" (.md)',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
+  Future<void> _importSkillsFile() async {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    try {
+      final file = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['md', 'markdown', 'json', 'txt'],
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty) return;
+      final content = utf8.decode(bytes, allowMalformed: true);
+      final imported = await _skillService.importSkillsFromContent(
+        content,
+        fileName: file.name,
+      );
+      await _loadAll();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isVi
+                ? 'Đã nhập ${imported.length} skill thành công!'
+                : 'Imported ${imported.length} skill(s)!',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
+    }
+  }
+
   Future<void> _viewSkillSource(AiSkill skill) async {
     await showDialog<void>(
       context: context,
@@ -192,6 +291,18 @@ tags: ["custom"]
       appBar: AppBar(
         title: const Text('Skills'),
         actions: [
+          IconButton(
+            key: const ValueKey('skills-import-btn'),
+            tooltip: isVi ? 'Nhập skills (.md / .json)' : 'Import Skills',
+            onPressed: _importSkillsFile,
+            icon: const Icon(Icons.file_upload_outlined),
+          ),
+          IconButton(
+            key: const ValueKey('skills-export-btn'),
+            tooltip: isVi ? 'Xuất tất cả skills (.json)' : 'Export All Skills',
+            onPressed: _installed.isEmpty ? null : _exportAllSkills,
+            icon: const Icon(Icons.file_download_outlined),
+          ),
           IconButton(
             tooltip: isVi ? 'Tạo SKILL.md mới' : 'Create SKILL.md',
             onPressed: _createCustomSkill,
@@ -319,6 +430,11 @@ tags: ["custom"]
                       },
                     ),
                     const Spacer(),
+                    IconButton(
+                      tooltip: isVi ? 'Xuất .md' : 'Export .md',
+                      onPressed: () => _exportSingleSkill(skill),
+                      icon: const Icon(Icons.file_download_outlined, size: 18),
+                    ),
                     TextButton.icon(
                       onPressed: () => _viewSkillSource(skill),
                       icon: const Icon(Icons.description_outlined, size: 16),

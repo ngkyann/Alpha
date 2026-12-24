@@ -23,8 +23,8 @@ abstract final class AppPolicies {
               : '100% local-first storage, zero telemetry servers, and full user control.',
         AppPolicyDocument.terms =>
           isVi
-              ? 'Phần mềm mã nguồn đóng (Closed-Source), quyền sử dụng và trách nhiệm BYOK.'
-              : 'Closed-source proprietary terms, permitted usage, and BYOK responsibility.',
+              ? 'Mã nguồn mở để kiểm chứng bảo mật & học hỏi (Source-Available), nghiêm cấm thương mại.'
+              : 'Source-Available license for security audit & learning; commercial use prohibited.',
         AppPolicyDocument.security =>
           isVi
               ? 'Phân tách 2 ngăn key, bảo vệ token cục bộ và kiểm tra model an toàn.'
@@ -80,44 +80,44 @@ You retain complete control to disable or delete any API key, remove stored memo
             ? '''
 # Điều khoản sử dụng & bản quyền — Alpha
 
-### 1. Phần mềm mã nguồn đóng
-Alpha là phần mềm **mã nguồn đóng** thuộc quyền sở hữu và bản quyền của tác giả. Hiện tại dự án **chưa công khai mã nguồn và chưa có kế hoạch mở mã nguồn trong tương lai gần**. Toàn bộ giao diện, kiến trúc điều phối, quy tắc tối ưu và tài nguyên nhị phân đi kèm đều được bảo hộ bản quyền.
+### 1. Giấy phép Source-Available nghiêm khắc
+Alpha công khai mã nguồn theo giấy phép **Source-Available (Non-Commercial Research & Security Audit License v1.0)** tại **`https://github.com/ngkyann/Alpha`** nhằm phục vụ mục đích minh bạch hóa, cho phép người dùng tự kiểm chứng tính an toàn bảo mật và học hỏi nghiên cứu cá nhân.
 
-### 2. Phạm vi sử dụng được phép
-Bạn được cấp quyền sử dụng miễn phí bản dựng chính thức của Alpha cho nhu cầu cá nhân, nghiên cứu hoặc làm việc nội bộ trên các nền tảng được hỗ trợ (Android, iOS, Web, Windows và Linux). Nghiêm cấm các hành vi dịch ngược mã nguồn, giải mã ứng dụng, trích xuất tài sản trái phép, giả mạo thương hiệu hoặc đóng gói phân phối lại sản phẩm thương mại khi chưa có chấp thuận bằng văn bản từ tác giả.
+- **Được phép:** xem mã nguồn, kiểm tra bảo mật, học hỏi, nghiên cứu cá nhân và tự biên dịch để dùng cá nhân.
+- **Nghiêm cấm:** sử dụng thương mại, phân phối lại bản sao hoặc bản chỉnh sửa, tạo sản phẩm/fork cạnh tranh, hoặc xóa ghi công tác giả (`ngkyann`) khi chưa có sự đồng ý bằng văn bản.
 
-### 3. Mô hình BYOK & trách nhiệm tài khoản
+### 2. Mô hình BYOK & trách nhiệm tài khoản
 Alpha không bán token hay cung cấp sẵn hạn mức AI miễn phí từ máy chủ riêng. Bạn tự chịu trách nhiệm quản lý API key hợp lệ của mình, theo dõi hạn mức yêu cầu (RPM/RPD), chi phí phát sinh đối với tài khoản trả phí và tuân thủ đầy đủ quy định sử dụng của từng nhà cung cấp AI.
 
-### 4. Giới hạn trách nhiệm về kết quả AI
+### 3. Giới hạn trách nhiệm về kết quả AI
 Các phản hồi do AI tạo ra, bảng chấm điểm P/P, đề xuất chọn model tự động và bản tóm tắt ngữ cảnh có thể tồn tại sai sót. Người dùng có trách nhiệm tự kiểm tra lại mã nguồn, số liệu tài chính, thông tin pháp lý, y tế hoặc nội dung quan trọng trước khi áp dụng vào môi trường thực tế.
 
-### 5. Kỹ năng mở rộng (`SKILL.md`) & cổng API cục bộ
-Khi tự thêm liên kết kỹ năng từ bên ngoài hoặc bật tính năng cổng API cục bộ cho công cụ thứ ba gọi vào (VSCode, Cursor, Python, n8n), bạn tự chịu trách nhiệm đánh giá độ an toàn của nội dung hướng dẫn và bảo vệ Bearer token cục bộ trên thiết bị.
+### 4. Kỹ năng mở rộng (`SKILL.md`), duyệt web & cổng API cục bộ
+Khi cài kỹ năng từ nguồn bên ngoài, dùng tool duyệt web realtime hoặc bật cổng API cục bộ cho công cụ thứ ba gọi vào (VSCode, Cursor, Python, n8n), bạn tự chịu trách nhiệm kiểm duyệt nội dung trước khi xác nhận cài đặt và bảo vệ Bearer token cục bộ trên thiết bị.
 
-### 6. Cập nhật & điều khoản thay đổi
-Phần mềm được cung cấp theo hiện trạng thực tế. Tác giả có quyền cập nhật tính năng, thay đổi định dạng cấu hình hoặc điều chỉnh chính sách sử dụng cho các phiên bản kế tiếp nhằm phù hợp với định hướng phát triển ứng dụng mã nguồn đóng.
+### 5. Cập nhật & điều khoản thay đổi
+Phần mềm được cung cấp theo hiện trạng thực tế ("AS-IS"). Tác giả có quyền cập nhật tính năng, thay đổi định dạng cấu hình hoặc điều chỉnh chính sách sử dụng cho các phiên bản kế tiếp.
 '''
             : '''
-# Terms of Use & Proprietary License — Alpha
+# Terms of Use & Source-Available License — Alpha
 
-### 1. Closed-Source Proprietary Software
-Alpha is **proprietary closed-source software** owned by its author. The project is **currently closed-source and has no plans to open-source its codebase in the foreseeable future**. All application binaries, UI components, orchestration logic, and bundled assets remain protected intellectual property.
+### 1. Strict Source-Available License
+Alpha's source code is published under the **Source-Available (Non-Commercial Research & Security Audit License v1.0)** at **`https://github.com/ngkyann/Alpha`** solely for transparency, independent security auditing, and personal learning/research.
 
-### 2. Permitted Use & Restrictions
-You are granted a non-exclusive, non-transferable right to run official Alpha builds for personal or internal workflow use on supported platforms (Android, iOS, Web, Windows, and Linux). Reverse engineering, decompiling, disassembling, removing attribution, or redistributing modified builds commercially without written authorization is strictly prohibited.
+- **Permitted:** reading source code, verifying security claims, personal study, research, and building from source for personal use.
+- **Prohibited:** commercial use, redistribution of unmodified or modified copies, creating competing forks/products, or removing author attribution (`ngkyann`) without prior written consent.
 
-### 3. BYOK Responsibility
+### 2. BYOK Responsibility
 Alpha does not sell tokens or proxy credits. You remain solely responsible for securing your API keys, monitoring rate limits and billing on paid provider tiers, and complying with each third-party provider's terms of service.
 
-### 4. AI Output Disclaimer
+### 3. AI Output Disclaimer
 Model responses, automated routing decisions, P/P scores, and compressed context summaries may contain inaccuracies. You should independently review generated code and critical outputs before production use or high-stakes decisions.
 
-### 5. External Skills & Local API Gateway
-When installing third-party `SKILL.md` modules or exposing Alpha's local OpenAI-compatible gateway to external tools, you are responsible for auditing imported instructions and safeguarding your local Bearer token.
+### 4. External Skills, Web Tools & Local API Gateway
+When installing third-party `SKILL.md` modules (always gated behind confirmation), running live web search tools, or exposing Alpha's local OpenAI-compatible gateway to external tools, you are responsible for auditing instructions and safeguarding your local Bearer token.
 
-### 6. Warranty & Updates
-Alpha is provided "AS-IS" without express or implied warranties. Feature updates and policy revisions may ship in future releases in accordance with closed-source product maintenance.
+### 5. Warranty & Updates
+Alpha is provided "AS-IS" without express or implied warranties. Feature updates and policy revisions may ship in future releases.
 ''';
       case AppPolicyDocument.security:
         return isVi

@@ -3,13 +3,14 @@
 /// ===========================================
 library;
 
+import '../models/ai_generation_config.dart';
 import 'app_version.dart';
 
 class AppConstants {
   AppConstants._();
 
   static const String appName = 'Alpha';
-  static const String appVersion = AppVersion.version;
+  static String get appVersion => AppVersion.version;
 }
 
 /// ===========================================
@@ -32,12 +33,24 @@ class PreferenceKeys {
   static const String autoRecallEnabled = 'alpha_auto_recall_enabled_v1';
   static const String autoBranchEnabled = 'alpha_auto_branch_enabled_v1';
   static const String customPromptShortcuts = 'alpha_custom_prompt_shortcuts_v1';
+  static const String workMode = 'alpha_work_mode_v1';
+
+  static const String customLocalModelPath = 'alpha_custom_local_model_path_v1';
+  static const String customLocalModelName = 'alpha_custom_local_model_name_v1';
+
+  static const String bubbleEnabled = 'alpha_bubble_enabled_v1';
+  static const String bubbleAutoTuckSeconds = 'alpha_bubble_auto_tuck_sec_v1';
+  static const String wakeWordEnabled = 'alpha_wake_word_enabled_v1';
+  static const String wakeWordPhrase = 'alpha_wake_word_phrase_v1';
+  static const String wakeWordAutoListenPrompt =
+      'alpha_wake_word_auto_listen_v1';
 
   static const String appThemeMode = 'app_theme_mode';
   static const String appFontScale = 'alpha_font_scale_v1';
 
   static const String atlVersion = 'atl_version';
   static const String atlRules = 'atl_rules';
+  static const String atlAutoUpdateEnabled = 'alpha_atl_auto_update_v1';
 
   static const String appLanguage = 'app_language';
 }
@@ -65,7 +78,45 @@ class AtlConstants {
 class AiConstants {
   AiConstants._();
 
-  static const Duration manualFirstChunkTimeout = Duration(seconds: 10);
+  static const Duration manualFirstChunkTimeout = Duration(seconds: 30);
+
+  /// Computes a dynamic first-chunk timeout based on model tier, local execution,
+  /// reasoning mode, and web search grounding.
+  static Duration resolveFirstChunkTimeout({
+    required String modelId,
+    String? providerId,
+    bool isLocal = false,
+    AiGenerationConfig? generationConfig,
+  }) {
+    final normalizedProvider = (providerId ?? '').trim().toLowerCase();
+    if (isLocal ||
+        normalizedProvider == 'local' ||
+        normalizedProvider == 'ollama') {
+      return const Duration(seconds: 120);
+    }
+
+    final lower = modelId.trim().toLowerCase();
+    final isReasoningOrLarge = RegExp(
+      r'(^|[-_/:.\s])(r1|o1|o3|o4|qwq|thinking|reasoner|reasoning|opus|pro|70b|72b|120b|235b|405b|671b)($|[-_/:.\s])',
+    ).hasMatch(lower);
+    final isFastTier = RegExp(
+      r'(^|[-_/:.\s])(lite|flash|mini|haiku|nano|small|instant|turbo|8b|7b|3b)($|[-_/:.\s])',
+    ).hasMatch(lower);
+
+    var seconds = isReasoningOrLarge
+        ? 75
+        : isFastTier
+        ? 15
+        : 30;
+
+    if (generationConfig?.reasoningMode == true && seconds < 90) {
+      seconds = 90;
+    }
+    if (generationConfig?.webSearchMode == true) {
+      seconds += 15;
+    }
+    return Duration(seconds: seconds);
+  }
 
   static const Duration idleTimeout = Duration(minutes: 1);
 
@@ -107,7 +158,21 @@ class LocalAiConstants {
 
   static const String modelFileName = 'Monitor.gguf';
 
-  static const String modelName = 'Qwen3-0.6B';
+  static const String modelName = 'Alpha AI';
+}
+
+/// ===========================================
+/// BUBBLE & WAKE WORD CONFIGURATION
+/// ===========================================
+
+class AssistantDefaults {
+  AssistantDefaults._();
+
+  static const bool bubbleEnabled = false;
+  static const int bubbleAutoTuckSeconds = 5;
+  static const bool wakeWordEnabled = false;
+  static const String wakeWordPhrase = 'Hey Alpha';
+  static const bool wakeWordAutoListenPrompt = false;
 }
 
 /// ===========================================
@@ -119,7 +184,7 @@ class DatabaseConstants {
 
   static const String databaseName = 'alpha.db';
 
-  static const int databaseVersion = 8;
+  static const int databaseVersion = 9;
 
   static const String messagesTable = 'messages';
   static const String modelStatsTable = 'model_stats';

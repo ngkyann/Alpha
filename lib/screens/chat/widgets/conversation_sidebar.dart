@@ -16,13 +16,11 @@ class ConversationSidebar extends StatefulWidget {
   final ValueChanged<Conversation> onPin;
   final ValueChanged<Conversation> onDelete;
   final VoidCallback? onClose;
-  final VoidCallback? onOpenStats;
   final VoidCallback? onOpenSkills;
-  final VoidCallback? onOpenApiBridge;
+  final VoidCallback? onOpenSettings;
   final ValueChanged<Conversation>? onExportConversation;
-  final VoidCallback? onExportAllJson;
-  final VoidCallback? onImportJson;
   final bool isDrawer;
+  final DateTime? nowOverride;
 
   const ConversationSidebar({
     super.key,
@@ -35,23 +33,23 @@ class ConversationSidebar extends StatefulWidget {
     required this.onPin,
     required this.onDelete,
     this.onClose,
-    this.onOpenStats,
     this.onOpenSkills,
-    this.onOpenApiBridge,
+    this.onOpenSettings,
     this.onExportConversation,
-    this.onExportAllJson,
-    this.onImportJson,
     this.isDrawer = true,
+    this.nowOverride,
   });
 
   @override
   State<ConversationSidebar> createState() => _ConversationSidebarState();
 }
 
+enum _SidebarTab { recent, archived, temporary }
+
 class _ConversationSidebarState extends State<ConversationSidebar> {
   final TextEditingController _searchController = TextEditingController();
 
-  bool _showArchived = false;
+  _SidebarTab _activeTab = _SidebarTab.recent;
   String _query = '';
 
   @override
@@ -60,10 +58,17 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
     super.dispose();
   }
 
+  DateTime get _now => widget.nowOverride ?? DateTime.now();
+
   List<Conversation> get _filteredConversations {
     return widget.conversations.where((conversation) {
-      if (conversation.isArchived != _showArchived) {
-        return false;
+      switch (_activeTab) {
+        case _SidebarTab.recent:
+          if (conversation.isArchived) return false;
+        case _SidebarTab.archived:
+          if (!conversation.isArchived) return false;
+        case _SidebarTab.temporary:
+          if (!conversation.isTemporary || conversation.isArchived) return false;
       }
 
       if (_query.trim().isEmpty) return true;
@@ -168,8 +173,13 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
   Widget _conversationTile(Conversation conversation) {
     final l10n = AppLocalizations.of(context);
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
     final selected = conversation.id == widget.selectedConversationId;
     final colorScheme = Theme.of(context).colorScheme;
+    final now = _now;
+    final isTemp = conversation.isTemporary;
+    final expiringSoon = isTemp && conversation.isExpiringSoonAt(now);
+    const warningAmber = Color(0xFFD97706);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -189,13 +199,21 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
             child: Row(
               children: [
                 Icon(
-                  conversation.isPinned
+                  isTemp
+                      ? (expiringSoon
+                            ? Icons.hourglass_bottom_rounded
+                            : Icons.hourglass_top_rounded)
+                      : conversation.isPinned
                       ? Icons.push_pin_outlined
                       : conversation.isBranch
                       ? Icons.call_split_rounded
                       : Icons.chat_bubble_outline,
                   size: 17,
-                  color: conversation.isBranch
+                  color: expiringSoon
+                      ? warningAmber
+                      : isTemp
+                      ? colorScheme.primary
+                      : conversation.isBranch
                       ? colorScheme.primary
                       : colorScheme.onSurfaceVariant,
                 ),
@@ -210,6 +228,31 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     ),
                   ),
                 ),
+                if (isTemp)
+                  Container(
+                    key: ValueKey('temp-badge-${conversation.id}'),
+                    margin: const EdgeInsets.only(left: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: expiringSoon
+                          ? warningAmber.withValues(alpha: 0.16)
+                          : colorScheme.primaryContainer.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      conversation.formatRemainingTimeAt(now, isVi: isVi),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: expiringSoon
+                            ? warningAmber
+                            : colorScheme.primary,
+                      ),
+                    ),
+                  ),
                 PopupMenuButton<String>(
                   tooltip: l10n.options,
                   shape: RoundedRectangleBorder(
@@ -371,10 +414,14 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: FilledButton.icon(
                 onPressed: widget.onNewChat,
-                icon: const Icon(Icons.edit_square),
+                icon: const Icon(Icons.edit_square, size: 18),
                 label: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(l10n.newConversation),
+                  child: Text(
+                    l10n.newConversation,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(44),
@@ -410,23 +457,46 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: SegmentedButton<bool>(
+              child: SegmentedButton<_SidebarTab>(
+                style: ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  padding: WidgetStateProperty.all(
+                    const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                ),
                 segments: [
                   ButtonSegment(
-                    value: false,
-                    icon: const Icon(Icons.chat_outlined),
-                    label: Text(l10n.recent),
+                    value: _SidebarTab.recent,
+                    label: Text(
+                      l10n.recent,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                   ButtonSegment(
-                    value: true,
-                    icon: const Icon(Icons.archive_outlined),
-                    label: Text(l10n.saved),
+                    value: _SidebarTab.archived,
+                    label: Text(
+                      l10n.saved,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: _SidebarTab.temporary,
+                    label: Text(
+                      isVi ? 'Tạm thời' : 'Temp',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
                   ),
                 ],
-                selected: {_showArchived},
+                selected: {_activeTab},
                 onSelectionChanged: (selection) {
                   setState(() {
-                    _showArchived = selection.first;
+                    _activeTab = selection.first;
                   });
                 },
                 showSelectedIcon: false,
@@ -440,8 +510,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         child: Text(
                           _query.isNotEmpty
                               ? l10n.noConversationSearchResult
-                              : _showArchived
+                              : _activeTab == _SidebarTab.archived
                               ? l10n.noArchivedConversations
+                              : _activeTab == _SidebarTab.temporary
+                              ? (isVi
+                                    ? 'Chưa có cuộc trò chuyện tạm thời'
+                                    : 'No temporary chats')
                               : l10n.noConversations,
                           textAlign: TextAlign.center,
                           style: Theme.of(context).textTheme.bodySmall,
@@ -455,7 +529,8 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                           _sectionTitle(l10n.pinned),
                           ...pinned.map(_conversationTile),
                         ],
-                        if (_showArchived && unpinned.isNotEmpty) ...[
+                        if (_activeTab == _SidebarTab.archived &&
+                            unpinned.isNotEmpty) ...[
                           _sectionTitle(l10n.archived),
                           ...unpinned.map(_conversationTile),
                         ] else ...[
@@ -475,29 +550,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                       ],
                     ),
             ),
-            if (widget.onOpenStats != null ||
-                widget.onOpenSkills != null ||
-                widget.onOpenApiBridge != null ||
-                widget.onImportJson != null ||
-                widget.onExportAllJson != null) ...[
+            if (widget.onOpenSkills != null || widget.onOpenSettings != null) ...[
               const Divider(height: 1),
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
                 child: Column(
                   children: [
-                    if (widget.onOpenStats != null)
-                      ListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        leading: const Icon(Icons.analytics_outlined, size: 18),
-                        title: Text(
-                          isVi ? 'Thống kê model & P/P' : 'Model Analytics & P/P',
-                        ),
-                        onTap: widget.onOpenStats,
-                      ),
                     if (widget.onOpenSkills != null)
                       ListTile(
                         dense: true,
@@ -509,54 +567,17 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         title: const Text('Skills'),
                         onTap: widget.onOpenSkills,
                       ),
-                    if (widget.onOpenApiBridge != null)
+                    if (widget.onOpenSettings != null)
                       ListTile(
+                        key: const ValueKey('sidebar-settings-btn'),
                         dense: true,
                         visualDensity: VisualDensity.compact,
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        leading: const Icon(Icons.api_rounded, size: 18),
-                        title: Text(
-                          isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
-                        ),
-                        onTap: widget.onOpenApiBridge,
-                      ),
-                    if (widget.onImportJson != null || widget.onExportAllJson != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Row(
-                          children: [
-                            if (widget.onImportJson != null)
-                              Expanded(
-                                child: TextButton.icon(
-                                  onPressed: widget.onImportJson,
-                                  icon: const Icon(
-                                    Icons.file_upload_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    isVi ? 'Nhập JSON' : 'Import JSON',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                              ),
-                            if (widget.onExportAllJson != null)
-                              Expanded(
-                                child: TextButton.icon(
-                                  onPressed: widget.onExportAllJson,
-                                  icon: const Icon(
-                                    Icons.file_download_outlined,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    isVi ? 'Xuất JSON' : 'Export JSON',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
+                        leading: const Icon(Icons.settings_outlined, size: 18),
+                        title: Text(l10n.settings),
+                        onTap: widget.onOpenSettings,
                       ),
                   ],
                 ),

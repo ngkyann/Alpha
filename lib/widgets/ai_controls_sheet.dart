@@ -1,0 +1,440 @@
+import 'package:flutter/material.dart';
+
+import '../core/responsive.dart';
+import '../l10n/app_localizations.dart';
+import '../models/ai_generation_config.dart';
+
+/// Opens the adaptive AI Controls sheet (BottomSheet on phone, Dialog on PC/tablet).
+Future<AiGenerationConfig?> showAiControlsSheet(
+  BuildContext context, {
+  required AiGenerationConfig current,
+  required bool isDevMode,
+}) {
+  final isCompact = AppBreakpoints.isCompact(context);
+  if (isCompact) {
+    return showModalBottomSheet<AiGenerationConfig>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: isDevMode ? 0.86 : 0.56,
+        child: _AiControlsBody(
+          current: current,
+          isDevMode: isDevMode,
+          isDialog: false,
+        ),
+      ),
+    );
+  }
+
+  return showDialog<AiGenerationConfig>(
+    context: context,
+    builder: (_) => Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 680),
+        child: _AiControlsBody(
+          current: current,
+          isDevMode: isDevMode,
+          isDialog: true,
+        ),
+      ),
+    ),
+  );
+}
+
+class _AiControlsBody extends StatefulWidget {
+  final AiGenerationConfig current;
+  final bool isDevMode;
+  final bool isDialog;
+
+  const _AiControlsBody({
+    required this.current,
+    required this.isDevMode,
+    required this.isDialog,
+  });
+
+  @override
+  State<_AiControlsBody> createState() => _AiControlsBodyState();
+}
+
+class _AiControlsBodyState extends State<_AiControlsBody> {
+  late AiGenerationConfig _config;
+
+  @override
+  void initState() {
+    super.initState();
+    _config = widget.current;
+  }
+
+  void _applyPreset(AiGenerationPreset preset) {
+    setState(() {
+      _config = AiGenerationConfig.fromPreset(
+        preset,
+        reasoningMode: _config.reasoningMode,
+        webSearchMode: _config.webSearchMode,
+        contextLimit: _config.contextLimit,
+        maxOutputTokens: _config.maxOutputTokens,
+      );
+    });
+  }
+
+  void _resetAll() {
+    setState(() {
+      _config = AiGenerationConfig.balanced;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final l10n = AppLocalizations.of(context);
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+
+    final presets = <(AiGenerationPreset, String, IconData)>[
+      (
+        AiGenerationPreset.balanced,
+        isVi ? 'Cân bằng' : 'Balanced',
+        Icons.balance_rounded,
+      ),
+      (
+        AiGenerationPreset.precise,
+        isVi ? 'Chính xác' : 'Precise',
+        Icons.gps_fixed_rounded,
+      ),
+      (
+        AiGenerationPreset.creative,
+        isVi ? 'Sáng tạo' : 'Creative',
+        Icons.auto_fix_high_rounded,
+      ),
+    ];
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        20,
+        widget.isDialog ? 18 : 6,
+        20,
+        widget.isDialog ? 16 : 12,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.tune_rounded, size: 20, color: colors.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isVi ? 'Điều chỉnh AI' : 'AI Controls',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              TextButton(
+                key: const ValueKey('ai-controls-reset'),
+                onPressed: _resetAll,
+                child: Text(isVi ? 'Đặt lại' : 'Reset'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    isVi ? 'Cơ bản' : 'Basic',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final (preset, label, icon) in presets)
+                        ChoiceChip(
+                          key: ValueKey('ai-preset-${preset.name}'),
+                          avatar: Icon(icon, size: 16),
+                          label: Text(label),
+                          selected: _config.preset == preset,
+                          onSelected: (_) => _applyPreset(preset),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SwitchListTile(
+                    key: const ValueKey('ai-controls-reasoning'),
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.psychology_outlined),
+                    title: Text(
+                      isVi ? 'Chế độ suy luận' : 'Reasoning Mode',
+                    ),
+                    value: _config.reasoningMode,
+                    onChanged: (value) => setState(
+                      () => _config = _config.copyWith(reasoningMode: value),
+                    ),
+                  ),
+                  SwitchListTile(
+                    key: const ValueKey('ai-controls-web-search'),
+                    contentPadding: EdgeInsets.zero,
+                    secondary: const Icon(Icons.travel_explore_rounded),
+                    title: Text(
+                      isVi ? 'Chế độ duyệt web' : 'Web Search Mode',
+                    ),
+                    value: _config.webSearchMode,
+                    onChanged: (value) => setState(
+                      () => _config = _config.copyWith(webSearchMode: value),
+                    ),
+                  ),
+                  if (widget.isDevMode) ...[
+                    const Divider(height: 22),
+                    Text(
+                      key: const ValueKey('ai-controls-advanced-header'),
+                      isVi ? 'Nâng cao' : 'Advanced',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _SliderRow(
+                      label: 'Temperature (T)',
+                      valueLabel: _config.temperature == null
+                          ? (isVi ? 'Mặc định' : 'Default')
+                          : _config.temperature!.toStringAsFixed(2),
+                      value: _config.temperature ?? 0.7,
+                      min: 0.0,
+                      max: 2.0,
+                      divisions: 40,
+                      isActive: _config.temperature != null,
+                      onChanged: (v) => setState(
+                        () => _config = _config.copyWith(
+                          preset: AiGenerationPreset.custom,
+                          temperature: double.parse(v.toStringAsFixed(2)),
+                        ),
+                      ),
+                      onClear: () => setState(
+                        () => _config = _config.copyWith(
+                          clearTemperature: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _SliderRow(
+                      label: 'Top-P (P)',
+                      valueLabel: _config.topP == null
+                          ? (isVi ? 'Mặc định' : 'Default')
+                          : _config.topP!.toStringAsFixed(2),
+                      value: _config.topP ?? 0.9,
+                      min: 0.0,
+                      max: 1.0,
+                      divisions: 20,
+                      isActive: _config.topP != null,
+                      onChanged: (v) => setState(
+                        () => _config = _config.copyWith(
+                          preset: AiGenerationPreset.custom,
+                          topP: double.parse(v.toStringAsFixed(2)),
+                        ),
+                      ),
+                      onClear: () => setState(
+                        () => _config = _config.copyWith(clearTopP: true),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _SliderRow(
+                      label: 'Top-K (K)',
+                      valueLabel: _config.topK == null
+                          ? (isVi ? 'Mặc định' : 'Default')
+                          : '${_config.topK}',
+                      value: (_config.topK ?? 40).toDouble(),
+                      min: 1,
+                      max: 100,
+                      divisions: 99,
+                      isActive: _config.topK != null,
+                      onChanged: (v) => setState(
+                        () => _config = _config.copyWith(
+                          preset: AiGenerationPreset.custom,
+                          topK: v.round(),
+                        ),
+                      ),
+                      onClear: () => setState(
+                        () => _config = _config.copyWith(clearTopK: true),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      isVi ? 'Max output tokens' : 'Max Output Tokens',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: Text(isVi ? 'Mặc định' : 'Default'),
+                          selected: _config.maxOutputTokens == null,
+                          onSelected: (_) => setState(
+                            () => _config = _config.copyWith(
+                              clearMaxOutputTokens: true,
+                            ),
+                          ),
+                        ),
+                        for (final tokens in const [512, 1024, 2048, 4096, 8192])
+                          ChoiceChip(
+                            label: Text('$tokens'),
+                            selected: _config.maxOutputTokens == tokens,
+                            onSelected: (_) => setState(
+                              () => _config = _config.copyWith(
+                                preset: AiGenerationPreset.custom,
+                                maxOutputTokens: tokens,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      isVi ? 'Giới hạn ngữ cảnh' : 'Context Limit',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: Text(isVi ? 'Mặc định' : 'Default'),
+                          selected: _config.contextLimit == null,
+                          onSelected: (_) => setState(
+                            () => _config = _config.copyWith(
+                              clearContextLimit: true,
+                            ),
+                          ),
+                        ),
+                        for (final (limit, label) in const [
+                          (8192, '8K'),
+                          (16384, '16K'),
+                          (32768, '32K'),
+                          (65536, '64K'),
+                          (131072, '128K'),
+                        ])
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: _config.contextLimit == limit,
+                            onSelected: (_) => setState(
+                              () => _config = _config.copyWith(
+                                preset: AiGenerationPreset.custom,
+                                contextLimit: limit,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(l10n.cancel),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                key: const ValueKey('ai-controls-apply'),
+                onPressed: () => Navigator.pop(context, _config.normalized()),
+                child: Text(l10n.apply),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SliderRow extends StatelessWidget {
+  final String label;
+  final String valueLabel;
+  final double value;
+  final double min;
+  final double max;
+  final int divisions;
+  final bool isActive;
+  final ValueChanged<double> onChanged;
+  final VoidCallback onClear;
+
+  const _SliderRow({
+    required this.label,
+    required this.valueLabel,
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.divisions,
+    required this.isActive,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              valueLabel,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (isActive)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                tooltip: Localizations.localeOf(context).languageCode == 'vi'
+                    ? 'Về mặc định'
+                    : 'Reset',
+                icon: const Icon(Icons.close_rounded, size: 16),
+                onPressed: onClear,
+              ),
+          ],
+        ),
+        Slider(
+          value: value.clamp(min, max).toDouble(),
+          min: min,
+          max: max,
+          divisions: divisions,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+}

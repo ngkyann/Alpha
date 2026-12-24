@@ -66,11 +66,11 @@ void main() {
     expect(find.text('OpenRouter'), findsOneWidget);
     expect(find.text('Slot 1 • General'), findsOneWidget);
 
-    // Open Policies tab in Master-Detail Settings and verify Closed-Source notice + Privacy Policy.
-    await tester.tap(find.text('Policies'));
+    // Open Policies tab in vertical drill-down Settings.
+    await tester.tap(find.byKey(const ValueKey('settings-nav-policies')));
     await tester.pumpAndSettle();
-    expect(find.text('Closed-Source'), findsOneWidget);
-    expect(find.textContaining('no plans to open-source'), findsOneWidget);
+    expect(find.textContaining('Source-Available'), findsWidgets);
+    expect(find.text('https://github.com/ngkyann/Alpha'), findsOneWidget);
     await tester.tap(find.text('Privacy Policy'));
     await tester.pumpAndSettle();
     expect(find.textContaining('100% Local-First Storage Architecture'), findsOneWidget);
@@ -105,8 +105,15 @@ void main() {
 
     await tester.pumpWidget(buildTestApp(child: const SkillsHubScreen()));
     await pumpUntilLoaded(tester);
+    expect(find.text('find-skills'), findsOneWidget);
+    expect(find.byKey(const ValueKey('skills-import-btn')), findsOneWidget);
+    expect(find.byKey(const ValueKey('skills-export-btn')), findsOneWidget);
+
+    await tester.tap(find.text('Find Skills'));
+    await tester.pumpAndSettle();
     expect(find.text('spec-kit'), findsOneWidget);
     expect(find.text('ai-memory'), findsOneWidget);
+    expect(find.text('graphify'), findsOneWidget);
 
     await tester.pumpWidget(buildTestApp(child: const ApiBridgeScreen()));
     await pumpUntilLoaded(tester);

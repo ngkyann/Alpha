@@ -251,6 +251,41 @@ print(resp.choices[0].message.content)
                                     ),
                                   ],
                                 ),
+                                if (_allowLan)
+                                  Container(
+                                    margin: const EdgeInsets.only(top: 6),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: Colors.amber.withValues(alpha: 0.5),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.warning_amber_rounded,
+                                          size: 16,
+                                          color: Colors.amber,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            isVi
+                                                ? 'Cảnh báo: Chế độ LAN dùng HTTP không mã hóa. Chỉ bật trên mạng nội bộ tin cậy.'
+                                                : 'Warning: LAN mode uses unencrypted HTTP. Enable only on trusted private networks.',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 const SizedBox(height: 8),
                                 Row(
                                   children: [

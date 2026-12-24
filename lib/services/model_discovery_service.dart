@@ -844,8 +844,9 @@ class ModelDiscoveryService {
           outputModalities: outputModalities,
         );
 
-        final supportsVision =
-            inputModalities.contains('image') || _inferVisionSupport(id);
+        final supportsVision = inputModalities.isNotEmpty
+            ? inputModalities.contains('image')
+            : _inferVisionSupport(id);
         final supportsReasoning = _inferReasoningSupport(id);
 
         models.add(
@@ -1003,27 +1004,37 @@ class ModelDiscoveryService {
   }
 
   bool _inferGoogleVisionSupport(String lowerName) {
-    return !lowerName.contains('1.0') &&
-        (lowerName.contains('gemini') || lowerName.contains('gemma-3'));
+    if (lowerName.contains('helium') ||
+        lowerName.contains('embedding') ||
+        lowerName.contains('tts') ||
+        lowerName.contains('aqa') ||
+        lowerName.contains('1.0')) {
+      return false;
+    }
+    return lowerName.contains('vision') ||
+        lowerName.contains('-vl') ||
+        RegExp(r'gemini-(1\.5|2\.0|2\.5|3)').hasMatch(lowerName);
   }
 
   bool _inferVisionSupport(String id) {
     final lower = id.toLowerCase();
+    if (lower.contains('helium') || lower.contains('text-only')) {
+      return false;
+    }
     return lower.contains('vision') ||
         lower.contains('-vl') ||
         lower.contains('gpt-4o') ||
         lower.contains('gpt-4.1') ||
         lower.contains('gpt-4.5') ||
         lower.contains('gpt-5') ||
-        lower.contains('gemini') ||
         lower.contains('claude-3') ||
         lower.contains('claude-4') ||
         lower.contains('claude-sonnet-4') ||
         lower.contains('claude-opus-4') ||
         lower.contains('pixtral') ||
         lower.contains('grok-2-vision') ||
-        lower.contains('grok-3') ||
-        lower.contains('llama-4');
+        lower.contains('llama-4') ||
+        RegExp(r'gemini-(1\.5|2\.0|2\.5|3)').hasMatch(lower);
   }
 
   bool _inferReasoningSupport(String id) {

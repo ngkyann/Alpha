@@ -77,7 +77,10 @@ class DatabaseService {
             branchedFromMessageId TEXT,
             contextSummary TEXT,
             compressedUpToMessageId TEXT,
-            compressionDeclined INTEGER NOT NULL DEFAULT 0
+            compressionDeclined INTEGER NOT NULL DEFAULT 0,
+            expiresAt INTEGER,
+            extendedDayCount INTEGER NOT NULL DEFAULT 0,
+            lastExtendedAt INTEGER
           )
         ''');
 
@@ -90,7 +93,11 @@ class DatabaseService {
             content TEXT NOT NULL,
             attachments TEXT NOT NULL DEFAULT '[]',
             timestamp INTEGER NOT NULL,
-            modelLabel TEXT
+            modelLabel TEXT,
+            versionGroupId TEXT,
+            versionIndex INTEGER NOT NULL DEFAULT 1,
+            isActiveVersion INTEGER NOT NULL DEFAULT 1,
+            branchParentVersionId TEXT
           )
         ''');
 
@@ -104,6 +111,11 @@ class DatabaseService {
           ON ${DatabaseConstants.messagesTable}(parentId, conversationId)
         ''');
 
+        await db.execute('''
+          CREATE INDEX idx_messages_version_group
+          ON ${DatabaseConstants.messagesTable}(conversationId, versionGroupId)
+        ''');
+
         // Version 5 -> 6: persist optional assistant model/provider label.
         await db.execute('''
           CREATE INDEX idx_conversations_updated
@@ -113,6 +125,11 @@ class DatabaseService {
         await db.execute('''
           CREATE INDEX idx_conversations_parent
           ON $conversationsTable(parentConversationId)
+        ''');
+
+        await db.execute('''
+          CREATE INDEX idx_conversations_expires
+          ON $conversationsTable(expiresAt)
         ''');
 
         await db.execute('''
@@ -338,6 +355,47 @@ class DatabaseService {
             ON $conversationsTable(parentConversationId)
           ''');
         }
+
+        // Version 8 -> 9: temporary chats (24h TTL) & prompt-level Auto-Branch versions.
+        if (oldVersion < 9) {
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN expiresAt INTEGER
+          ''');
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN extendedDayCount INTEGER NOT NULL DEFAULT 0
+          ''');
+          await db.execute('''
+            ALTER TABLE $conversationsTable
+            ADD COLUMN lastExtendedAt INTEGER
+          ''');
+          await db.execute('''
+            CREATE INDEX IF NOT EXISTS idx_conversations_expires
+            ON $conversationsTable(expiresAt)
+          ''');
+
+          await db.execute('''
+            ALTER TABLE ${DatabaseConstants.messagesTable}
+            ADD COLUMN versionGroupId TEXT
+          ''');
+          await db.execute('''
+            ALTER TABLE ${DatabaseConstants.messagesTable}
+            ADD COLUMN versionIndex INTEGER NOT NULL DEFAULT 1
+          ''');
+          await db.execute('''
+            ALTER TABLE ${DatabaseConstants.messagesTable}
+            ADD COLUMN isActiveVersion INTEGER NOT NULL DEFAULT 1
+          ''');
+          await db.execute('''
+            ALTER TABLE ${DatabaseConstants.messagesTable}
+            ADD COLUMN branchParentVersionId TEXT
+          ''');
+          await db.execute('''
+            CREATE INDEX IF NOT EXISTS idx_messages_version_group
+            ON ${DatabaseConstants.messagesTable}(conversationId, versionGroupId)
+          ''');
+        }
       },
     );
   }
@@ -354,6 +412,9 @@ class DatabaseService {
     String? contextSummary,
     String? compressedUpToMessageId,
     bool compressionDeclined = false,
+    int? expiresAt,
+    int extendedDayCount = 0,
+    int? lastExtendedAt,
     String? explicitId,
     int? createdAt,
     int? updatedAt,
@@ -376,6 +437,9 @@ class DatabaseService {
       contextSummary: contextSummary,
       compressedUpToMessageId: compressedUpToMessageId,
       compressionDeclined: compressionDeclined,
+      expiresAt: expiresAt,
+      extendedDayCount: extendedDayCount,
+      lastExtendedAt: lastExtendedAt,
     );
 
     await db.insert(
@@ -385,6 +449,130 @@ class DatabaseService {
     );
 
     return conversation;
+  }
+
+  /// Creates an independent conversation branch carrying only a compressed
+  /// [contextSummary] of earlier turns plus the single [selectedMessage].
+  Future<Conversation> createCompressedConversationBranch({
+    required Conversation source,
+    required ChatMessage selectedMessage,
+    required String contextSummary,
+    required String branchTitle,
+  }) async {
+    final newMessageId = _uuid.v4();
+    final cleanSummary = contextSummary.trim();
+    final branch = await createConversation(
+      title: branchTitle,
+      parentConversationId: source.id,
+      branchedFromMessageId: newMessageId,
+      contextSummary: cleanSummary.isEmpty ? null : cleanSummary,
+      compressedUpToMessageId: null,
+    );
+    final cloned = ChatMessage(
+      id: newMessageId,
+      parentId: null,
+      role: selectedMessage.role,
+      content: selectedMessage.content,
+      attachments: selectedMessage.attachments,
+      modelLabel: selectedMessage.modelLabel,
+    );
+    await saveMessage(cloned, conversationId: branch.id);
+    return branch;
+  }
+
+  /// Extends a temporary conversation by +24h (max once per calendar day).
+  /// Returns null when the conversation does not exist, is not temporary, or
+  /// was already extended today.
+  Future<Conversation?> extendTemporaryConversation(
+    String id, {
+    DateTime? now,
+  }) async {
+    final currentNow = now ?? DateTime.now();
+    final conv = await getConversation(id);
+    if (conv == null || !conv.canExtendOn(currentNow)) return null;
+
+    final existingExpiry = conv.expiresDate!;
+    final base = existingExpiry.isAfter(currentNow)
+        ? existingExpiry
+        : currentNow;
+    final newExpiresAt = base
+        .add(Conversation.temporaryLifetime)
+        .millisecondsSinceEpoch;
+    final updated = conv.copyWith(
+      expiresAt: newExpiresAt,
+      extendedDayCount: conv.extendedDayCount + 1,
+      lastExtendedAt: currentNow.millisecondsSinceEpoch,
+      updatedAt: currentNow.millisecondsSinceEpoch,
+    );
+    final db = await database;
+    await db.update(
+      conversationsTable,
+      {
+        'expiresAt': updated.expiresAt,
+        'extendedDayCount': updated.extendedDayCount,
+        'lastExtendedAt': updated.lastExtendedAt,
+        'updatedAt': updated.updatedAt,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    return updated;
+  }
+
+  /// Converts a temporary conversation into a permanent one by clearing expiry.
+  Future<Conversation?> convertTemporaryToPermanent(
+    String id, {
+    DateTime? now,
+  }) async {
+    final conv = await getConversation(id);
+    if (conv == null) return null;
+    final currentNow = now ?? DateTime.now();
+    final updated = conv.copyWith(
+      clearExpiry: true,
+      updatedAt: currentNow.millisecondsSinceEpoch,
+    );
+    final db = await database;
+    await db.update(
+      conversationsTable,
+      {
+        'expiresAt': null,
+        'extendedDayCount': 0,
+        'lastExtendedAt': null,
+        'updatedAt': updated.updatedAt,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    return updated;
+  }
+
+  /// Permanently removes all expired temporary conversations and their messages.
+  /// Returns the deleted conversation IDs.
+  Future<List<String>> deleteExpiredConversations({DateTime? now}) async {
+    final db = await database;
+    final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final rows = await db.query(
+      conversationsTable,
+      columns: ['id'],
+      where: 'expiresAt IS NOT NULL AND expiresAt <= ?',
+      whereArgs: [nowMs],
+    );
+    if (rows.isEmpty) return const [];
+    final ids = rows.map((r) => r['id'] as String).toList(growable: false);
+    await db.transaction((txn) async {
+      final placeholders = List.filled(ids.length, '?').join(',');
+      await txn.delete(
+        DatabaseConstants.messagesTable,
+        where: 'conversationId IN ($placeholders)',
+        whereArgs: ids,
+      );
+      await txn.delete(
+        conversationsTable,
+        where: 'id IN ($placeholders)',
+        whereArgs: ids,
+      );
+    });
+    return ids;
   }
 
   /// Creates a DeepSeek-style conversation branch duplicating messages [0..upToMessageId].
@@ -660,6 +848,10 @@ class DatabaseService {
           'attachments': attachmentsJson,
           'timestamp': now,
           'modelLabel': msg.modelLabel,
+          'versionGroupId': msg.versionGroupId,
+          'versionIndex': msg.versionIndex,
+          'isActiveVersion': msg.isActiveVersion ? 1 : 0,
+          'branchParentVersionId': msg.branchParentVersionId,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -719,6 +911,10 @@ class DatabaseService {
             ),
             'timestamp': now + i,
             'modelLabel': msg.modelLabel,
+            'versionGroupId': msg.versionGroupId,
+            'versionIndex': msg.versionIndex,
+            'isActiveVersion': msg.isActiveVersion ? 1 : 0,
+            'branchParentVersionId': msg.branchParentVersionId,
           },
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
@@ -747,6 +943,50 @@ class DatabaseService {
           whereArgs: [orderedMessages[i].id, conversationId],
         );
       }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  /// Atomically upserts all messages (including v9 version metadata) and
+  /// preserves exact list ordering in SQLite for prompt-level Auto-Branch.
+  Future<void> persistConversationVersions(
+    String conversationId,
+    List<ChatMessage> allMessages,
+  ) async {
+    if (allMessages.isEmpty) return;
+    final db = await database;
+    final baseTs = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (var i = 0; i < allMessages.length; i++) {
+        final msg = allMessages[i];
+        batch.insert(
+          DatabaseConstants.messagesTable,
+          {
+            'id': msg.id,
+            'conversationId': conversationId,
+            'parentId': msg.parentId,
+            'role': msg.role.name,
+            'content': msg.content,
+            'attachments': jsonEncode(
+              msg.attachments.map((a) => a.toMap()).toList(),
+            ),
+            'timestamp': baseTs + i,
+            'modelLabel': msg.modelLabel,
+            'versionGroupId': msg.versionGroupId,
+            'versionIndex': msg.versionIndex,
+            'isActiveVersion': msg.isActiveVersion ? 1 : 0,
+            'branchParentVersionId': msg.branchParentVersionId,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      batch.update(
+        conversationsTable,
+        {'updatedAt': baseTs},
+        where: 'id = ?',
+        whereArgs: [conversationId],
+      );
       await batch.commit(noResult: true);
     });
   }
@@ -880,6 +1120,10 @@ class DatabaseService {
         'content': msg.content,
         'attachments': attachmentsJson,
         'modelLabel': msg.modelLabel,
+        'versionGroupId': msg.versionGroupId,
+        'versionIndex': msg.versionIndex,
+        'isActiveVersion': msg.isActiveVersion ? 1 : 0,
+        'branchParentVersionId': msg.branchParentVersionId,
       };
       final updated = await txn.update(
         DatabaseConstants.messagesTable,
@@ -982,6 +1226,10 @@ class DatabaseService {
       content: map['content'] as String,
       attachments: attachments,
       modelLabel: map['modelLabel'] as String?,
+      versionGroupId: map['versionGroupId'] as String?,
+      versionIndex: (map['versionIndex'] as num? ?? 1).toInt(),
+      isActiveVersion: (map['isActiveVersion'] as num? ?? 1).toInt() == 1,
+      branchParentVersionId: map['branchParentVersionId'] as String?,
     );
   }
 

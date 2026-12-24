@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/ai_skill.dart';
+import 'agent_tool_service.dart';
 
 /// Discoverable skill entry from Alpha's curated open-source catalog or GitHub.
 class RemoteSkillCandidate {
@@ -33,6 +34,77 @@ class SkillDiscoveryService {
     : _injectedClient = httpClient;
 
   static const List<RemoteSkillCandidate> curatedCatalog = [
+    RemoteSkillCandidate(
+      slug: 'spec-kit',
+      name: 'spec-kit',
+      description:
+          'Structured specification-driven workflow (Specify -> Plan -> Tasks -> Verify).',
+      sourceLabel: 'Curated (SKILL.md)',
+      inlineMarkdown: '''---
+name: spec-kit
+description: Structured specification-driven workflow (Specify -> Plan -> Tasks -> Verify).
+triggers: ["spec", "specification", "architecture", "roadmap", "thiết kế", "kế hoạch", "đặc tả"]
+tags: ["planning", "architecture", "spec-kit"]
+---
+# Spec-Kit Structured Engineering Workflow
+When this skill is active:
+1. Clarify the exact goal, constraints, and non-goals first.
+2. Break the solution into explicit sections: **Specification**, **Architecture & Data Flow**, **Actionable Tasks**, and **Acceptance & Test Criteria**.
+3. Surface edge cases, platform differences, and verification steps explicitly before writing implementation details.''',
+    ),
+    RemoteSkillCandidate(
+      slug: 'ai-memory',
+      name: 'ai-memory',
+      description: 'Persistent cross-session memory extraction and recall.',
+      sourceLabel: 'Curated (SKILL.md)',
+      inlineMarkdown: '''---
+name: ai-memory
+description: Persistent cross-session memory extraction and recall.
+triggers: ["remember", "memory", "nhớ", "ghi nhớ", "preference", "sở thích", "stack của tôi"]
+tags: ["memory", "context", "persistence"]
+---
+# AI Memory Protocol
+When this skill is active:
+1. Respect and incorporate the recalled long-term user/project memories naturally without repeating them robotically.
+2. When the user shares durable facts (tech stack, coding style, project goals, preferences), acknowledge what is worth remembering concisely.
+3. Flag any contradiction between current request and stored memory politely.''',
+    ),
+    RemoteSkillCandidate(
+      slug: 'graphiti-context',
+      name: 'graphiti-context',
+      description:
+          'Entity-relationship knowledge graph for tracking projects, tools, and dependencies.',
+      sourceLabel: 'Curated (SKILL.md)',
+      inlineMarkdown: '''---
+name: graphiti-context
+description: Entity-relationship knowledge graph for tracking projects, tools, and dependencies.
+triggers: ["graph", "graphiti", "relationship", "liên kết", "dependency", "kiến trúc dự án"]
+tags: ["knowledge-graph", "graphiti", "context"]
+---
+# Knowledge Graph Context
+When this skill is active:
+1. Reason explicitly over entity relationships (Project -> Uses -> Framework, Service -> DependsOn -> Database).
+2. Highlight upstream/downstream impact across linked components before recommending changes.
+3. Keep naming and entity references consistent across responses.''',
+    ),
+    RemoteSkillCandidate(
+      slug: 'graphify',
+      name: 'graphify',
+      description:
+          'Maps codebases and notes into structured knowledge graphs for clearer reasoning.',
+      sourceLabel: 'Curated (SKILL.md)',
+      inlineMarkdown: '''---
+name: graphify
+description: Maps codebases, modules, and concepts into lightweight navigable knowledge graphs.
+triggers: ["graphify", "knowledge graph", "sơ đồ phụ thuộc", "code graph"]
+tags: ["graphify", "architecture", "mapping"]
+---
+# Graphify Mapping Protocol
+When this skill is active:
+1. Identify core nodes (modules, services, data stores, APIs) and directed edges (calls, depends on, transforms).
+2. Output compact Mermaid flowcharts or adjacency lists to make coupling obvious.
+3. Flag high-fan-in hubs and circular dependencies early.''',
+    ),
     RemoteSkillCandidate(
       slug: 'code-reviewer',
       name: 'Code Reviewer Pro',
@@ -103,7 +175,8 @@ tags: ["testing", "quality"]
     ),
   ];
 
-  /// Searches both the curated catalog and GitHub repositories for `SKILL.md` skills.
+  /// Searches curated catalog and GitHub repositories WITHOUT hardcoding `SKILL.md`
+  /// into the query so repositories like `graphify` and `graphiti` surface cleanly.
   Future<List<RemoteSkillCandidate>> searchSkills(String query) async {
     final clean = query.trim().toLowerCase();
     final results = <RemoteSkillCandidate>[];
@@ -123,9 +196,9 @@ tags: ["testing", "quality"]
     final client = _injectedClient ?? http.Client();
     final ownsClient = _injectedClient == null;
     try {
-      final searchQuery = Uri.encodeQueryComponent('$clean SKILL.md');
+      final searchQuery = Uri.encodeQueryComponent(clean);
       final uri = Uri.parse(
-        'https://api.github.com/search/repositories?q=$searchQuery&per_page=8&sort=stars',
+        'https://api.github.com/search/repositories?q=$searchQuery&per_page=10&sort=stars',
       );
       final response = await client
           .get(
@@ -140,22 +213,24 @@ tags: ["testing", "quality"]
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body) as Map<String, dynamic>;
         final items = decoded['items'] as List<dynamic>? ?? const [];
+        final githubHits = <RemoteSkillCandidate>[];
+        final seenGitHubRepos = <String>{};
         for (final raw in items) {
           if (raw is! Map) continue;
           final fullName = (raw['full_name'] ?? '').toString();
           final name = (raw['name'] ?? fullName).toString();
           final defaultBranch = (raw['default_branch'] ?? 'main').toString();
           if (fullName.isEmpty) continue;
+          if (!seenGitHubRepos.add(fullName.toLowerCase())) continue;
 
           final slug = AiSkill.slugify(name);
-          if (!seenSlugs.add(slug)) continue;
 
-          results.add(
+          githubHits.add(
             RemoteSkillCandidate(
               slug: slug,
               name: name,
-              description:
-                  (raw['description'] ?? 'GitHub repository skill').toString(),
+              description: (raw['description'] ?? 'GitHub repository skill')
+                  .toString(),
               sourceLabel: 'GitHub • $fullName',
               rawSkillUrl:
                   'https://raw.githubusercontent.com/$fullName/$defaultBranch/SKILL.md',
@@ -163,6 +238,22 @@ tags: ["testing", "quality"]
             ),
           );
         }
+
+        // Prioritize exact name match, then substring match, then GitHub stars.
+        int matchRank(RemoteSkillCandidate c) {
+          final lowerName = c.name.toLowerCase();
+          if (lowerName == clean || c.slug == clean) return 0;
+          if (lowerName.startsWith(clean)) return 1;
+          if (lowerName.contains(clean)) return 2;
+          return 3;
+        }
+
+        githubHits.sort((a, b) {
+          final r = matchRank(a).compareTo(matchRank(b));
+          if (r != 0) return r;
+          return (b.stars ?? 0).compareTo(a.stars ?? 0);
+        });
+        results.addAll(githubHits);
       }
     } catch (_) {
       // Network/rate-limit errors still return curated catalog matches gracefully.
@@ -182,39 +273,173 @@ tags: ["testing", "quality"]
     if (candidate.rawSkillUrl == null || candidate.rawSkillUrl!.isEmpty) {
       throw Exception('Skill candidate has no downloadable URL.');
     }
-    return fetchSkillMarkdownFromUrl(candidate.rawSkillUrl!);
+    return fetchSkillMarkdownFromUrl(
+      candidate.rawSkillUrl!,
+      fallbackName: candidate.name,
+      fallbackDescription: candidate.description,
+    );
   }
 
-  Future<String> fetchSkillMarkdownFromUrl(String rawUrl) async {
+  Future<String> fetchSkillMarkdownFromUrl(
+    String rawUrl, {
+    String? fallbackName,
+    String? fallbackDescription,
+    Future<bool> Function(String url)? urlSafetyCheck,
+  }) async {
     final normalized = normalizeGitHubUrl(rawUrl);
     final client = _injectedClient ?? http.Client();
     final ownsClient = _injectedClient == null;
 
     try {
-      final response = await client
-          .get(Uri.parse(normalized))
-          .timeout(const Duration(seconds: 15));
-      if (response.statusCode == 200 && response.body.trim().isNotEmpty) {
-        return response.body;
-      }
+      final candidateUrls = _buildProbeUrls(normalized);
+      int lastStatus = 404;
 
-      // If user pasted a GitHub repo root URL, try common SKILL.md paths.
-      if (normalized.endsWith('/SKILL.md')) {
-        final alt = normalized.replaceFirst('/SKILL.md', '/.claude/skills/SKILL.md');
-        final altRes = await client
-            .get(Uri.parse(alt))
-            .timeout(const Duration(seconds: 10));
-        if (altRes.statusCode == 200 && altRes.body.trim().isNotEmpty) {
-          return altRes.body;
+      for (final url in candidateUrls) {
+        final response = await AgentToolService.fetchPublicUrlSafely(
+          client,
+          url,
+          timeout: const Duration(seconds: 12),
+          urlSafetyCheck: urlSafetyCheck,
+        );
+        lastStatus = response.statusCode;
+        if (response.statusCode == 200 && response.body.trim().isNotEmpty) {
+          final body = response.body.trim();
+          // If we fell back to a README.md without YAML frontmatter, wrap it
+          // cleanly into a valid SKILL.md document.
+          if (url.toLowerCase().endsWith('/readme.md') &&
+              !body.startsWith('---')) {
+            return _wrapReadmeAsSkillMarkdown(
+              readme: body,
+              sourceUrl: url,
+              fallbackName: fallbackName,
+              fallbackDescription: fallbackDescription,
+            );
+          }
+          return body;
         }
       }
 
+      // Check GitHub Contents API for nested `skills/*/SKILL.md` directories.
+      final repoParts = _parseRawGitHubRepo(normalized);
+      if (repoParts != null) {
+        final nestedSkill = await _probeNestedSkillsDir(
+          client: client,
+          repo: repoParts.$1,
+          branch: repoParts.$2,
+          urlSafetyCheck: urlSafetyCheck,
+        );
+        if (nestedSkill != null) return nestedSkill;
+      }
+
       throw Exception(
-        'Không tải được SKILL.md (HTTP ${response.statusCode}) từ $normalized',
+        'Không tải được SKILL.md (HTTP $lastStatus) từ $normalized',
       );
     } finally {
       if (ownsClient) client.close();
     }
+  }
+
+  List<String> _buildProbeUrls(String normalized) {
+    final urls = <String>[normalized];
+    final parsed = _parseRawGitHubRepo(normalized);
+    if (parsed != null) {
+      final repo = parsed.$1;
+      final branch = parsed.$2;
+      final repoName = repo.split('/').last;
+      final extras = [
+        'https://raw.githubusercontent.com/$repo/$branch/SKILL.md',
+        'https://raw.githubusercontent.com/$repo/$branch/.claude/skills/SKILL.md',
+        'https://raw.githubusercontent.com/$repo/$branch/skills/$repoName/SKILL.md',
+        'https://raw.githubusercontent.com/$repo/$branch/skills/SKILL.md',
+        'https://raw.githubusercontent.com/$repo/$branch/README.md',
+      ];
+      for (final extra in extras) {
+        if (!urls.contains(extra)) urls.add(extra);
+      }
+    }
+    return urls;
+  }
+
+  (String, String)? _parseRawGitHubRepo(String url) {
+    final match = RegExp(
+      r'^https://raw\.githubusercontent\.com/([^/]+/[^/]+)/([^/]+)/.+$',
+    ).firstMatch(url);
+    if (match == null) return null;
+    return (match.group(1)!, match.group(2)!);
+  }
+
+  Future<String?> _probeNestedSkillsDir({
+    required http.Client client,
+    required String repo,
+    required String branch,
+    Future<bool> Function(String url)? urlSafetyCheck,
+  }) async {
+    try {
+      final apiUrl =
+          'https://api.github.com/repos/$repo/contents/skills?ref=$branch';
+      final res = await AgentToolService.fetchPublicUrlSafely(
+        client,
+        apiUrl,
+        headers: {
+          'Accept': 'application/vnd.github+json',
+          'User-Agent': 'Alpha-BYOK-App',
+        },
+        timeout: const Duration(seconds: 8),
+        urlSafetyCheck: urlSafetyCheck,
+      );
+      if (res.statusCode != 200) return null;
+      final entries = jsonDecode(res.body);
+      if (entries is! List) return null;
+
+      for (final entry in entries.take(5)) {
+        if (entry is! Map || entry['type'] != 'dir') continue;
+        final dirName = (entry['name'] ?? '').toString();
+        if (dirName.isEmpty) continue;
+        final nestedUrl =
+            'https://raw.githubusercontent.com/$repo/$branch/skills/$dirName/SKILL.md';
+        final skillRes = await AgentToolService.fetchPublicUrlSafely(
+          client,
+          nestedUrl,
+          timeout: const Duration(seconds: 8),
+          urlSafetyCheck: urlSafetyCheck,
+        );
+        if (skillRes.statusCode == 200 && skillRes.body.trim().isNotEmpty) {
+          return skillRes.body.trim();
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  String _wrapReadmeAsSkillMarkdown({
+    required String readme,
+    required String sourceUrl,
+    String? fallbackName,
+    String? fallbackDescription,
+  }) {
+    final repoParts = _parseRawGitHubRepo(sourceUrl);
+    final repoName = repoParts != null
+        ? repoParts.$1.split('/').last
+        : (fallbackName ?? 'github-skill');
+    final slug = AiSkill.slugify(fallbackName ?? repoName);
+    final desc = (fallbackDescription ?? 'Imported from GitHub README ($repoName)')
+        .replaceAll('"', "'")
+        .trim();
+    final clipped = readme.length > 6000
+        ? '${readme.substring(0, 6000)}\n\n...(truncated)'
+        : readme;
+    return '''---
+name: $slug
+description: "$desc"
+triggers: ["$slug"]
+tags: ["github", "readme-imported"]
+---
+# $repoName (Imported from README)
+Source: $sourceUrl
+
+$clipped''';
   }
 
   static String normalizeGitHubUrl(String input) {

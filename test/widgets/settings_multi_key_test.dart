@@ -65,7 +65,7 @@ void main() {
     expect(pool.first.baseUrlOverride, isNull);
   });
 
-  testWidgets('Batch Import Keys parses multiple lines and saves all at once', (
+  testWidgets('Batch import is removed and provider guides use icons without Add/Free labels', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1200, 900);
@@ -76,21 +76,10 @@ void main() {
     await tester.pumpWidget(buildTestApp(child: const SettingsScreen()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Import Multiple Keys'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.byType(TextField).last,
-      'AIzaSyKeyOne111\nsk-or-v1-KeyTwo222\ngsk_KeyThree333',
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Detected Keys Preview (3)'), findsOneWidget);
-    await tester.tap(find.text('Import 3 Keys'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('3/3 keys active'), findsOneWidget);
-    final pool = await ApiKeyPoolService().loadAccounts();
-    expect(pool.map((e) => e.providerId), ['google', 'openrouter', 'groq']);
+    expect(find.text('Import Multiple Keys'), findsNothing);
+    expect(find.text('Add'), findsNothing);
+    expect(find.text('Free'), findsNothing);
+    expect(find.byIcon(Icons.vpn_key_outlined), findsWidgets);
+    expect(find.byIcon(Icons.payments_outlined), findsWidgets);
   });
 }

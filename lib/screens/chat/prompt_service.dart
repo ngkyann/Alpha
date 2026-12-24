@@ -11,6 +11,8 @@ class PromptService {
     List<String> skillInstructions = const [],
     List<String> memoryContext = const [],
     String? compressedContextSummary,
+    String? availableSkillsCatalog,
+    String? agentToolsInstruction,
   }) async {
     // Lấy dữ liệu ATL đang lưu trên thiết bị.
     final atlData = await _atlService.getLocalAtl();
@@ -81,9 +83,20 @@ ${memoryContext.map((m) => '- $m').join('\n')}
 '''
         : '';
 
+    final catalogTrimmed = availableSkillsCatalog?.trim() ?? '';
+    final catalogSection = catalogTrimmed.isNotEmpty
+        ? '''
+DANH MỤC SKILLS ĐANG BẬT (PROGRESSIVE DISCLOSURE):
+$catalogTrimmed
+'''
+        : '';
+
+    final toolsTrimmed = agentToolsInstruction?.trim() ?? '';
+    final toolsSection = toolsTrimmed.isNotEmpty ? toolsTrimmed : '';
+
     final skillsSection = skillInstructions.isNotEmpty
         ? '''
-SKILLS ĐANG KÍCH HOẠT (CLAUDE SKILL.MD):
+SKILLS ĐANG KÍCH HOẠT (SKILL.MD):
 ${skillInstructions.join('\n\n')}
 '''
         : '';
@@ -103,7 +116,9 @@ $summaryTrimmed
         base,
         if (compressedSection.isNotEmpty) compressedSection,
         if (memoriesSection.isNotEmpty) memoriesSection,
+        if (catalogSection.isNotEmpty) catalogSection,
         if (skillsSection.isNotEmpty) skillsSection,
+        if (toolsSection.isNotEmpty) toolsSection,
         if (atlSection.isNotEmpty) atlSection,
       ].join('\n\n');
     }
@@ -170,7 +185,11 @@ $compressedSection
 
 $memoriesSection
 
+$catalogSection
+
 $skillsSection
+
+$toolsSection
 
 $atlSection
 ''';

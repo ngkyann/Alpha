@@ -72,12 +72,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('API Keys'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-nav-keys')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-nav-keys')));
+    await tester.pumpAndSettle();
     expect(find.text('NVIDIA NIM'), findsOneWidget);
     expect(find.text('NVIDIA Slot 1'), findsOneWidget);
     expect(find.text('NVIDIA Slot 2 Paid'), findsOneWidget);
 
-    await tester.tap(find.text('AI & Memory'));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-ai')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Auto-Recall'));
     await tester.pumpAndSettle();
@@ -112,16 +116,19 @@ void main() {
     expect(await SettingsService().getAutoRecallEnabled(), isTrue);
 
     // Verify Theme & Data exposes System theme & Text Size controls cleanly.
-    await tester.ensureVisible(find.text('Theme & Data'));
-    await tester.tap(find.text('Theme & Data'));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-theme')));
     await tester.pumpAndSettle();
     expect(find.text('System'), findsOneWidget);
     expect(find.text('Text Size'), findsOneWidget);
 
     // Also verify Shortcuts & Policies sections render without overflow on 360x780.
-    await tester.ensureVisible(find.text('Shortcuts'));
-    await tester.tap(find.text('Shortcuts'));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-shortcuts')));
+    await tester.pumpAndSettle();
+    expect(find.text('ATL'), findsOneWidget);
     expect(find.text('Prompt Shortcuts'), findsOneWidget);
     await tester.ensureVisible(find.text('Keyboard Shortcuts').last);
     await tester.tap(find.text('Keyboard Shortcuts').last);
@@ -129,8 +136,9 @@ void main() {
     expect(tester.takeException(), isNull);
 
     // Opening Add API Key on 360x780 enforces Slot 1 before Slot 2 without overflow.
-    await tester.ensureVisible(find.text('API Keys'));
-    await tester.tap(find.text('API Keys'));
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-keys')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Add API Key'));
     await tester.tap(find.text('Add API Key'));
@@ -169,8 +177,23 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+      // Phase 3: shortcut chips are hidden by default and appear on typing "/".
+      expect(find.textContaining('/summarize'), findsNothing);
+      await tester.enterText(
+        find.byKey(const ValueKey('composer-input')),
+        '/',
+      );
+      await tester.pumpAndSettle();
       expect(find.textContaining('/summarize'), findsOneWidget);
-      expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+      await tester.enterText(find.byKey(const ValueKey('composer-input')), '');
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byIcon(Icons.settings_outlined),
+        ),
+        findsNothing,
+      );
 
       if (viewport.width >= 850) {
         // Swipe left inside desktop sidebar collapses it cleanly in sync.
@@ -279,23 +302,9 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
 
       await tester.pumpWidget(buildTestApp(child: const ChatScreen()));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 250)),
-      );
-      await tester.pumpAndSettle();
-
-      if (viewport.width < 850) {
-        final drawerBtn = find.byIcon(Icons.menu_rounded);
-        if (drawerBtn.evaluate().isNotEmpty) {
-          await tester.tap(drawerBtn.first);
-          await tester.pumpAndSettle();
-        }
-      }
-
-      await tester.tap(find.text('DeepSeek Fork Check • Branch 1').first);
-      await tester.pump();
       for (var i = 0;
-          i < 30 && find.text('A/B Compare').evaluate().isEmpty;
+          i < 40 &&
+              find.byKey(const ValueKey('ab-compare-btn')).evaluate().isEmpty;
           i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 50)),
@@ -304,11 +313,48 @@ void main() {
       }
       await tester.pumpAndSettle();
 
-      expect(find.text('Main'), findsOneWidget);
-      expect(find.text('Branch 1'), findsOneWidget);
-      expect(find.text('A/B Compare'), findsOneWidget);
+      if (viewport.width < 850) {
+        final drawerBtn = find.byIcon(Icons.menu_rounded);
+        if (drawerBtn.evaluate().isNotEmpty) {
+          await tester.tap(drawerBtn.first);
+          await tester.pumpAndSettle();
+        }
+        final sidebarTile = find.descendant(
+          of: find.byType(Drawer),
+          matching: find.text('DeepSeek Fork Check • Branch 1'),
+        );
+        await tester.tap(sidebarTile.first);
+        await tester.pump();
+        for (var i = 0;
+            i < 30 && find.byType(Drawer).evaluate().isNotEmpty;
+            i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+      } else {
+        await tester.tap(find.text('DeepSeek Fork Check • Branch 1').first);
+        await tester.pump();
+        for (var i = 0;
+            i < 30 &&
+                find.byKey(const ValueKey('ab-compare-btn')).evaluate().isEmpty;
+            i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump();
+        }
+        await tester.pumpAndSettle();
+      }
 
-      await tester.tap(find.text('A/B Compare'));
+      // Phase 4: long branch chip strip is replaced by a single A/B button.
+      expect(find.text('Main'), findsNothing);
+      expect(find.text('Branch 1'), findsNothing);
+      expect(find.byKey(const ValueKey('ab-compare-btn')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ab-compare-btn')));
       await tester.pump();
       for (var i = 0;
           i < 30 && find.text('A/B Branch Comparison').evaluate().isEmpty;

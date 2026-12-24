@@ -1,3 +1,4 @@
+import 'package:alpha/models/ai_generation_config.dart';
 import 'package:alpha/models/ai_provider_preset.dart';
 import 'package:alpha/models/api_key_account.dart';
 import 'package:alpha/models/chat_message.dart';
@@ -21,6 +22,7 @@ class _FakeClient implements AiClient {
   Stream<String> sendStream(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) async* {
     yield reply;
   }

@@ -7,6 +7,7 @@ import '../core/api_key_fingerprint.dart';
 import '../core/constants.dart';
 import '../models/ai_provider_preset.dart';
 import '../models/api_key_account.dart';
+import 'secure_secret_store.dart';
 
 /// Persists, migrates, and parses multiple API keys for model/key rotation.
 class ApiKeyPoolService {
@@ -14,7 +15,10 @@ class ApiKeyPoolService {
 
   Future<List<ApiKeyAccount>> loadAccounts() async {
     final prefs = await SharedPreferences.getInstance();
-    final rawPool = prefs.getString(PreferenceKeys.apiKeyPool);
+    final rawPool = await SecureSecretStore.readWithLegacyMigration(
+      PreferenceKeys.apiKeyPool,
+      prefs: prefs,
+    );
 
     if (rawPool != null && rawPool.trim().isNotEmpty) {
       try {
@@ -29,6 +33,10 @@ class ApiKeyPoolService {
               )
               .toList();
           accounts.sort((a, b) => a.priority.compareTo(b.priority));
+          // Clean up any leftover plaintext legacy Google key once pool is loaded.
+          if (prefs.containsKey(PreferenceKeys.apiKey)) {
+            await prefs.remove(PreferenceKeys.apiKey);
+          }
           return accounts;
         }
       } catch (_) {
@@ -36,7 +44,7 @@ class ApiKeyPoolService {
       }
     }
 
-    // Automatic migration from single legacy Gemini API key.
+    // Automatic migration from single legacy plaintext Gemini API key.
     final legacyKey = prefs.getString(PreferenceKeys.apiKey)?.trim() ?? '';
     if (legacyKey.isEmpty) return [];
 
@@ -62,26 +70,14 @@ class ApiKeyPoolService {
       normalized.add(accounts[i].copyWith(priority: i));
     }
 
-    await prefs.setString(
+    await SecureSecretStore.write(
       PreferenceKeys.apiKeyPool,
       jsonEncode(normalized.map((item) => item.toJson()).toList()),
     );
 
-    // Keep legacy key synchronized with first enabled Google key (or clear if none)
-    // so older helpers continue reading a sensible value.
-    final firstGoogle = normalized
-        .where(
-          (a) =>
-              a.enabled &&
-              a.providerId == ProviderRegistry.googleId &&
-              a.apiKey.trim().isNotEmpty,
-        )
-        .toList();
-    if (firstGoogle.isNotEmpty) {
-      await prefs.setString(PreferenceKeys.apiKey, firstGoogle.first.apiKey);
-    } else if (normalized.isEmpty) {
-      await prefs.remove(PreferenceKeys.apiKey);
-    }
+    // Ensure no plaintext API keys remain in SharedPreferences.
+    await prefs.remove(PreferenceKeys.apiKeyPool);
+    await prefs.remove(PreferenceKeys.apiKey);
   }
 
   Future<RotationStrategy> loadRotationStrategy() async {
@@ -173,9 +169,11 @@ class ApiKeyPoolService {
     return result;
   }
 
-  /// AUTO mode requires at least 1 active API key across any provider.
+  /// AUTO mode requires at least 1 active, validly configured API key across any provider.
   static bool hasAutoEligibleApiKey(List<ApiKeyAccount> accounts) {
-    return accounts.any((a) => a.enabled && a.apiKey.trim().isNotEmpty);
+    return accounts.any(
+      (a) => a.enabled && a.apiKey.trim().isNotEmpty && a.hasValidConfiguration,
+    );
   }
 
   /// Explicit provider selection requires at least 1 valid key for that provider.

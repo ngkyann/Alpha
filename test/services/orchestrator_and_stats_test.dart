@@ -7,6 +7,8 @@ import 'package:alpha/services/local_ai_service.dart';
 import 'package:alpha/services/model_discovery_service.dart';
 import 'package:alpha/services/model_stats_service.dart';
 import 'package:alpha/services/orchestrator.dart';
+import 'package:alpha/services/skill_discovery_service.dart';
+import 'package:alpha/services/skill_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -129,6 +131,11 @@ void main() {
         isFree: false,
       ),
     ];
+
+    final specCandidate = SkillDiscoveryService.curatedCatalog.firstWhere(
+      (c) => c.slug == 'spec-kit',
+    );
+    await SkillService().installFromMarkdown(specCandidate.inlineMarkdown!);
 
     final decision = await orchestrator.orchestrate(
       userInput: 'Please design architecture spec for this Flutter bug fix',

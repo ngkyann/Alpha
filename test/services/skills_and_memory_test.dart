@@ -53,9 +53,10 @@ tags: ["api", "backend"]
 
     final service = SkillService();
     final builtIns = await service.loadSkills();
+    expect(builtIns.map((s) => s.slug).toList(), ['find-skills']);
     expect(
-      builtIns.map((s) => s.slug),
-      containsAll(['spec-kit', 'ai-memory', 'graphiti-context', 'find-skills']),
+      SkillDiscoveryService.curatedCatalog.map((c) => c.slug),
+      containsAll(['spec-kit', 'ai-memory', 'graphiti-context', 'graphify']),
     );
 
     await service.installFromMarkdown(rawSkill);

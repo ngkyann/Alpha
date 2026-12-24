@@ -156,7 +156,9 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
   @override
   void initState() {
     super.initState();
-    _selectedMode = widget.currentMode;
+    _selectedMode = kIsWeb && widget.currentMode == AiMode.offline
+        ? AiMode.auto
+        : widget.currentMode;
     _selectedStrategy = widget.currentStrategy;
     _accounts = List<ApiKeyAccount>.from(widget.accounts);
     _selectedModel = widget.currentManualModel;
@@ -387,11 +389,12 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                 icon: const Icon(Icons.tune_rounded, size: 17),
                 label: Text(l10n.manual),
               ),
-              ButtonSegment(
-                value: AiMode.offline,
-                icon: const Icon(Icons.memory_rounded, size: 17),
-                label: Text(l10n.localAi),
-              ),
+              if (!kIsWeb)
+                ButtonSegment(
+                  value: AiMode.offline,
+                  icon: const Icon(Icons.memory_rounded, size: 17),
+                  label: Text(l10n.localAi),
+                ),
             ],
             selected: {_selectedMode},
             showSelectedIcon: false,
@@ -438,7 +441,7 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
           Expanded(
             child: ListView(
               children: [
-                if (_selectedMode == AiMode.offline) ...[
+                if (!kIsWeb && _selectedMode == AiMode.offline) ...[
                   Container(
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
@@ -840,30 +843,28 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                                           spacing: 4,
                                           runSpacing: 4,
                                           children: [
-                                            if (model.isFree)
-                                              _tagChip(
-                                                l10n.freeBadge,
-                                                statusColors?.success ??
-                                                    colors.primary,
-                                              ),
-                                            if (model.supportsVision)
-                                              _tagChip(
-                                                l10n.visionBadge,
-                                                statusColors?.info ??
-                                                    colors.primary,
-                                              ),
-                                            if (model.supportsReasoning)
-                                              _tagChip(
-                                                l10n.reasoningBadge,
-                                                colors.secondary,
-                                              ),
-                                            if (model.keyIds.length > 1)
-                                              _tagChip(
-                                                l10n.keysAvailableCount(
-                                                  model.keyIds.length,
-                                                ),
-                                                colors.onSurfaceVariant,
-                                              ),
+                                            _tagChip(
+                                              model.isFree
+                                                  ? l10n.freeBadge
+                                                  : 'Paid',
+                                              model.isFree
+                                                  ? (statusColors?.success ??
+                                                        colors.primary)
+                                                  : colors.tertiary,
+                                            ),
+                                            _tagChip(
+                                              model.supportsReasoning
+                                                  ? l10n.reasoningBadge
+                                                  : model.supportsVision
+                                                  ? l10n.visionBadge
+                                                  : 'Chat',
+                                              model.supportsReasoning
+                                                  ? colors.secondary
+                                                  : model.supportsVision
+                                                  ? (statusColors?.info ??
+                                                        colors.primary)
+                                                  : colors.onSurfaceVariant,
+                                            ),
                                           ],
                                         ),
                                       ],

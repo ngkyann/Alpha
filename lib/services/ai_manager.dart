@@ -6,6 +6,7 @@ import 'attachment/file_extractor.dart';
 
 import '../core/constants.dart';
 import '../core/api_key_fingerprint.dart';
+import '../models/ai_generation_config.dart';
 import '../models/chat_message.dart';
 import 'ai_client.dart';
 import 'googleai_client.dart';
@@ -32,7 +33,10 @@ class AiManager implements AiClient {
   late final GoogleAiClient _manualClient = GoogleAiClient(
     apiKey: apiKey,
     model: manualModel!,
-    firstChunkTimeout: AiConstants.manualFirstChunkTimeout,
+    firstChunkTimeout: AiConstants.resolveFirstChunkTimeout(
+      modelId: manualModel!,
+      providerId: 'google',
+    ),
   );
 
   String? _activeModel;
@@ -76,7 +80,16 @@ class AiManager implements AiClient {
   }) : _clients = mode != AiMode.auto
            ? <GoogleAiClient>[]
            : freeModels
-                 .map((model) => GoogleAiClient(apiKey: apiKey, model: model))
+                 .map(
+                   (model) => GoogleAiClient(
+                     apiKey: apiKey,
+                     model: model,
+                     firstChunkTimeout: AiConstants.resolveFirstChunkTimeout(
+                       modelId: model,
+                       providerId: 'google',
+                     ),
+                   ),
+                 )
                  .toList() {
     if (kIsWeb && mode == AiMode.offline) {
       throw UnsupportedError('Local AI is not available on Web.');
@@ -232,6 +245,7 @@ class AiManager implements AiClient {
   Stream<String> _sendManual(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) async* {
     final stopwatch = Stopwatch()..start();
 
@@ -241,6 +255,7 @@ class AiManager implements AiClient {
       await for (final chunk in _manualClient.sendStream(
         messages,
         systemPrompt: systemPrompt,
+        generationConfig: generationConfig,
       )) {
         if (chunk.isEmpty) continue;
 
@@ -268,6 +283,7 @@ class AiManager implements AiClient {
   Stream<String> _sendAuto(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) async* {
     final errors = <String>[];
 
@@ -307,6 +323,7 @@ class AiManager implements AiClient {
         await for (final chunk in client.sendStream(
           messages,
           systemPrompt: systemPrompt,
+          generationConfig: generationConfig,
         )) {
           if (chunk.isEmpty) continue;
 
@@ -382,6 +399,7 @@ class AiManager implements AiClient {
   Stream<String> _sendOffline(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) async* {
     final service = localService!;
     if (!service.isReady) {
@@ -469,8 +487,10 @@ class AiManager implements AiClient {
     prompt.write('Trợ lý:');
 
     try {
+      final localTemp = generationConfig?.normalized().temperature ?? 0.0;
       await for (final chunk in service.generateResponseStream(
         prompt.toString(),
+        temperature: localTemp,
       )) {
         if (chunk.isNotEmpty) yield chunk;
       }
@@ -484,6 +504,7 @@ class AiManager implements AiClient {
   Stream<String> sendStream(
     List<ChatMessage> messages, {
     String? systemPrompt,
+    AiGenerationConfig? generationConfig,
   }) {
     if (kIsWeb && mode == AiMode.offline) {
       return Stream<String>.error(
@@ -491,12 +512,24 @@ class AiManager implements AiClient {
       );
     }
     if (mode == AiMode.offline) {
-      return _sendOffline(messages, systemPrompt: systemPrompt);
+      return _sendOffline(
+        messages,
+        systemPrompt: systemPrompt,
+        generationConfig: generationConfig,
+      );
     }
     if (mode == AiMode.manual) {
-      return _sendManual(messages, systemPrompt: systemPrompt);
+      return _sendManual(
+        messages,
+        systemPrompt: systemPrompt,
+        generationConfig: generationConfig,
+      );
     }
 
-    return _sendAuto(messages, systemPrompt: systemPrompt);
+    return _sendAuto(
+      messages,
+      systemPrompt: systemPrompt,
+      generationConfig: generationConfig,
+    );
   }
 }

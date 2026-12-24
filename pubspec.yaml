@@ -2,11 +2,11 @@ name: alpha
 description: "Alpha - Multi-Platform BYOK & Local AI Assistant"
 publish_to: "none"
 
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ">=3.10.7 <4.0.0"
-  flutter: ">=3.38.6"
+  flutter: ">=3.41.0"
 
 dependencies:
   flutter:
@@ -14,6 +14,8 @@ dependencies:
   cupertino_icons: ^2.0.0
   googleai_dart: ^13.0.0
   shared_preferences: ^2.3.0
+  flutter_secure_storage: ^11.2.0
+  crypto: ^3.0.7
   uuid: ^4.0.0
   http: ^1.2.0
   flutter_smooth_markdown: ^0.10.0
@@ -46,8 +48,15 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/models/Monitor.gguf
+    - path: assets/models/Monitor.gguf
+      platforms:
+        - android
+        - ios
+        - windows
+        - macos
+        - linux
     - assets/images/alpha_logo.png
+    - pubspec.yaml
 
 flutter_launcher_icons:
   image_path: "assets/images/alpha_logo.png"

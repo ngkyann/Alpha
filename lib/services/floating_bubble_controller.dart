@@ -1,0 +1,181 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../core/constants.dart';
+import 'settings_service.dart';
+
+/// 3-step interaction state machine for Alpha's floating chat bubble:
+/// `tucked` (after idle timeout, dimmed & edge-docked) ->
+/// tap #1 -> `awake` (full brightness, timer reset) ->
+/// tap #2 -> `expanded` (mini chat window open, timer paused).
+enum BubbleVisualState { tucked, awake, expanded }
+
+enum BubbleEdge { left, right }
+
+/// Manages floating bubble visibility, position snapping, auto-tuck timer, and
+/// wake-word expansion across all platforms.
+class FloatingBubbleController extends ChangeNotifier {
+  static final FloatingBubbleController instance = FloatingBubbleController();
+
+  bool _enabled = false;
+  BubbleVisualState _state = BubbleVisualState.awake;
+  BubbleEdge _edge = BubbleEdge.right;
+  double _yFraction = 0.62;
+  bool _isDragging = false;
+  bool _overDismissZone = false;
+  int _autoTuckSeconds = AssistantDefaults.bubbleAutoTuckSeconds;
+  Timer? _tuckTimer;
+
+  bool get enabled => _enabled;
+  BubbleVisualState get state => _state;
+  BubbleEdge get edge => _edge;
+  double get yFraction => _yFraction;
+  bool get isDragging => _isDragging;
+  bool get overDismissZone => _overDismissZone;
+  int get autoTuckSeconds => _autoTuckSeconds;
+
+  /// Loads persisted bubble preferences from [SettingsService].
+  Future<void> syncFromSettings([SettingsService? settings]) async {
+    final svc = settings ?? SettingsService();
+    final enabled = await svc.getBubbleEnabled();
+    final tuckSec = await svc.getBubbleAutoTuckSeconds();
+    configure(enabled: enabled, autoTuckSeconds: tuckSec);
+  }
+
+  void configure({bool? enabled, int? autoTuckSeconds}) {
+    var changed = false;
+    if (autoTuckSeconds != null) {
+      final clamped = autoTuckSeconds.clamp(2, 15);
+      if (clamped != _autoTuckSeconds) {
+        _autoTuckSeconds = clamped;
+        changed = true;
+      }
+    }
+    if (enabled != null && enabled != _enabled) {
+      _enabled = enabled;
+      changed = true;
+      if (_enabled) {
+        _state = BubbleVisualState.awake;
+        _restartTuckTimer();
+      } else {
+        _cancelTuckTimer();
+        _state = BubbleVisualState.awake;
+        _isDragging = false;
+        _overDismissZone = false;
+      }
+    } else if (_enabled && _state == BubbleVisualState.awake && !_isDragging) {
+      _restartTuckTimer();
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// Primary 2-tap handler:
+  /// - `tucked` -> `awake` (does NOT open chat; resets auto-tuck timer)
+  /// - `awake` -> `expanded` (opens mini chat; pauses auto-tuck timer)
+  /// - `expanded` -> `awake` (collapses mini chat; restarts auto-tuck timer)
+  void handleTap() {
+    if (!_enabled) return;
+    switch (_state) {
+      case BubbleVisualState.tucked:
+        _state = BubbleVisualState.awake;
+        _restartTuckTimer();
+      case BubbleVisualState.awake:
+        _state = BubbleVisualState.expanded;
+        _cancelTuckTimer();
+      case BubbleVisualState.expanded:
+        _state = BubbleVisualState.awake;
+        _restartTuckTimer();
+    }
+    notifyListeners();
+  }
+
+  /// Collapses the expanded mini chat back to an awake bubble.
+  void collapse() {
+    if (!_enabled || _state != BubbleVisualState.expanded) return;
+    _state = BubbleVisualState.awake;
+    _restartTuckTimer();
+    notifyListeners();
+  }
+
+  /// Wake-word shortcut: enables if needed and jumps straight to `expanded`
+  /// (bypassing the 2-tap wake -> open sequence).
+  void openFromWakeWord() {
+    _enabled = true;
+    _isDragging = false;
+    _overDismissZone = false;
+    _state = BubbleVisualState.expanded;
+    _cancelTuckTimer();
+    notifyListeners();
+  }
+
+  /// Dismisses/hides the floating bubble (e.g., dropped onto bottom `×` zone).
+  void dismiss() {
+    _cancelTuckTimer();
+    _enabled = false;
+    _isDragging = false;
+    _overDismissZone = false;
+    _state = BubbleVisualState.awake;
+    notifyListeners();
+  }
+
+  void startDrag() {
+    if (!_enabled) return;
+    _isDragging = true;
+    _state = BubbleVisualState.awake;
+    _cancelTuckTimer();
+    notifyListeners();
+  }
+
+  void updateDrag({
+    required double yFraction,
+    required bool overDismissZone,
+  }) {
+    if (!_enabled) return;
+    _yFraction = yFraction.clamp(0.08, 0.88);
+    _overDismissZone = overDismissZone;
+    notifyListeners();
+  }
+
+  void endDrag({
+    required BubbleEdge snappedEdge,
+    required bool shouldDismiss,
+  }) {
+    if (!_enabled) return;
+    _isDragging = false;
+    if (shouldDismiss) {
+      dismiss();
+      return;
+    }
+    _edge = snappedEdge;
+    _overDismissZone = false;
+    _state = BubbleVisualState.awake;
+    _restartTuckTimer();
+    notifyListeners();
+  }
+
+  /// Forces the idle tuck transition (used by timer and deterministic tests).
+  void forceTuckForTimer() {
+    if (!_enabled || _isDragging || _state != BubbleVisualState.awake) return;
+    _state = BubbleVisualState.tucked;
+    _cancelTuckTimer();
+    notifyListeners();
+  }
+
+  void _restartTuckTimer() {
+    _cancelTuckTimer();
+    if (!_enabled || _isDragging || _state != BubbleVisualState.awake) return;
+    _tuckTimer = Timer(Duration(seconds: _autoTuckSeconds), forceTuckForTimer);
+  }
+
+  void _cancelTuckTimer() {
+    _tuckTimer?.cancel();
+    _tuckTimer = null;
+  }
+
+  @override
+  void dispose() {
+    _cancelTuckTimer();
+    super.dispose();
+  }
+}

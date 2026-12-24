@@ -94,8 +94,18 @@ void main() {
 
     final kb = KeyboardShortcutsService();
     final map = await kb.load();
-    expect(map.containsKey('branch'), isTrue);
-    expect(map.containsKey('compress'), isTrue);
-    expect(map.containsKey('export'), isTrue);
+    expect(map['palette'], 'Ctrl + K');
+    expect(map['file'], 'Ctrl + U');
+    expect(map['search'], 'Ctrl + F');
+    expect(map['new'], 'Ctrl + J');
+    expect(map['delete'], 'Ctrl + D');
+    expect(map['branch'], 'Ctrl + B');
+    expect(map['compress'], 'Ctrl + M');
+    expect(map['export'], 'Ctrl + E');
+    expect(map['stats'], 'Ctrl + I');
+    expect(map['skills'], 'Ctrl + G');
+    expect(map['sidebar'], 'Esc');
+    expect(map['keymap'], r'Ctrl + \');
+    expect(map['stop'], 'Ctrl + Enter');
   });
 }

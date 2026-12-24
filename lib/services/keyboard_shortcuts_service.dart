@@ -1,9 +1,18 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/app_localizations.dart';
+
+/// Prevents global shortcut handlers from intercepting keys while a user is
+/// actively recording a new shortcut binding.
+class ShortcutCaptureGuard {
+  ShortcutCaptureGuard._();
+
+  static bool isCapturing = false;
+}
 
 class ShortcutDefinition {
   final String id;
@@ -19,6 +28,7 @@ class ShortcutDefinition {
   });
 
   String localizedLabel(AppLocalizations l10n) => switch (id) {
+    'palette' => l10n.shortcutPalette,
     'file' => l10n.shortcutFile,
     'search' => l10n.shortcutSearch,
     'new' => l10n.shortcutNew,
@@ -36,18 +46,31 @@ class ShortcutDefinition {
 }
 
 class KeyboardShortcutsService {
-  static const _storageKey = 'keyboard_shortcuts_v1';
+  static const _storageKey = 'keyboard_shortcuts_v2';
+
+  /// Bumped whenever saved shortcuts change so global and screen-level key
+  /// handlers stay synchronized live.
+  static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static const definitions = <ShortcutDefinition>[
-    ShortcutDefinition('file', 'File – Attach file', 'Ctrl + F'),
-    ShortcutDefinition('search', 'Search – Search messages', 'Ctrl + K'),
-    ShortcutDefinition('new', 'New – New conversation', 'Ctrl + N'),
+    ShortcutDefinition(
+      'palette',
+      'Command Palette – Search & Actions',
+      'Ctrl + K',
+    ),
+    ShortcutDefinition('file', 'File – Upload file', 'Ctrl + U'),
+    ShortcutDefinition('search', 'Search – Find messages', 'Ctrl + F'),
+    ShortcutDefinition('new', 'New – New conversation', 'Ctrl + J'),
     ShortcutDefinition('delete', 'Delete – Delete conversation', 'Ctrl + D'),
-    ShortcutDefinition('branch', 'Branch – Branch conversation', 'Ctrl + B'),
+    ShortcutDefinition(
+      'branch',
+      'Branch – Branch from last prompt',
+      'Ctrl + B',
+    ),
     ShortcutDefinition('compress', 'Compress – Compress context', 'Ctrl + M'),
     ShortcutDefinition('export', 'Export – Export JSON', 'Ctrl + E'),
-    ShortcutDefinition('stats', 'Stats – Model Analytics & P/P', 'Ctrl + T'),
-    ShortcutDefinition('skills', 'Skills – Skills & Memory', 'Ctrl + L'),
+    ShortcutDefinition('stats', 'Stats – Model Analytics & P/P', 'Ctrl + I'),
+    ShortcutDefinition('skills', 'Skills – Skills & Memory', 'Ctrl + G'),
     ShortcutDefinition('sidebar', 'Sidebar – Toggle sidebar', 'Esc'),
     ShortcutDefinition('keymap', 'Keymap – Shortcut list', r'Ctrl + \'),
     ShortcutDefinition(
@@ -58,9 +81,11 @@ class KeyboardShortcutsService {
     ),
   ];
 
-  Map<String, String> _defaults() => {
+  static Map<String, String> defaultMap() => {
     for (final definition in definitions) definition.id: definition.defaultKey,
   };
+
+  Map<String, String> _defaults() => defaultMap();
 
   Future<Map<String, String>> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -91,8 +116,8 @@ class KeyboardShortcutsService {
         changed = true;
       }
 
-      final isInvalid = !isValidCombination(value) ||
-          used.contains(value.toLowerCase());
+      final isInvalid =
+          !isValidCombination(value) || used.contains(value.toLowerCase());
       if (isInvalid) {
         value = definition.defaultKey;
         changed = true;
@@ -147,6 +172,7 @@ class KeyboardShortcutsService {
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_storageKey, jsonEncode(normalized));
+    revision.value++;
   }
 
   static String normalizeKey(LogicalKeyboardKey key) {
@@ -173,6 +199,24 @@ class KeyboardShortcutsService {
     if (alt) parts.add('Alt');
     parts.add(key);
     return parts.join(' + ');
+  }
+
+  static bool eventMatches(String? configured, KeyEvent event) {
+    if (configured == null || configured.isEmpty) return false;
+    final keys = HardwareKeyboard.instance;
+    final actual = formatCombination(
+      key: normalizeKey(event.logicalKey),
+      control: keys.isControlPressed,
+      shift: keys.isShiftPressed,
+      alt: keys.isAltPressed,
+    );
+    return actual.toLowerCase() == configured.toLowerCase();
+  }
+
+  static bool isUnmodifiedEscape(KeyEvent event) {
+    if (event.logicalKey != LogicalKeyboardKey.escape) return false;
+    final keys = HardwareKeyboard.instance;
+    return !keys.isControlPressed && !keys.isShiftPressed && !keys.isAltPressed;
   }
 
   static bool isValidCombination(String value) {

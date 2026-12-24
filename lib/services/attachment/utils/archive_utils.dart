@@ -6,22 +6,81 @@ import 'package:archive/archive.dart';
 class ArchiveUtils {
   const ArchiveUtils._();
 
-  /// Giải nén dữ liệu ZIP từ bytes.
+  static const int maxEntryCount = 500;
+  static const int maxEntryBytes = 10 * 1024 * 1024; // 10 MB per file
+  static const int maxTotalUncompressedBytes = 25 * 1024 * 1024; // 25 MB total
+  static const double maxCompressionRatio = 50.0;
+
+  /// Giải nén dữ liệu ZIP từ bytes với bảo vệ chống ZIP bomb.
   static Archive decode(Uint8List bytes) {
     try {
-      return ZipDecoder().decodeBytes(bytes);
+      final decoder = ZipDecoder();
+      final archive = decoder.decodeStream(InputMemoryStream(bytes));
+      final headers = decoder.directory.fileHeaders;
+
+      if (headers.length > maxEntryCount) {
+        throw ArchiveExtractionException(
+          'File ZIP có quá nhiều mục (${headers.length} > $maxEntryCount).',
+        );
+      }
+
+      var totalUncompressed = 0;
+      for (final header in headers) {
+        final zf = header.file;
+        if (zf == null) continue;
+        final uncompressed = zf.uncompressedSize;
+        final compressed = zf.compressedSize;
+
+        if (uncompressed < 0 || uncompressed > maxEntryBytes) {
+          throw ArchiveExtractionException(
+            'Mục "${zf.filename}" vượt giới hạn dung lượng (${maxEntryBytes ~/ (1024 * 1024)} MB).',
+          );
+        }
+        totalUncompressed += uncompressed;
+        if (totalUncompressed > maxTotalUncompressedBytes) {
+          throw ArchiveExtractionException(
+            'Tổng dung lượng giải nén vượt giới hạn (${maxTotalUncompressedBytes ~/ (1024 * 1024)} MB).',
+          );
+        }
+        if (compressed == 0 && uncompressed > 0) {
+          throw ArchiveExtractionException(
+            'Phát hiện tỷ lệ nén bất thường trong mục "${zf.filename}".',
+          );
+        }
+        if (compressed > 0 && uncompressed / compressed > maxCompressionRatio) {
+          throw ArchiveExtractionException(
+            'Phát hiện tỷ lệ nén vượt ngưỡng an toàn trong mục "${zf.filename}".',
+          );
+        }
+      }
+
+      return archive;
+    } on ArchiveExtractionException {
+      rethrow;
     } catch (e) {
       throw ArchiveExtractionException('Không thể giải nén file ZIP: $e');
     }
   }
 
-  /// Lấy nội dung file bên trong archive.
+  /// Lấy nội dung file bên trong archive, kiểm tra lại dung lượng thực tế sau giải nén.
   static Uint8List? readFile(Archive archive, String filePath) {
     final file = archive.findFile(filePath);
 
     if (file == null) return null;
 
-    return file.content;
+    if (file.size > maxEntryBytes) {
+      throw ArchiveExtractionException(
+        'Mục "$filePath" vượt giới hạn dung lượng (${maxEntryBytes ~/ (1024 * 1024)} MB).',
+      );
+    }
+
+    final data = file.content;
+    if (data.length > maxEntryBytes) {
+      throw ArchiveExtractionException(
+        'Dữ liệu thực tế của "$filePath" vượt giới hạn an toàn.',
+      );
+    }
+    return data;
   }
 
   /// Đọc nội dung file ZIP dưới dạng UTF-8.

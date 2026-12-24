@@ -196,6 +196,48 @@ ${transcriptBuffer.toString()}
     );
   }
 
+  /// Summarizes [priorMessages] (before the selected prompt) for an independent
+  /// conversation branch. Falls back to deterministic bullet points when no AI
+  /// summarizer is supplied or when the summarizer errors.
+  Future<String> buildBranchSummary({
+    required Conversation source,
+    required List<ChatMessage> priorMessages,
+    Future<String> Function(String prompt)? aiSummarizer,
+  }) async {
+    final existing = source.contextSummary?.trim() ?? '';
+    if (priorMessages.isEmpty) return existing;
+
+    final transcriptBuffer = StringBuffer();
+    if (existing.isNotEmpty) {
+      transcriptBuffer.writeln('Previous summary:\n$existing\n');
+    }
+    for (final m in priorMessages) {
+      final clean = m.content.trim();
+      if (clean.isEmpty) continue;
+      final speaker = m.role == ChatRole.user ? 'User' : 'Assistant';
+      transcriptBuffer.writeln('$speaker: $clean');
+    }
+
+    if (aiSummarizer != null && transcriptBuffer.isNotEmpty) {
+      try {
+        final prompt = '''
+Tóm tắt ngắn gọn ngữ cảnh hội thoại sau thành gạch đầu dòng các dữ kiện, quyết định, tên tệp/mã nguồn và yêu cầu quan trọng để bắt đầu một nhánh chủ đề mới:
+
+${transcriptBuffer.toString()}
+''';
+        final aiResult = (await aiSummarizer(prompt)).trim();
+        if (aiResult.isNotEmpty) return aiResult;
+      } catch (_) {
+        // Fall back to deterministic summary below so branching stays instant.
+      }
+    }
+
+    return _buildDeterministicSummary(
+      previousSummary: existing.isEmpty ? null : existing,
+      messages: priorMessages,
+    );
+  }
+
   /// Records that the user declined compression so they can keep chatting immediately.
   Future<Conversation> declineCompression(Conversation conversation) async {
     await _db.updateConversationCompression(

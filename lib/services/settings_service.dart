@@ -1,27 +1,19 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import '../models/ai_generation_config.dart';
 import 'keyboard_shortcuts_service.dart';
 
 class SettingsService {
   final KeyboardShortcutsService _shortcutsService = KeyboardShortcutsService();
 
-  Future<String?> getApiKey() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(PreferenceKeys.apiKey);
-  }
-
-  Future<void> saveApiKey(String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(PreferenceKeys.apiKey, key);
-  }
-
   Future<String> getAiMode() async {
     final prefs = await SharedPreferences.getInstance();
     final mode = prefs.getString(PreferenceKeys.aiMode);
-    return mode == AiConstants.manualMode || mode == AiConstants.offlineMode
-        ? mode!
-        : AiConstants.autoMode;
+    if (mode == AiConstants.manualMode) return mode!;
+    if (!kIsWeb && mode == AiConstants.offlineMode) return mode!;
+    return AiConstants.autoMode;
   }
 
   Future<void> saveAiMode(String mode) async {
@@ -30,8 +22,10 @@ class SettingsService {
         mode != AiConstants.offlineMode) {
       throw ArgumentError.value(mode, 'mode', 'AI mode không được hỗ trợ.');
     }
+    final effectiveMode =
+        kIsWeb && mode == AiConstants.offlineMode ? AiConstants.autoMode : mode;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(PreferenceKeys.aiMode, mode);
+    await prefs.setString(PreferenceKeys.aiMode, effectiveMode);
   }
 
   Future<String?> getManualModel() async {
@@ -134,5 +128,137 @@ class SettingsService {
     }
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(PreferenceKeys.appLanguage, normalized);
+  }
+
+  Future<WorkMode> getWorkMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(PreferenceKeys.workMode);
+    return raw == WorkMode.dev.name ? WorkMode.dev : WorkMode.chat;
+  }
+
+  Future<void> saveWorkMode(WorkMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(PreferenceKeys.workMode, mode.name);
+  }
+
+  Future<String?> getCustomLocalModelPath() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(PreferenceKeys.customLocalModelPath)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  Future<void> saveCustomLocalModelPath(String? path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = path?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      await prefs.remove(PreferenceKeys.customLocalModelPath);
+    } else {
+      await prefs.setString(PreferenceKeys.customLocalModelPath, trimmed);
+    }
+  }
+
+  Future<String?> getCustomLocalModelName() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(PreferenceKeys.customLocalModelName)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  Future<void> saveCustomLocalModelName(String? name) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = name?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      await prefs.remove(PreferenceKeys.customLocalModelName);
+    } else {
+      await prefs.setString(PreferenceKeys.customLocalModelName, trimmed);
+    }
+  }
+
+  Future<bool> getBubbleEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(PreferenceKeys.bubbleEnabled) ??
+        AssistantDefaults.bubbleEnabled;
+  }
+
+  Future<void> saveBubbleEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.bubbleEnabled, enabled);
+  }
+
+  Future<int> getBubbleAutoTuckSeconds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getInt(PreferenceKeys.bubbleAutoTuckSeconds);
+    final value = raw ?? AssistantDefaults.bubbleAutoTuckSeconds;
+    return value.clamp(1, 60);
+  }
+
+  Future<void> saveBubbleAutoTuckSeconds(int seconds) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(
+      PreferenceKeys.bubbleAutoTuckSeconds,
+      seconds.clamp(1, 60),
+    );
+  }
+
+  Future<bool> getWakeWordEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(PreferenceKeys.wakeWordEnabled) ??
+        AssistantDefaults.wakeWordEnabled;
+  }
+
+  Future<void> saveWakeWordEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.wakeWordEnabled, enabled);
+  }
+
+  /// Validates an English-only wake phrase (ASCII letters/spaces, >= 2 words).
+  static bool isValidWakeWordPhrase(String phrase) {
+    final normalized = phrase.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (normalized.length < 4 || normalized.length > 48) return false;
+    if (!RegExp(r'^[A-Za-z ]+$').hasMatch(normalized)) return false;
+    final words = normalized.split(' ').where((w) => w.isNotEmpty).toList();
+    return words.length >= 2;
+  }
+
+  Future<String> getWakeWordPhrase() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(PreferenceKeys.wakeWordPhrase)?.trim();
+    if (raw != null && isValidWakeWordPhrase(raw)) {
+      return raw.replaceAll(RegExp(r'\s+'), ' ');
+    }
+    return AssistantDefaults.wakeWordPhrase;
+  }
+
+  Future<void> saveWakeWordPhrase(String phrase) async {
+    final normalized = phrase.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (!isValidWakeWordPhrase(normalized)) {
+      throw ArgumentError.value(
+        phrase,
+        'phrase',
+        'Wake phrase must contain at least 2 English words (ASCII letters only).',
+      );
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(PreferenceKeys.wakeWordPhrase, normalized);
+  }
+
+  Future<bool> getWakeWordAutoListenPrompt() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(PreferenceKeys.wakeWordAutoListenPrompt) ??
+        AssistantDefaults.wakeWordAutoListenPrompt;
+  }
+
+  Future<void> saveWakeWordAutoListenPrompt(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.wakeWordAutoListenPrompt, enabled);
+  }
+
+  Future<bool> getAtlAutoUpdateEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(PreferenceKeys.atlAutoUpdateEnabled) ?? true;
+  }
+
+  Future<void> saveAtlAutoUpdateEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.atlAutoUpdateEnabled, enabled);
   }
 }

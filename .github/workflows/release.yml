@@ -1,0 +1,411 @@
+name: Release Alpha on Version Bump
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - pubspec.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.ver.outputs.should_release }}
+      version: ${{ steps.ver.outputs.version }}
+      full_version: ${{ steps.ver.outputs.full_version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Read version from pubspec.yaml and check Git tag
+        id: ver
+        shell: bash
+        run: |
+          FULL_VERSION=$(grep -E '^version:' pubspec.yaml | head -n1 | awk '{print $2}' | tr -d '\r')
+          if [ -z "$FULL_VERSION" ]; then
+            echo "Could not parse version from pubspec.yaml"
+            exit 1
+          fi
+          BASE_VERSION="${FULL_VERSION%%+*}"
+          TAG="v${BASE_VERSION}"
+          echo "full_version=${FULL_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version=${BASE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "${TAG}"; then
+            echo "Tag ${TAG} already exists on origin — skipping release."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "New version detected: ${TAG} (${FULL_VERSION})"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create and push Git tag
+        if: steps.ver.outputs.should_release == 'true'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          TAG="${{ steps.ver.outputs.tag }}"
+          FULL_VERSION="${{ steps.ver.outputs.full_version }}"
+          git tag -a "$TAG" -m "Release ${TAG} (${FULL_VERSION})"
+          git push origin "$TAG"
+
+  build-web:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.0"
+          channel: stable
+          cache: true
+
+      - name: Get dependencies & build Web release
+        shell: bash
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build web --release
+          if find build/web -name '*.gguf' | grep -q .; then
+            echo "ERROR: .gguf model must not be bundled in Web build."
+            exit 1
+          fi
+          test -f build/web/_headers
+
+      - name: Package Web artifact
+        shell: bash
+        run: |
+          cd build/web
+          zip -r "../../alpha-web-${{ needs.check-version.outputs.tag }}.zip" .
+
+      - name: Upload Web artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpha-web
+          path: alpha-web-${{ needs.check-version.outputs.tag }}.zip
+
+  build-android:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.0"
+          channel: stable
+          cache: true
+
+      - name: Prepare optional bundled Local AI model
+        env:
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+        shell: bash
+        run: |
+          mkdir -p assets/models
+          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
+            echo "Downloading bundled Monitor.gguf from secret URL..."
+            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
+          elif [ ! -f assets/models/Monitor.gguf ]; then
+            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI APK."
+            python3 - <<'PY'
+          import re
+          text = open("pubspec.yaml", "r", encoding="utf-8").read()
+          text = re.sub(
+              r"\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\s*\r?\n\s*platforms:\s*\r?\n(?:\s*-\s*\w+\s*\r?\n)+",
+              "\n",
+              text,
+          )
+          open("pubspec.yaml", "w", encoding="utf-8").write(text)
+          PY
+          fi
+
+      - name: Build Android split-per-abi APKs
+        shell: bash
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build apk --release --split-per-abi
+
+      - name: Upload Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpha-android
+          path: build/app/outputs/flutter-apk/*.apk
+
+  build-windows:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.0"
+          channel: stable
+          cache: true
+
+      - name: Prepare optional bundled Local AI model
+        env:
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "assets/models" | Out-Null
+          if ($env:LOCAL_AI_MODEL_URL) {
+            Write-Host "Downloading bundled Monitor.gguf from secret URL..."
+            Invoke-WebRequest -Uri $env:LOCAL_AI_MODEL_URL -OutFile "assets/models/Monitor.gguf"
+          } elseif (-not (Test-Path "assets/models/Monitor.gguf")) {
+            Write-Host "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI build."
+            $content = Get-Content "pubspec.yaml" -Raw
+            $content = [regex]::Replace($content, "\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\r?\n\s*platforms:\r?\n(?:\s*-\s*\w+\r?\n)+", "`r`n")
+            Set-Content "pubspec.yaml" -Value $content -NoNewline
+          }
+
+      - name: Build Windows release
+        shell: pwsh
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build windows --release
+          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "alpha-windows-${{ needs.check-version.outputs.tag }}.zip" -Force
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpha-windows
+          path: alpha-windows-${{ needs.check-version.outputs.tag }}.zip
+
+  build-linux:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev \
+            libsecret-1-dev
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.0"
+          channel: stable
+          cache: true
+
+      - name: Prepare optional bundled Local AI model
+        env:
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+        shell: bash
+        run: |
+          mkdir -p assets/models
+          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
+            echo "Downloading bundled Monitor.gguf from secret URL..."
+            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
+          elif [ ! -f assets/models/Monitor.gguf ]; then
+            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI Linux build."
+            python3 - <<'PY'
+          import re
+          text = open("pubspec.yaml", "r", encoding="utf-8").read()
+          text = re.sub(
+              r"\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\s*\r?\n\s*platforms:\s*\r?\n(?:\s*-\s*\w+\s*\r?\n)+",
+              "\n",
+              text,
+          )
+          open("pubspec.yaml", "w", encoding="utf-8").write(text)
+          PY
+          fi
+
+      - name: Build Linux release
+        shell: bash
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build linux --release
+          tar -czf "alpha-linux-${{ needs.check-version.outputs.tag }}.tar.gz" -C build/linux/x64/release/bundle .
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpha-linux
+          path: alpha-linux-${{ needs.check-version.outputs.tag }}.tar.gz
+
+  build-macos:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.0"
+          channel: stable
+          cache: true
+
+      - name: Prepare optional bundled Local AI model
+        env:
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+        shell: bash
+        run: |
+          mkdir -p assets/models
+          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
+            echo "Downloading bundled Monitor.gguf from secret URL..."
+            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
+          elif [ ! -f assets/models/Monitor.gguf ]; then
+            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI macOS build."
+            python3 - <<'PY'
+          import re
+          text = open("pubspec.yaml", "r", encoding="utf-8").read()
+          text = re.sub(
+              r"\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\s*\r?\n\s*platforms:\s*\r?\n(?:\s*-\s*\w+\s*\r?\n)+",
+              "\n",
+              text,
+          )
+          open("pubspec.yaml", "w", encoding="utf-8").write(text)
+          PY
+          fi
+
+      - name: Build macOS release
+        shell: bash
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build macos --release
+          APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n1)
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "alpha-macos-${{ needs.check-version.outputs.tag }}.zip"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpha-macos
+          path: alpha-macos-${{ needs.check-version.outputs.tag }}.zip
+
+  build-ios:
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.41.0"
+          channel: stable
+          cache: true
+
+      - name: Prepare optional bundled Local AI model
+        env:
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+        shell: bash
+        run: |
+          mkdir -p assets/models
+          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
+            echo "Downloading bundled Monitor.gguf from secret URL..."
+            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
+          elif [ ! -f assets/models/Monitor.gguf ]; then
+            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI iOS build."
+            python3 - <<'PY'
+          import re
+          text = open("pubspec.yaml", "r", encoding="utf-8").read()
+          text = re.sub(
+              r"\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\s*\r?\n\s*platforms:\s*\r?\n(?:\s*-\s*\w+\s*\r?\n)+",
+              "\n",
+              text,
+          )
+          open("pubspec.yaml", "w", encoding="utf-8").write(text)
+          PY
+          fi
+
+      - name: Build unsigned iOS release IPA
+        shell: bash
+        run: |
+          flutter pub get
+          flutter gen-l10n
+          flutter build ios --release --no-codesign
+          mkdir -p build/ios_ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios_ipa/Payload/
+          cd build/ios_ipa
+          zip -r "../../alpha-ios-unsigned-${{ needs.check-version.outputs.tag }}.ipa" Payload
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpha-ios
+          path: alpha-ios-unsigned-${{ needs.check-version.outputs.tag }}.ipa
+
+  publish-release:
+    permissions:
+      contents: write
+    needs:
+      [
+        check-version,
+        build-web,
+        build-android,
+        build-windows,
+        build-linux,
+        build-macos,
+        build-ios,
+      ]
+    if: needs.check-version.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.check-version.outputs.tag }}
+          name: Alpha ${{ needs.check-version.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/alpha-web/*.zip
+            dist/alpha-windows/*.zip
+            dist/alpha-linux/*.tar.gz
+            dist/alpha-macos/*.zip
+            dist/alpha-android/*.apk
+            dist/alpha-ios/*.ipa

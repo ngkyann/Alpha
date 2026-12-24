@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:alpha/app.dart';
 import 'package:alpha/core/app_version.dart';
 import 'package:alpha/core/constants.dart';
@@ -58,9 +60,16 @@ void main() {
     );
   });
 
-  test('Release version 1.0.0 is synchronized across AppVersion and AppConstants', () {
-    expect(AppVersion.version, '1.0.0');
-    expect(AppVersion.display, 'v1.0.0');
-    expect(AppConstants.appVersion, AppVersion.version);
+  test('AppVersion loads dynamically from pubspec.yaml and matches AppConstants', () async {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final expected = AppVersion.parseFromPubspec(pubspec);
+
+    await AppVersion.loadFromPubspec();
+
+    expect(AppVersion.isLoaded, isTrue);
+    expect(AppVersion.version, expected.version);
+    expect(AppVersion.buildNumber, expected.buildNumber);
+    expect(AppVersion.display, 'v${expected.version}');
+    expect(AppConstants.appVersion, expected.version);
   });
 }

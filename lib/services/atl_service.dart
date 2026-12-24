@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,6 +8,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
 
 class AtlService {
+  static const int maxVersionBytes = 128;
+  static const int maxRulesBytes = 1024 * 1024; // 1 MB
+
   final http.Client _httpClient;
   final bool _ownsHttpClient;
 
@@ -19,6 +25,19 @@ class AtlService {
       debugPrint('ATL status callback failed: $error');
       debugPrintStack(stackTrace: stackTrace);
     }
+  }
+
+  /// Strips unexpected ASCII control characters while keeping tabs/newlines.
+  static String sanitizeRulesText(String raw) {
+    return raw.replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '');
+  }
+
+  /// Verifies optional SHA-256 hex digest (case-insensitive) for downloaded rules.
+  static bool verifyRulesChecksum(String rulesContent, String expectedSha256) {
+    final normalized = expectedSha256.trim().toLowerCase();
+    if (normalized.isEmpty) return true;
+    final actual = sha256.convert(utf8.encode(rulesContent)).toString();
+    return actual == normalized;
   }
 
   /// Lấy phiên bản và rules đang lưu trong máy.
@@ -36,7 +55,10 @@ class AtlService {
   /// Trả về:
   /// - true: Có bản mới và cập nhật thành công.
   /// - false: Đã mới nhất hoặc xảy ra lỗi.
-  Future<bool> checkAndDownload({ValueChanged<String>? onStatus}) async {
+  Future<bool> checkAndDownload({
+    ValueChanged<String>? onStatus,
+    String? expectedSha256,
+  }) async {
     try {
       _emitStatus(onStatus, 'Đang kiểm tra phiên bản ATL...');
 
@@ -51,7 +73,11 @@ class AtlService {
         );
       }
 
-      final remoteVersion = versionRes.body.trim();
+      if (versionRes.bodyBytes.length > maxVersionBytes) {
+        throw Exception('Dữ liệu phiên bản ATL vượt giới hạn an toàn.');
+      }
+
+      final remoteVersion = sanitizeRulesText(versionRes.body).trim();
 
       if (remoteVersion.isEmpty) {
         throw Exception('Phiên bản ATL tải về không hợp lệ.');
@@ -77,10 +103,21 @@ class AtlService {
         throw Exception('Không thể tải RULES.md (HTTP ${rulesRes.statusCode})');
       }
 
-      final remoteRules = rulesRes.body;
+      if (rulesRes.bodyBytes.length > maxRulesBytes) {
+        throw Exception(
+          'Bộ quy tắc ATL vượt giới hạn kích thước (${maxRulesBytes ~/ 1024} KB).',
+        );
+      }
+
+      final remoteRules = sanitizeRulesText(rulesRes.body);
 
       if (remoteRules.trim().isEmpty) {
         throw Exception('Bộ quy tắc ATL tải về bị trống.');
+      }
+
+      if (expectedSha256 != null &&
+          !verifyRulesChecksum(remoteRules, expectedSha256)) {
+        throw Exception('Mã kiểm tra SHA-256 của RULES.md không khớp.');
       }
 
       // 4. Keep the previous rules so they can be restored if saving the

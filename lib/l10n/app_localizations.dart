@@ -1028,16 +1028,22 @@ abstract class AppLocalizations {
   /// **'Other'**
   String get modelCategoryOther;
 
+  /// No description provided for @shortcutPalette.
+  ///
+  /// In en, this message translates to:
+  /// **'Command Palette – Search & Actions'**
+  String get shortcutPalette;
+
   /// No description provided for @shortcutFile.
   ///
   /// In en, this message translates to:
-  /// **'File – Add File'**
+  /// **'File – Upload File'**
   String get shortcutFile;
 
   /// No description provided for @shortcutSearch.
   ///
   /// In en, this message translates to:
-  /// **'Search – Search Messages'**
+  /// **'Search – Find Messages'**
   String get shortcutSearch;
 
   /// No description provided for @shortcutNew.
@@ -1073,7 +1079,7 @@ abstract class AppLocalizations {
   /// No description provided for @shortcutBranch.
   ///
   /// In en, this message translates to:
-  /// **'Branch – Branch Conversation'**
+  /// **'Branch – Branch from Last Prompt'**
   String get shortcutBranch;
 
   /// No description provided for @shortcutCompress.
@@ -1123,30 +1129,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add API Key'**
   String get addApiKey;
-
-  /// No description provided for @batchImportKeys.
-  ///
-  /// In en, this message translates to:
-  /// **'Import Multiple Keys'**
-  String get batchImportKeys;
-
-  /// No description provided for @batchImportHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste one API key per line'**
-  String get batchImportHint;
-
-  /// No description provided for @batchImportPreview.
-  ///
-  /// In en, this message translates to:
-  /// **'Detected Keys Preview'**
-  String get batchImportPreview;
-
-  /// No description provided for @importSelectedKeys.
-  ///
-  /// In en, this message translates to:
-  /// **'Import {count} Keys'**
-  String importSelectedKeys(Object count);
 
   /// No description provided for @provider.
   ///

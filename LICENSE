@@ -1,5 +1,5 @@
 ALPHA SOURCE-AVAILABLE LICENSE
-Non-Commercial Research & Security Audit License (Version 1.0)
+Non-Commercial Research & Security Audit License (Version 1.1)
 
 Copyright (c) 2026 ngkyann. All rights reserved.
 
@@ -8,135 +8,190 @@ Official Repo    : https://github.com/ngkyann/Alpha
 Licensor         : ngkyann ("Author" / "Licensor")
 
 ================================================================================
-NOTICE: THIS IS A SOURCE-AVAILABLE LICENSE — NOT AN OSI OPEN-SOURCE LICENSE.
+NOTICE: THIS IS A STRICT SOURCE-AVAILABLE LICENSE — NOT AN OSI OPEN-SOURCE
+LICENSE. ALL RIGHTS NOT EXPRESSLY GRANTED BELOW ARE RESERVED BY THE AUTHOR.
 ================================================================================
 
 The Source Code of Alpha ("Software") is made publicly viewable strictly to
 promote transparency, enable independent security and privacy auditing, and
-support personal learning and non-commercial research. Making the Source Code
-visible does NOT place the Software in the public domain and does NOT grant
-permission to clone, rebrand, redistribute, or commercialize it.
+support personal study and non-commercial research. Public visibility does NOT
+place the Software in the public domain, does NOT waive copyright or trademark
+rights, and does NOT grant permission to fork publicly, clone, rebrand,
+redistribute, scrape for AI training, or commercialize any part of Alpha.
 
-By viewing, downloading, cloning, compiling, installing, or using any part of
-the Software, you agree to be bound by the terms of this License.
+By accessing, viewing, downloading, cloning, compiling, installing, linking, or
+using any portion of the Software, you agree to be bound by this License. If you
+do not agree to every term below, you must immediately stop accessing the
+Software and permanently delete all copies in your possession or control.
 
 1. DEFINITIONS
-   - "Software" means the Alpha application, source code, build scripts,
-     documentation, user interface designs, configuration schemas, and original
-     assets created by the Author in the official repository.
-   - "Source Code" means the human-readable form of the Software made available
-     at https://github.com/ngkyann/Alpha.
+   - "Software" means the Alpha application and all accompanying Source Code,
+     build/CI scripts, localization files, schemas, documentation, user
+     interface designs, layouts, visual styles, and original assets created by
+     the Author in the official repository.
+   - "Source Code" means the human-readable form of the Software published by
+     the Author at https://github.com/ngkyann/Alpha.
    - "Derivative Work" means any modification, fork, port, adaptation,
-     reimplementation, repackaging, or translation based upon or substantially
-     similar to the Software or its Source Code.
+     translation, repackaging, extraction, reimplementation of substantial
+     design/logic, or work based upon the Software or its Source Code.
    - "Commercial Use" means any use intended for or directed toward commercial
-     advantage or monetary compensation, including direct or indirect sales,
-     paid subscriptions, SaaS/hosted offerings, advertising-funded bundles,
-     consulting deliverables, or proprietary internal deployment replacing a
-     licensed product.
+     advantage, business operation, or monetary/non-monetary compensation,
+     including direct or indirect sales, paid subscriptions, SaaS/hosted
+     services, ad-supported bundles, paid consulting/freelance deliverables,
+     sponsored distributions, or internal organizational deployment that
+     replaces a paid or licensed product.
+   - "Unofficial Build" means any binary, APK, App Bundle, IPA, installer,
+     archive, or Web deployment not built and published directly by the Author
+     through official channels.
 
 2. LIMITED PERMITTED USE
-   Subject to strict compliance with Section 3 and all other terms of this
-   License, the Author grants you a limited, revocable, non-exclusive,
-   non-transferable, non-sublicensable, royalty-free permission to:
+   Subject to strict and continuous compliance with Sections 3 and 4, the
+   Author grants you a limited, revocable, non-exclusive, non-transferable,
+   non-sublicensable, royalty-free permission solely to:
    a) Read, inspect, and audit the Source Code to independently verify Alpha's
-      security posture, Local-First architecture, BYOK handling, and absence of
-      hidden telemetry or data exfiltration;
-   b) Download or clone the Source Code solely for personal study, academic
-      research, and non-commercial evaluation;
-   c) Compile and run unmodified copies of the Software exclusively for your own
-      personal, non-commercial use on devices you own or control;
-   d) Install and use official binaries published by the Author via official
-      channels (including https://alpha-bet.pages.dev and
-      https://github.com/ngkyann/Alpha);
-   e) Submit private bug reports, responsible security disclosures, or proposed
-      improvements/pull requests intended solely for upstream Alpha.
+      security posture, Local-First design, BYOK key handling, SSRF/storage
+      safeguards, and absence of hidden telemetry or unauthorized exfiltration;
+   b) Download or clone a copy of the Source Code exclusively for private
+      personal study, academic research, or non-commercial evaluation;
+   c) Compile and execute unmodified copies of the Software exclusively for
+      your own personal, non-commercial use on devices you personally own or
+      control (never for public hosting, multi-user deployment, or third-party
+      distribution);
+   d) Install and use official releases published by the Author via official
+      channels (https://alpha-bet.pages.dev and https://github.com/ngkyann/Alpha);
+   e) Maintain a strictly private, non-indexed local copy or private branch
+      solely to audit code or prepare a voluntary pull request for upstream
+      Alpha, provided it is never shared or made accessible to third parties;
+   f) Submit private bug reports, responsible security disclosures, or proposed
+      improvements intended exclusively for the official Alpha repository.
 
 3. PROHIBITED USES
    Without prior explicit written authorization signed by the Author, you MUST
-   NOT, directly or indirectly:
+   NOT, directly or indirectly (nor permit, encourage, or assist any third
+   party to):
    a) Use the Software, Source Code, or any Derivative Work for any Commercial
       Use whatsoever;
-   b) Redistribute, mirror, publish, upload, sell, rent, lease, lend,
-      sublicense, or otherwise make available to third parties any copy of the
-      Source Code, compiled binaries, APKs, installers, or Derivative Works, in
-      whole or in substantial part;
-   c) Create public forks, clones, rebrands, white-labeled builds, competing
-      products, or alternative distributions derived from the Software (private
-      forks kept strictly for personal auditing or preparing an upstream pull
-      request are permitted only if never publicly distributed);
-   d) Remove, alter, obscure, or bypass any copyright notice, license text,
-      author attribution ("ngkyann"), official website/repository reference, or
-      security notice;
-   e) Copy, reuse, extract, or distribute Alpha branding, trademarks, app name,
-      visual identity, or original graphic assets (including the Alpha logo), or
-      imply endorsement, sponsorship, or official affiliation with the Author;
-   f) Package, scrape, or redistribute the Source Code as part of a commercial
-      product, dataset, or paid code/model-training service;
-   g) Use the Software in any manner that violates applicable laws or the terms
-      of service of third-party AI providers connected via BYOK.
+   b) Redistribute, mirror, republish, re-upload, sell, rent, lease, lend,
+      bundle, sublicense, or otherwise make available to any third party any
+      copy of the Source Code, compiled binaries, APKs, IPAs, installers, web
+      deployments, or Derivative Works, in whole or in substantial part;
+   c) Submit, publish, or list any official or Unofficial Build of Alpha (or
+      any Derivative Work) on any app store, package registry, software portal,
+      CDN, or third-party download site (including Google Play, Apple App
+      Store, Microsoft Store, F-Droid, GitHub Releases mirrors, or third-party
+      APK/IPA archives);
+   d) Create public forks, public clones, rebrands, white-labeled builds,
+      wrapper apps, competing products, or alternative distributions derived
+      from or substantially mimicking the Software's architecture, UI/UX, or
+      visual identity;
+   e) Tamper with, weaken, bypass, or disable security controls (including
+      encrypted storage, SSRF guards, redirect checks, archive/import limits,
+      or local API authentication), or represent an Unofficial Build as
+      official, audited, or endorsed by the Author;
+   f) Remove, alter, obscure, falsify, or bypass any copyright notice, license
+      header, author attribution ("ngkyann"), official website/repository link,
+      or security warning;
+   g) Copy, reuse, extract, imitate, or distribute Alpha branding, trademarks,
+      app name, domain references, logo, icon art, or original graphic assets,
+      or imply endorsement, partnership, sponsorship, or official affiliation
+      with the Author;
+   h) Scrape, crawl, ingest, index, or use the Source Code, documentation,
+      assets, or Derivative Works in any automated dataset, AI/ML model
+      training, fine-tuning, distillation, RAG service, or code-generation
+      product (whether commercial or non-commercial);
+   i) Use the Software in violation of applicable laws, regulations, or the
+      terms of service of third-party AI providers connected via BYOK.
 
-4. INTELLECTUAL PROPERTY & RESERVATION OF RIGHTS
+4. INTELLECTUAL PROPERTY, TRADEMARKS & NO IMPLIED RIGHTS
    All right, title, and interest in and to the Software, Source Code, design,
-   branding, trademarks, and original assets remain the exclusive property of
-   the Author (ngkyann). Except for the narrow permissions expressly stated in
-   Section 2, no license or right (by implication, estoppel, or otherwise) is
-   granted.
+   trade dress, trademarks, app name ("Alpha"), logos, and original assets
+   remain the exclusive property of the Author (ngkyann). No patent license,
+   trademark license, branding license, or any other right is granted by
+   implication, estoppel, exhaustion, or otherwise outside the narrow terms
+   expressly set forth in Section 2.
 
 5. THIRD-PARTY SOFTWARE & MODEL ARTIFACTS
-   The Software integrates third-party open-source packages (as listed in
-   pubspec.yaml and associated lockfiles) and may bundle or load third-party
-   model weights (such as GGUF local model artifacts). Those third-party
-   components and weights remain governed solely by their respective upstream
-   licenses, not by this License. Nothing in this License restricts rights you
-   receive directly from those upstream third-party licenses.
+   The Software depends on third-party open-source packages (listed in
+   pubspec.yaml and pubspec.lock) and may load third-party local model weights
+   (such as optional GGUF files). Those third-party components and model
+   weights remain governed solely by their respective upstream licenses, not by
+   this License. Nothing in this License restricts rights granted directly to
+   you under those upstream third-party licenses.
 
 6. CONTRIBUTIONS
-   If you voluntarily submit feedback, bug fixes, patches, or pull requests to
-   the official Alpha repository, you represent that you have the right to do so
-   and grant the Author a perpetual, irrevocable, worldwide, royalty-free
-   license to use, modify, integrate, and distribute your contribution as part
-   of Alpha, without obligation of compensation or further consent.
+   If you voluntarily submit feedback, reports, patches, ideas, or pull
+   requests to the official Alpha repository, you represent that you hold all
+   necessary rights to submit them and grant the Author a perpetual,
+   irrevocable, worldwide, royalty-free, sublicensable license to use, copy,
+   modify, integrate, license, and distribute those contributions in Alpha and
+   future versions, without obligation of payment, attribution, or further
+   consent.
 
 7. SECURITY RESEARCH & RESPONSIBLE DISCLOSURE
-   Good-faith, non-destructive security analysis of the Software is explicitly
-   welcomed under this License. If you discover a vulnerability, please report
-   it responsibly through the official channels listed at
-   https://github.com/ngkyann/Alpha before publishing exploit details, so the
-   Author has a reasonable opportunity to investigate and remediate the issue.
+   Good-faith, non-destructive security auditing of the Software is welcomed.
+   If you identify a potential vulnerability, please report it privately and
+   responsibly through the official repository channels at
+   https://github.com/ngkyann/Alpha before disclosing exploit details publicly,
+   giving the Author a reasonable window to investigate and issue a fix.
 
-8. BYOK (BRING YOUR OWN KEY) & AI OUTPUT DISCLAIMER
-   Under the BYOK model, all API keys, credentials, prompts, attachments,
-   provider rate limits, billing charges, and compliance with third-party AI
-   provider terms remain exclusively the responsibility of the user. Outputs
-   generated by local or cloud AI models, routing scores, and summaries are
-   informational only and should be independently verified before reliance.
+8. BYOK (BRING YOUR OWN KEY), LOCAL DATA & AI OUTPUT DISCLAIMER
+   Under Alpha's BYOK & Local-First model, all API keys, provider accounts,
+   prompts, attachments, rate limits, billing charges, and compliance with
+   third-party provider terms are exclusively the user's responsibility. Any
+   Unofficial Build is used strictly at your own risk and carries zero security
+   assurances from the Author. Outputs generated by local or cloud AI models,
+   routing scores, and summaries are informational only and must be
+   independently verified before reliance.
 
-9. TERMINATION
-   Any rights granted to you under this License terminate automatically and
-   immediately, without notice, if you breach any provision of this License.
-   Upon termination, you must immediately cease all use of the Source Code and
-   Software and permanently destroy all unauthorized copies, builds, and
-   Derivative Works in your possession or control. Sections 3, 4, 6, 8, 10, and
-   11 survive termination.
+9. TERMINATION & REMEDIES
+   a) Automatic Termination: Your rights under this License terminate
+      automatically, immediately, and without notice upon any breach of this
+      License. Upon termination, you must immediately cease all access to and
+      use of the Software and Source Code and permanently destroy all copies,
+      builds, private forks, and Derivative Works in your possession or control.
+   b) Equitable / Injunctive Relief: You acknowledge that any breach of
+      Sections 3 or 4 may cause irreparable harm for which monetary damages
+      alone may be inadequate, and the Author is entitled to seek immediate
+      injunctive or equitable relief in addition to all other remedies
+      available under applicable law.
+   c) Survival: Sections 3, 4, 6, 8, 9, 10, 11, 12, and 13 survive any
+      termination of this License.
 
 10. DISCLAIMER OF WARRANTIES
-    THE SOFTWARE AND SOURCE CODE ARE PROVIDED "AS IS" AND "AS AVAILABLE",
-    WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
-    TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE,
-    TITLE, ACCURACY, SECURITY, AND NON-INFRINGEMENT. THE ENTIRE RISK AS TO THE
-    QUALITY, SAFETY, AND PERFORMANCE OF THE SOFTWARE IS WITH YOU.
+    THE SOFTWARE, SOURCE CODE, AND OFFICIAL BUILDS ARE PROVIDED "AS IS" AND
+    "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+    BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+    PURPOSE, TITLE, ACCURACY, AVAILABILITY, SECURITY, OR NON-INFRINGEMENT. THE
+    ENTIRE RISK AS TO QUALITY, SAFETY, DATA INTEGRITY, AND PERFORMANCE RESTS
+    WITH YOU.
 
 11. LIMITATION OF LIABILITY
     TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE
     AUTHOR (ngkyann) OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
     INCIDENTAL, SPECIAL, EXEMPLARY, CONSEQUENTIAL, OR PUNITIVE DAMAGES
-    (INCLUDING, BUT NOT LIMITED TO, LOSS OF DATA, API BILLING CHARGES, ACCOUNT
-    SUSPENSION, LOSS OF PROFITS, OR BUSINESS INTERRUPTION) ARISING OUT OF OR IN
-    ANY WAY RELATED TO THE USE OF, OR INABILITY TO USE, THE SOFTWARE OR SOURCE
-    CODE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+    (INCLUDING, WITHOUT LIMITATION, DATA LOSS, API BILLING CHARGES, ACCOUNT
+    SUSPENSION, UNAUTHORIZED KEY EXPOSURE, LOSS OF PROFITS, OR BUSINESS
+    INTERRUPTION) ARISING OUT OF OR RELATING TO THE USE OF OR INABILITY TO USE
+    THE SOFTWARE OR SOURCE CODE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH
+    DAMAGES.
 
-For commercial licensing, redistribution requests, or written permissions,
-contact the Author through the official repository or website:
+12. COMPLIANCE, SEVERABILITY, NO WAIVER & ENTIRE AGREEMENT
+    a) Export & Legal Compliance: You are solely responsible for complying with
+       all applicable local, national, and international laws, including export
+       control and data-protection regulations, when accessing or using the
+       Software.
+    b) Severability: If any provision of this License is held unenforceable or
+       invalid by a court of competent jurisdiction, that provision shall be
+       enforced to the maximum extent permissible and all remaining provisions
+       shall continue in full force and effect.
+    c) No Waiver: Failure by the Author to enforce any term of this License
+       does not constitute a waiver of that term or any other right.
+    d) Entire Agreement & Updates: This License constitutes the entire
+       agreement between you and the Author regarding the Source Code and
+       supersedes prior versions. New versions of this License apply
+       prospectively to releases published under the updated version.
+
+For commercial licensing, academic permissions beyond Section 2, or written
+authorization, contact the Author via the official channels:
 - Website    : https://alpha-bet.pages.dev
 - Repository : https://github.com/ngkyann/Alpha

@@ -88,11 +88,11 @@ flowchart LR
 | Nền tảng | Artifact từ CI | AI Local (`.gguf`) | Kho lưu trữ khóa | Trạng thái Bong bóng / Wake Word |
 | :--- | :--- | :--- | :--- | :--- |
 | **Android** (`minSdk 24`) | `*.apk` (`--split-per-abi`) | Có (tùy chọn nhúng) | Android Keystore (`AES-GCM`) | Bong bóng trong app *(overlay OS & KWS native cần bổ sung)* |
-| **iOS** (`>= 13.0`) | `alpha-ios-unsigned-<tag>.ipa` | Có (tùy chọn nhúng) | iOS Keychain | Bong bóng trong app *(iOS cấm overlay OS & nghe ngầm)* |
+| **iOS** (`>= 13.0`) | Tự build *(đã gỡ khỏi CI)* | Có (tùy chọn nhúng) | iOS Keychain | Bong bóng trong app *(iOS cấm overlay OS & nghe ngầm)* |
 | **Web** | `alpha-web-<tag>.zip` + `_headers` | **Không** (tự loại khỏi build) | Web Crypto + `localStorage` | Bong bóng góc trình duyệt *(không có server API cục bộ)* |
 | **Windows** | `alpha-windows-<tag>.zip` | Có (tùy chọn nhúng) | Windows DPAPI / Credential Manager | Bong bóng trong app *(KWS native chưa nhúng)* |
 | **Linux** | `alpha-linux-<tag>.tar.gz` | Có (tùy chọn nhúng) | `libsecret` | Bong bóng trong app *(KWS native chưa nhúng)* |
-| **macOS** (`>= 10.15`) | `alpha-macos-<tag>.zip` | Có (tùy chọn nhúng) | macOS Keychain | Bong bóng trong app *(KWS native chưa nhúng)* |
+| **macOS** (`>= 10.15`) | Tự build *(đã gỡ khỏi CI)* | Có (tùy chọn nhúng) | macOS Keychain | Bong bóng trong app *(KWS native chưa nhúng)* |
 
 ---
 
@@ -189,12 +189,12 @@ flutter build appbundle --release                 # Google Play
 Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) chạy tự động mỗi khi đẩy thay đổi [`pubspec.yaml`](pubspec.yaml) lên nhánh **`main`** (hoặc chạy thủ công qua `workflow_dispatch`):
 
 1. Đọc `version:` từ `pubspec.yaml` (ví dụ `1.1.0+2` → tag `v1.1.0`). Nếu tag chưa tồn tại trên GitHub, tự tạo & đẩy tag.
-2. Build song song đủ **6 nền tảng** (**Web**, **Android split-per-abi**, **Windows**, **Linux**, **macOS**, **iOS unsigned**).
+2. Build song song đủ **4 nền tảng CI** (**Web**, **Android split-per-abi**, **Windows**, **Linux**). *(macOS và iOS đã gỡ khỏi CI để tránh cancel/skip release; vẫn có thể tự build cục bộ bằng Xcode.)*
 3. Kiểm tra bản Web không chứa `.gguf` và có đủ file `_headers`.
 4. Nếu bạn đặt repository secret **`LOCAL_AI_MODEL_URL`**, các bản native sẽ tự tải và nhúng `assets/models/Monitor.gguf`; nếu để trống, CI tự bỏ qua asset model này để build không lỗi.
-5. Gom toàn bộ artifact và đăng lên **GitHub Release** tương ứng.
+5. Gom toàn bộ artifact và đăng lên **GitHub Release** tương ứng *(khi chạy tay `workflow_dispatch`, nếu tag đã tồn tại thì CI vẫn build lại và cập nhật file lên Release hiện có)*.
 
-> **Mẹo:** Muốn phát hành bản mới, hãy đổi phần version chính (`X.Y.Z`, ví dụ `1.1.0+2` → `1.1.1+3` hoặc `1.2.0+3`). Nếu chỉ sửa số `+build` mà tag `vX.Y.Z` đã có trên GitHub, job `check-version` sẽ bỏ qua.
+> **Lưu ý về trigger tự động:** Workflow có bộ lọc `paths: - pubspec.yaml`, nên **chỉ tự kích hoạt khi push thay đổi `pubspec.yaml` lên `main`** (push chỉ sửa `README.md`, `LICENSE`, `docs/*` hay code khác sẽ không tự chạy release — muốn chạy thủ công hãy dùng tab **Actions → Run workflow**).
 
 ---
 
@@ -203,7 +203,7 @@ Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) chạy
 - **API key của tôi có bị gửi về máy chủ Alpha không?** Không. Alpha không có backend trung gian; khóa được mã hóa cục bộ trên thiết bị và chỉ gửi trực tiếp tới provider bạn cấu hình.
 - **Tại sao bản Web không dùng được `Local` mode?** Vì mô hình `.gguf` (~610 MB) rất nặng trên trình duyệt; file này được tách khỏi Web build ngay trong `pubspec.yaml`.
 - **Tại sao bản Web có cảnh báo về lưu trữ khóa?** Trên trình duyệt, `flutter_secure_storage` dựa trên Web Crypto + `localStorage`, nên vẫn có rủi ro nếu trình duyệt bị XSS. Nếu ưu tiên bảo mật cao nhất cho API key, hãy dùng bản Native (Android/iOS/Windows/Linux/macOS).
-- **File `.ipa` trên GitHub Release cài trực tiếp được không?** Đây là bản `unsigned` (`--no-codesign`) do CI chưa có chứng chỉ ký Apple Developer — cần tự ký lại bằng công cụ/tài khoản Apple cá nhân trước khi cài lên iPhone/iPad.
+- **Bản macOS và iOS có tải sẵn trên GitHub Release không?** Hiện CI chỉ phát hành tự động **Web, Android, Windows và Linux**. Mã nguồn vẫn giữ đầy đủ thư mục `macos/` và `ios/` để bạn tự biên dịch bằng Xcode khi cần.
 - **Tính năng gọi `"Hey Alpha"` đã nghe micro offline sẵn chưa?** Dịch vụ validate và sinh `keywords.txt` (`WakeWordService`) đã hoàn thiện, nhưng plugin `sherpa_onnx` và binary mô hình KWS tiếng Anh chưa được đóng gói sẵn trong repo.
 
 ---

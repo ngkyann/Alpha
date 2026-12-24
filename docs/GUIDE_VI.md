@@ -1,62 +1,75 @@
-# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (Cho Người Mới Bắt Đầu)
+# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (`v1.1.0+2`)
 
-Tài liệu này hướng dẫn từng bước từ con số 0 cách dùng toàn bộ hệ thống mới của **Alpha**: lấy API Key, dùng **AI Local Orchestrator & Bảng Thống Kê P/P**, cài đặt **Claude Skills (`SKILL.md`) & Memory**, và **gọi Alpha qua API từ ứng dụng bên ngoài**.
+Tài liệu này hướng dẫn từng bước cách dùng toàn bộ tính năng hiện có của **Alpha**: lấy API key (không cần nhập URL), dùng **AI Local (`Alpha AI`) & Bảng thống kê P/P**, cài **Skills (`SKILL.md`) & duyệt web realtime**, dùng **Trò chuyện tạm thời (`24h`)**, **Auto-Recall / Auto-Branch (`1/2`, `2/2`)**, **Bong bóng chat AI** và gọi Alpha qua **Cổng API cục bộ chuẩn OpenAI**.
 
 ---
 
-## Phần 1: Lấy API Key Đầu Tiên (Không Cần Nhập URL)
+## Phần 1: Lấy API key đầu tiên (không cần nhập URL)
 
-Nếu bạn chưa từng có API Key, nên bắt đầu với **Google Gemini** hoặc **OpenRouter** (đều có gói miễn phí):
+Nếu bạn chưa từng có API key, nên bắt đầu với **Google Gemini** hoặc **OpenRouter** (đều có gói miễn phí):
 
-1. Mở **Alpha** → bấm biểu tượng **Bánh răng (Settings)** ở góc trên bên phải.
-2. Ngay trong phần **Nhà cung cấp & API Keys**, bạn sẽ thấy mục **"Chưa có API Key? Điều hướng & hướng dẫn nhanh"** (các nhà cung cấp bạn đã có key sẽ tự động ẩn cho gọn).
-3. Bấm vào chip **Google Gemini (Free)** hoặc **OpenRouter (Free)**:
-   - Bấm **"Mở trang lấy Key"** → đăng nhập bằng tài khoản Google/GitHub.
+1. Mở **Alpha** → mở **Thanh bên (Sidebar)** → chọn **Cài đặt** *(hoặc nhấn `Ctrl + K` trên Desktop/Web và gõ `Settings` / `Cài đặt`)*.
+2. Chọn mục **API key & nhà cung cấp** → phần **Hướng dẫn lấy key nhanh** (các nhà cung cấp đã có key sẽ tự động ẩn cho gọn; biểu tượng 🔑 là gói miễn phí/chung, 💵 là trả phí).
+3. Bấm trực tiếp vào dòng **Google Gemini** hoặc **OpenRouter**:
+   - Bấm **Mở trang lấy Key** → đăng nhập bằng tài khoản Google/GitHub.
    - Bấm **Create API Key** và sao chép chuỗi key.
-   - Quay lại Alpha, bấm **"Dán Key ngay"** → dán chuỗi key vào → bấm **Lưu**. Alpha tự nhận diện nhà cung cấp và tự điền sẵn endpoint chuẩn, **không cần nhập URL**.
-4. Nếu bạn có nhiều key (VD: 2–3 key Gemini hoặc vừa có Gemini + OpenRouter + Groq), bấm **"Thêm API key"** để thêm từng key vào **Ngăn 1** hoặc **Ngăn 2 (chỉ Paid)** nhằm xoay vòng tự động khi hết lượt miễn phí.
+   - Quay lại Alpha, bấm **Dán Key ngay** → dán key → bấm **Lưu**. Alpha tự nhận diện tiền tố key và dùng endpoint chính thức, **không cần nhập URL**.
+4. Nếu có thêm key khác, bấm **Thêm API key** để nhập từng key vào **Ngăn 1** hoặc **Ngăn 2 (chỉ Paid)** nhằm xoay vòng khi hết lượt miễn phí. *(Từ `v1.1.0`, tính năng nhập nhiều key đồng thời đã được gỡ để giao diện gọn và rõ ràng hơn.)*
 
 ---
 
-## Phần 2: AI Local Điều Phối & Bảng Thống Kê P/P
+## Phần 2: Chế độ làm việc (`Chat Mode` / `Dev Mode`), AI Local & Bảng thống kê P/P
 
-- **Vai trò của AI Local (`Alpha AI`):** Không chỉ dùng để chat offline (trên Android, iOS, Windows, Linux, macOS; bản Web không dùng model `.gguf`), khi bạn để chế độ **Auto**, AI Local (kết hợp phân tích nhanh) sẽ tự động đọc câu hỏi của bạn để xác định:
-  - Đây là câu hỏi **Coding**, **Reasoning (suy luận sâu)**, **Summarization (tóm tắt)**, **Vision (có ảnh)** hay **Quick Chat**?
-  - Skill `SKILL.md` nào và ký ức (`ai-memory`) nào cần kích hoạt?
-  - Model nào trong toàn bộ các API Key bạn đang có đạt điểm **P/P (Performance / Price)** cao nhất cho đúng yêu cầu đó?
-- **Xem Bảng Thống Kê P/P:**
-  - Bật **Dev Mode** trong **Cài đặt → Chế độ làm việc**, sau đó chọn **Thống kê model & P/P** ngay trong Cài đặt.
-  - Bạn có thể gõ thử một câu prompt mẫu vào ô **"Thử đánh giá P/P"** để xem AI Local chấm điểm `0–100` (hạng `S / A / B / C`) và lý do chọn model cho từng provider.
-
----
-
-## Phần 3: Tích Hợp Skills (`SKILL.md`), Duyệt Web Realtime & AI Memory
-
-Alpha sử dụng chung chuẩn **`SKILL.md` của Claude** (phần đầu là YAML `---`, phần dưới là hướng dẫn Markdown).
-
-1. Mở **Sidebar** → chọn **Skills**.
-2. **Skill mặc định tích hợp sẵn:** chỉ **`find-skills`** (hỗ trợ tìm & cài skill thật qua công cụ agent). Các kỹ năng gợi ý khác (`spec-kit`, `ai-memory`, `graphiti-context`, `graphify`) nằm sẵn trong tab **Khám phá skills** để bạn cài khi cần.
-3. **Cách tự động tìm & tải skill từ GitHub:**
-   - Chuyển sang tab **Khám phá skills**.
-   - Gõ từ khóa (VD: `graphify`, `flutter`, `code-review`, `memory`, `spec`) rồi bấm **Tìm**, hoặc dán trực tiếp link repo GitHub / link raw `SKILL.md` rồi bấm **Tải từ URL**.
-   - Có thể xuất/nhập kỹ năng bằng tệp `.md` hoặc `.json` ngay trên thanh tiêu đề **Skills**.
-   - Bấm **Tải & Cài** → Skill sẽ tự hoạt động khi gặp từ khóa hoặc khi bạn gõ `/tên-skill` trong ô chat!
+- **Chuyển nhanh chế độ làm việc** tại **Cài đặt → Chế độ làm việc**:
+  - **`Chat Mode` (mặc định):** giao diện gọn nhẹ để dùng ngay, ẩn các tùy chọn nâng cao.
+  - **`Dev Mode`:** mở khóa toàn bộ công cụ nâng cao (chi tiết kỹ thuật lỗi, `Context/T/K/P`, thẻ `[` **ATL**, **2 Ngăn key**, **Thống kê model & P/P**, **Cổng API cục bộ**, Import/Export JSON/Skills, `Concise System Prompt`, đồ thị thực thể). Chuyển đổi không làm mất dữ liệu.
+- **Vai trò của AI Local (`Alpha AI`):** Chạy chat ngoại tuyến trên **Android, iOS, Windows, Linux, macOS** (bản Web tự loại bỏ `.gguf`), đồng thời ở chế độ **Auto** đóng vai trò điều phối chọn model có điểm **P/P (`0–100`, hạng `S/A/B/C`)** cao nhất.
+- **Trích xuất / Nhập model `.gguf` (Desktop):** Trên Windows/Linux/macOS, vào **Cài đặt → AI & bộ nhớ → `Alpha AI` (Local)** để trích xuất hoặc nhập model `.gguf` tùy chỉnh (copy dạng stream, xác thực 4 byte header `GGUF`, tự rollback nếu file lỗi).
+- **Xem Bảng thống kê P/P:** Bật **Dev Mode** → **Cài đặt → Thống kê model & P/P**.
 
 ---
 
-## Phần 4: Biến Alpha Thành API Server Để Gọi Từ Ứng Dụng Khác
+## Phần 3: Trò chuyện tạm thời (`24h`), Auto-Recall, Auto-Branch (`1/2`, `2/2`) & So sánh `A/B`
 
-*(Tính năng này chạy trên ứng dụng **Windows, Linux, macOS, Android, iOS**; trình duyệt Web không cho phép mở cổng TCP Server).*
+- **Trò chuyện tạm thời (`24h`):**
+  - Bấm biểu tượng **đồng hồ cát** ngay trên **TopBar** để bật (cát chảy liên tục, sảnh chờ & ô nhập chuyển tông vàng hổ phách); bấm lại lần nữa để tắt (đồng hồ cát đứng yên).
+  - Trên **điện thoại (`< 600px`)**, nút đồng hồ cát chỉ hiện ở **sảnh chính** và tự ẩn khi vào bên trong một cuộc trò chuyện.
+  - Cuộc trò chuyện tạm thời tự xóa sau `24h` kể từ tin nhắn đầu tiên, cảnh báo màu cam khi còn `< 3h`. Khi đang mở chat tạm thời đã lưu, banner trên đầu cho phép **Gia hạn +1 ngày** (1 lần/ngày) hoặc **Giữ vĩnh viễn**.
+- **Auto-Recall & Auto-Branch (`1/2`, `2/2`):**
+  - Trong **Cài đặt → AI & bộ nhớ**, bạn có thể bật/tắt độc lập 2 công tắc để tạo 3 cách hoạt động (`Recall trực tiếp`, `Tạo nhánh phiên bản`, `A/B Testing`).
+  - **Chỉnh sửa prompt trực tiếp tại chỗ (Inline Edit)** kèm đổi model ngay trong khung sửa.
+  - **Thao tác tách theo thiết bị:** trên **điện thoại**, chạm 1 lần vào bong bóng để sao chép nhanh và nhấn giữ để mở menu; trên **Laptop/PC**, giữ hàng nút bên dưới và hỗ trợ chuột phải.
+  - Bấm thẳng vào **badge tên model** trên phản hồi AI để đổi model khác và tạo lại ngay.
+  - Bấm nút **`A/B`** duy nhất ở đầu khung chat (khi có nhiều phiên bản/nhánh) để đối chiếu **So sánh đồng thời** hoặc **So sánh khác biệt**.
+- **Nhánh hội thoại độc lập & nén ngữ cảnh (`<= 10%`):** Chọn **Tạo nhánh hội thoại** từ menu tin nhắn để nén ngữ cảnh trước đó sang cuộc trò chuyện mới sạch sẽ (độc lập với 2 công tắc Auto). Khi ngữ cảnh nặng, Alpha cho phép giữ lại tối đa `10%` số prompt gần nhất rồi nén phần cũ — hoặc bỏ qua để chat tiếp.
 
-### Bước 1: Bật API Server trong Alpha
-1. Mở **Sidebar** → chọn **Cổng API cục bộ**.
-2. Kiểm tra cổng mặc định `11480` (chỉ lắng nghe `127.0.0.1` trên máy của bạn để an toàn).
-3. Bấm **"Bật Server"**.
-4. Sao chép **Bearer Token** (dạng `alpha_...`) hiển thị trên màn hình.
-5. Bấm **"Tự kiểm tra API (Self-Test)"** — nếu hiện `HTTP 200 OK`, server đã sẵn sàng!
+---
 
-### Bước 2: Gọi thử từ Terminal (Windows PowerShell / Linux / macOS)
+## Phần 4: `Composer` mới, Skills (`SKILL.md`) & Duyệt web realtime
 
+- **Ô nhập (`Composer`):** Tự ẩn khi cuộn xuống (khi bàn phím đóng & ô nhập không focus) và hiện lại khi cuộn lên. Gõ `/` để mở gợi ý lệnh tắt, gõ `[` (trong `Dev Mode`) để gợi ý thẻ **ATL**. Bấm nút **Điều chỉnh AI** (3 preset + Suy luận + Duyệt web + mục Nâng cao trong `Dev Mode`). Nút **`+`** hỗ trợ **Chụp ảnh**, **Chọn ảnh từ thư viện** và **Tải tệp lên (`Ctrl + U`)**. Mỗi cuộc trò chuyện tự lưu bản nháp riêng.
+- **Skills (`SKILL.md`):** Mở **Thanh bên → Skills**. Mặc định chỉ cài sẵn **`find-skills`**; các gợi ý khác (`spec-kit`, `ai-memory`, `graphiti-context`, `graphify`) nằm ở tab **Khám phá skills** (tìm ưu tiên GitHub đa đường dẫn, hỗ trợ Import/Export `.md` và `.json`).
+- **Duyệt web realtime & Agent Tool Loop:** Khi bật **Chế độ duyệt web** hoặc gọi `find-skills`, Alpha dùng Native Web Search của provider (có fallback an toàn) kết hợp 4 tool (`web_search`, `fetch_url`, `search_skills`, `install_skill` — luôn hiện **thẻ xác nhận bắt buộc** trước khi lưu skill mới vào SQLite).
+
+---
+
+## Phần 5: Bong bóng chat AI & Gọi trợ lý (`"Hey Alpha"`)
+
+- **Bong bóng chat nổi:** Bật/tắt tại **Cài đặt → Bong bóng chat & gọi trợ lý** hoặc menu **`...`**. Sau `5s` không tương tác bong bóng tự nép cạnh (`45%` opacity); **chạm 1** đánh thức sáng rõ, **chạm 2** mở khung chat mini; kéo xuống nút `×` ở đáy để tắt. *(Trên Windows/Web, bong bóng chạy trong `Overlay` riêng.)*
+- **Khẩu lệnh tiếng Anh (`WakeWordService`):** Mặc định `"Hey Alpha"` (tùy chỉnh ASCII tối thiểu 2 từ tiếng Anh). *Lưu ý:* dịch vụ validate & định dạng `keywords.txt` đã hoàn thiện, nhưng binary KWS `sherpa_onnx` offline chưa được đóng gói sẵn trong repo.
+
+---
+
+## Phần 6: Gọi Alpha qua Cổng API cục bộ chuẩn OpenAI
+
+*(Khả dụng trên **Android, iOS, Windows, Linux, macOS**; bản Web không hỗ trợ mở TCP server.)*
+
+1. Bật **Dev Mode** → **Cài đặt → Cổng API cục bộ**.
+2. Kiểm tra cổng mặc định `11480` (chỉ lắng nghe `127.0.0.1` để an toàn; chế độ LAN hiển thị cảnh báo HTTP không mã hóa).
+3. Bấm **Bật server**, sao chép **Bearer Token** (256-bit dạng `alpha_...`) và bấm **Tự kiểm tra API**.
+4. Lưu ý bảo mật: gateway không bật wildcard CORS `*`, so sánh token theo thời gian hằng, giới hạn body `2 MB` (HTTP `413`), trả HTTP `400` cho JSON lỗi và ẩn chi tiết lỗi nội bộ ở HTTP `500`.
+
+### Ví dụ gọi bằng PowerShell
 ```powershell
 curl.exe -X POST "http://127.0.0.1:11480/v1/chat/completions" `
   -H "Content-Type: application/json" `
@@ -64,54 +77,28 @@ curl.exe -X POST "http://127.0.0.1:11480/v1/chat/completions" `
   -d '{"model": "alpha/auto", "messages": [{"role": "user", "content": "Xin chào Alpha!"}]}'
 ```
 
-> **Mẹo:** Đặt `"model": "alpha/auto"` để mọi ứng dụng bên ngoài tự động được hưởng **AI Local Orchestrator + chấm điểm P/P + xoay nhiều API Key** của Alpha!
+### Ví dụ gọi bằng Python (`openai` SDK)
+```python
+from openai import OpenAI
 
-### Bước 3: Gọi từ Python (dùng thư viện `openai` chính thức)
+client = OpenAI(
+    base_url="http://127.0.0.1:11480/v1",
+    api_key="THAY_TOKEN_CUA_BAN_VAO_DAY",
+)
 
-1. Cài đặt SDK OpenAI (chỉ làm 1 lần):
-   ```bash
-   pip install openai
-   ```
-2. Chạy đoạn code sau:
-   ```python
-   from openai import OpenAI
+response = client.chat.completions.create(
+    model="alpha/auto",
+    messages=[{"role": "user", "content": "Viết hàm đọc file JSON bằng Python"}],
+)
 
-   client = OpenAI(
-       base_url="http://127.0.0.1:11480/v1",
-       api_key="THAY_TOKEN_CUA_BAN_VAO_DAY",
-   )
-
-   response = client.chat.completions.create(
-       model="alpha/auto",
-       messages=[
-           {"role": "user", "content": "Viết giúp tôi hàm đọc file JSON bằng Python"}
-       ],
-   )
-
-   print(response.choices[0].message.content)
-   ```
-
-### Bước 4: Dùng trong VSCode (Continue / Cursor / Open WebUI / n8n)
-Bất kỳ công cụ nào hỗ trợ **"OpenAI Compatible API"** đều kết nối được với Alpha bằng 3 thông số:
-- **API Base URL:** `http://127.0.0.1:11480/v1`
-- **API Key:** `<Bearer Token trong màn hình API Server>`
-- **Model Name:** `alpha/auto` (hoặc bất kỳ tên model nào có trong `GET /v1/models`)
+print(response.choices[0].message.content)
+```
 
 ---
 
-## Phần 5: Tính Năng Độc Quyền & Hệ Thống 2 Ngăn Free/Paid (Milestone 3)
+## Phần 7: Phím tắt mặc định (`v2`)
 
-### 1. Hệ thống 2 Ngăn API Key cho mỗi Provider (kèm NVIDIA NIM & ưu tiên Free)
-Alpha hỗ trợ sẵn **NVIDIA NIM**, **Google Gemini**, **OpenRouter**, **Groq**, **Cerebras**, **GitHub Models**, **Hugging Face**, **Cohere**, **SambaNova**, **Alibaba Qwen**, **Mistral**, **OpenAI**, **Anthropic**, **DeepSeek**, **xAI (Grok)**, **Perplexity**, **Together AI**, **Ollama** (không cần nhập URL):
-- **Ngăn 1 (Bắt buộc có đầu tiên — Tổng quát / Free-ưu tiên):** Nhận mọi API Key (Free hoặc Paid). Nếu bạn chỉ có Key Paid của ChatGPT/Grok, hãy nhập vào Ngăn 1.
-- **Ngăn 2 (Chỉ nhận API Key PAID):** Chỉ thêm được khi Ngăn 1 đã có key. AI Local Orchestrator sẽ gửi prompt bình thường qua **Ngăn 1 (Free)** và tự động điều hướng prompt chứa dữ liệu cá nhân/nhạy cảm (email, CCCD, mật khẩu...) sang **Ngăn 2 (PAID)**.
-- Mở app & chat **AI Local** không bắt buộc API Key; chế độ **Auto** cần tối thiểu 1 API Key bất kỳ; chỉ định **Provider riêng** (như Grok/NVIDIA) yêu cầu đúng API Key của Provider đó.
-
-### 2. Tạo nhánh, Auto-Branch, Auto-Recall, so sánh A/B & nén ngữ cảnh
-- **Auto-Recall & Auto-Branch độc lập:** Trong **Cài đặt → AI & bộ nhớ**, bạn có thể bật/tắt riêng từng công tắc hoặc chọn nhanh 3 chế độ phối hợp (**Recall trực tiếp**, **Tạo nhánh phiên bản**, **A/B Testing**). Khi bật **Auto-Branch**, sửa hoặc gọi lại prompt cũ sẽ tạo nhánh mới thay vì xóa câu trả lời cũ.
-- **Tạo nhánh thủ công & So sánh A/B:** Nút **Tạo nhánh hội thoại** trên từng tin nhắn vẫn hoạt động độc lập để trích nhánh tại điểm bất kỳ; khi có từ 2 nhánh trở lên, nhấn chip **So sánh A/B** ở đầu khung chat để đối chiếu trực tiếp hai phiên bản cạnh nhau.
-- **Xuất / nhập JSON:** Trong **Thanh bên (Sidebar)** hoặc **Cài đặt → Giao diện & JSON**, chọn **Xuất JSON** để sao lưu hoặc **Nhập JSON** để khôi phục trên điện thoại & máy tính.
-- **Nén ngữ cảnh (giữ tối đa 10% prompt):** Khi cuộc trò chuyện dài khiến ngữ cảnh nặng, Alpha hỏi bạn chọn số prompt gần nhất giữ nguyên vẹn (tối đa 10% số prompt đã nhắn) rồi nén phần cũ — nếu bạn chọn **Không nén, chat tiếp**, bạn vẫn trò chuyện bình thường.
-
-### 3. Lệnh tắt tùy chỉnh (dùng tốt trên cả Android/iOS lẫn PC)
-- Vào **Cài đặt → Lệnh tắt**, thêm lệnh dạng `/review`, `/tomtat`, `/fix` kèm mẫu `{{input}}` và ghim lên thanh nhập chat để chạm 1 tay trên điện thoại, hoặc chỉnh phím tắt bàn phím trên PC.
+- **`Ctrl + K`:** Command Palette toàn app (tìm kiếm, bật/tắt cài đặt trực tiếp & xem `Help`).
+- **`Ctrl + U`:** Tải tệp • **`Ctrl + F`:** Tìm tin nhắn • **`Ctrl + J`:** Chat mới • **`Ctrl + D`:** Xóa chat.
+- **`Ctrl + B`:** Nhánh từ prompt cuối • **`Ctrl + M`:** Nén ngữ cảnh • **`Ctrl + E`:** Xuất JSON • **`Ctrl + I`:** Thống kê P/P • **`Ctrl + G`:** Skills.
+- **`Esc`:** Ưu tiên đóng trang/hộp thoại đang mở trước khi đóng/mở thanh bên.

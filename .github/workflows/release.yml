@@ -43,21 +43,30 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
           if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "${TAG}"; then
-            echo "Tag ${TAG} already exists on origin — skipping release."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+              echo "Tag ${TAG} already exists — manual dispatch will rebuild and update Release assets."
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Tag ${TAG} already exists on origin — skipping release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "New version detected: ${TAG} (${FULL_VERSION})"
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Create and push Git tag
+      - name: Create and push Git tag if missing
         if: steps.ver.outputs.should_release == 'true'
         shell: bash
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           TAG="${{ steps.ver.outputs.tag }}"
           FULL_VERSION="${{ steps.ver.outputs.full_version }}"
+          if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "${TAG}"; then
+            echo "Tag ${TAG} already exists on origin — skipping tag push."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "Release ${TAG} (${FULL_VERSION})"
           git push origin "$TAG"
 
@@ -271,114 +280,6 @@ jobs:
           name: alpha-linux
           path: alpha-linux-${{ needs.check-version.outputs.tag }}.tar.gz
 
-  build-macos:
-    needs: check-version
-    if: needs.check-version.outputs.should_release == 'true'
-    runs-on: macos-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.44.0"
-          channel: stable
-          cache: true
-
-      - name: Prepare optional bundled Local AI model
-        env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
-        shell: bash
-        run: |
-          mkdir -p assets/models
-          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
-            echo "Downloading bundled Monitor.gguf from secret URL..."
-            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
-          elif [ ! -f assets/models/Monitor.gguf ]; then
-            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI macOS build."
-            python3 - <<'PY'
-          import re
-          text = open("pubspec.yaml", "r", encoding="utf-8").read()
-          text = re.sub(
-              r"\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\s*\r?\n\s*platforms:\s*\r?\n(?:\s*-\s*\w+\s*\r?\n)+",
-              "\n",
-              text,
-          )
-          open("pubspec.yaml", "w", encoding="utf-8").write(text)
-          PY
-          fi
-
-      - name: Build macOS release
-        shell: bash
-        run: |
-          flutter pub get
-          flutter gen-l10n
-          flutter build macos --release
-          APP_PATH=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n1)
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "alpha-macos-${{ needs.check-version.outputs.tag }}.zip"
-
-      - name: Upload macOS artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: alpha-macos
-          path: alpha-macos-${{ needs.check-version.outputs.tag }}.zip
-
-  build-ios:
-    needs: check-version
-    if: needs.check-version.outputs.should_release == 'true'
-    runs-on: macos-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.44.0"
-          channel: stable
-          cache: true
-
-      - name: Prepare optional bundled Local AI model
-        env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
-        shell: bash
-        run: |
-          mkdir -p assets/models
-          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
-            echo "Downloading bundled Monitor.gguf from secret URL..."
-            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
-          elif [ ! -f assets/models/Monitor.gguf ]; then
-            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI iOS build."
-            python3 - <<'PY'
-          import re
-          text = open("pubspec.yaml", "r", encoding="utf-8").read()
-          text = re.sub(
-              r"\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\s*\r?\n\s*platforms:\s*\r?\n(?:\s*-\s*\w+\s*\r?\n)+",
-              "\n",
-              text,
-          )
-          open("pubspec.yaml", "w", encoding="utf-8").write(text)
-          PY
-          fi
-
-      - name: Build unsigned iOS release IPA
-        shell: bash
-        run: |
-          flutter pub get
-          flutter gen-l10n
-          flutter build ios --release --no-codesign
-          mkdir -p build/ios_ipa/Payload
-          cp -r build/ios/iphoneos/Runner.app build/ios_ipa/Payload/
-          cd build/ios_ipa
-          zip -r "../../alpha-ios-unsigned-${{ needs.check-version.outputs.tag }}.ipa" Payload
-
-      - name: Upload iOS artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: alpha-ios
-          path: alpha-ios-unsigned-${{ needs.check-version.outputs.tag }}.ipa
-
   publish-release:
     permissions:
       contents: write
@@ -389,8 +290,6 @@ jobs:
         build-android,
         build-windows,
         build-linux,
-        build-macos,
-        build-ios,
       ]
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
@@ -400,7 +299,7 @@ jobs:
         with:
           path: dist
 
-      - name: Create GitHub Release
+      - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.check-version.outputs.tag }}
@@ -410,6 +309,4 @@ jobs:
             dist/alpha-web/*.zip
             dist/alpha-windows/*.zip
             dist/alpha-linux/*.tar.gz
-            dist/alpha-macos/*.zip
             dist/alpha-android/*.apk
-            dist/alpha-ios/*.ipa

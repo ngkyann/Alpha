@@ -80,11 +80,11 @@ You retain complete control to disable or delete any API key, remove stored memo
             ? '''
 # Điều khoản sử dụng & bản quyền — Alpha
 
-### 1. Giấy phép Source-Available nghiêm khắc
-Alpha công khai mã nguồn theo giấy phép **Source-Available (Non-Commercial Research & Security Audit License v1.0)** tại **`https://github.com/ngkyann/Alpha`** nhằm phục vụ mục đích minh bạch hóa, cho phép người dùng tự kiểm chứng tính an toàn bảo mật và học hỏi nghiên cứu cá nhân.
+### 1. Giấy phép Source-Available nghiêm khắc (`Version 1.1`)
+Alpha công khai mã nguồn theo giấy phép **Source-Available (Non-Commercial Research & Security Audit License v1.1)** tại **`https://github.com/ngkyann/Alpha`** nhằm phục vụ mục đích minh bạch hóa, cho phép người dùng tự kiểm chứng tính an toàn bảo mật và học hỏi nghiên cứu cá nhân.
 
-- **Được phép:** xem mã nguồn, kiểm tra bảo mật, học hỏi, nghiên cứu cá nhân và tự biên dịch để dùng cá nhân.
-- **Nghiêm cấm:** sử dụng thương mại, phân phối lại bản sao hoặc bản chỉnh sửa, tạo sản phẩm/fork cạnh tranh, hoặc xóa ghi công tác giả (`ngkyann`) khi chưa có sự đồng ý bằng văn bản.
+- **Được phép:** xem mã nguồn, kiểm tra bảo mật, học hỏi, nghiên cứu cá nhân, tự biên dịch bản gốc chưa chỉnh sửa để dùng cá nhân và giữ bản fork riêng tư chỉ để kiểm toán/PR.
+- **Nghiêm cấm:** sử dụng thương mại, phân phối lại bản sao hoặc bản chỉnh sửa, đăng tải lên kho ứng dụng/trang tải bên thứ ba, tạo fork công khai/rebrand/sản phẩm cạnh tranh, sửa đổi/tắt cơ chế bảo mật rồi phát tán như bản chính thức, thu thập mã nguồn/tài liệu/asset để huấn luyện mô hình AI/ML, hoặc xóa ghi công tác giả (`ngkyann`) khi chưa có sự đồng ý bằng văn bản.
 
 ### 2. Mô hình BYOK & trách nhiệm tài khoản
 Alpha không bán token hay cung cấp sẵn hạn mức AI miễn phí từ máy chủ riêng. Bạn tự chịu trách nhiệm quản lý API key hợp lệ của mình, theo dõi hạn mức yêu cầu (RPM/RPD), chi phí phát sinh đối với tài khoản trả phí và tuân thủ đầy đủ quy định sử dụng của từng nhà cung cấp AI.
@@ -101,11 +101,11 @@ Phần mềm được cung cấp theo hiện trạng thực tế ("AS-IS"). Tác
             : '''
 # Terms of Use & Source-Available License — Alpha
 
-### 1. Strict Source-Available License
-Alpha's source code is published under the **Source-Available (Non-Commercial Research & Security Audit License v1.0)** at **`https://github.com/ngkyann/Alpha`** solely for transparency, independent security auditing, and personal learning/research.
+### 1. Strict Source-Available License (`Version 1.1`)
+Alpha's source code is published under the **Source-Available (Non-Commercial Research & Security Audit License v1.1)** at **`https://github.com/ngkyann/Alpha`** solely for transparency, independent security auditing, and personal learning/research.
 
-- **Permitted:** reading source code, verifying security claims, personal study, research, and building from source for personal use.
-- **Prohibited:** commercial use, redistribution of unmodified or modified copies, creating competing forks/products, or removing author attribution (`ngkyann`) without prior written consent.
+- **Permitted:** reading source code, verifying security claims, personal study, research, running unmodified personal builds, and keeping strictly private forks solely for auditing or upstream PRs.
+- **Prohibited:** commercial use, redistribution of unmodified or modified copies, uploading to third-party app stores or download mirrors, creating public forks/rebrands/competing products, tampering with security controls to publish unofficial builds, scraping source/docs/assets for AI/ML model training or fine-tuning, or removing author attribution (`ngkyann`) without prior written consent.
 
 ### 2. BYOK Responsibility
 Alpha does not sell tokens or proxy credits. You remain solely responsible for securing your API keys, monitoring rate limits and billing on paid provider tiers, and complying with each third-party provider's terms of service.

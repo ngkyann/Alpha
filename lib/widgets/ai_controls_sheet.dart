@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../core/responsive.dart';
 import '../l10n/app_localizations.dart';
 import '../models/ai_generation_config.dart';
+import '../services/typing_smoother.dart';
+import 'alpha_icons.dart';
+import 'alpha_signature_icons.dart';
 
 /// Opens the adaptive AI Controls sheet (BottomSheet on phone, Dialog on PC/tablet).
 Future<AiGenerationConfig?> showAiControlsSheet(
@@ -75,6 +78,7 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
         webSearchMode: _config.webSearchMode,
         contextLimit: _config.contextLimit,
         maxOutputTokens: _config.maxOutputTokens,
+        typingSpeedCps: _config.typingSpeedCps,
       );
     });
   }
@@ -92,21 +96,21 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
     final l10n = AppLocalizations.of(context);
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
-    final presets = <(AiGenerationPreset, String, IconData)>[
+    final presets = <(AiGenerationPreset, String, AlphaGlyph)>[
       (
         AiGenerationPreset.balanced,
         isVi ? 'Cân bằng' : 'Balanced',
-        Icons.balance_rounded,
+        AlphaIcons.balance,
       ),
       (
         AiGenerationPreset.precise,
         isVi ? 'Chính xác' : 'Precise',
-        Icons.gps_fixed_rounded,
+        AlphaIcons.target,
       ),
       (
         AiGenerationPreset.creative,
         isVi ? 'Sáng tạo' : 'Creative',
-        Icons.auto_fix_high_rounded,
+        AlphaIcons.wand,
       ),
     ];
 
@@ -123,7 +127,7 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
         children: [
           Row(
             children: [
-              Icon(Icons.tune_rounded, size: 20, color: colors.primary),
+              AlphaSignatureIcon.aiControls(size: 20, color: colors.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -161,7 +165,7 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
                       for (final (preset, label, icon) in presets)
                         ChoiceChip(
                           key: ValueKey('ai-preset-${preset.name}'),
-                          avatar: Icon(icon, size: 16),
+                          avatar: AlphaIcon(icon, size: 16),
                           label: Text(label),
                           selected: _config.preset == preset,
                           onSelected: (_) => _applyPreset(preset),
@@ -172,7 +176,7 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
                   SwitchListTile(
                     key: const ValueKey('ai-controls-reasoning'),
                     contentPadding: EdgeInsets.zero,
-                    secondary: const Icon(Icons.psychology_outlined),
+                    secondary: const AlphaIcon(AlphaIcons.reasoning),
                     title: Text(
                       isVi ? 'Chế độ suy luận' : 'Reasoning Mode',
                     ),
@@ -184,7 +188,7 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
                   SwitchListTile(
                     key: const ValueKey('ai-controls-web-search'),
                     contentPadding: EdgeInsets.zero,
-                    secondary: const Icon(Icons.travel_explore_rounded),
+                    secondary: const AlphaIcon(AlphaIcons.webSearch),
                     title: Text(
                       isVi ? 'Chế độ duyệt web' : 'Web Search Mode',
                     ),
@@ -192,6 +196,48 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
                     onChanged: (value) => setState(
                       () => _config = _config.copyWith(webSearchMode: value),
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    isVi ? 'Tốc độ nhả chữ' : 'Typing Speed',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final (speedPreset, label) in [
+                        (
+                          TypingSpeedPreset.slow,
+                          isVi ? 'Chậm' : 'Slow',
+                        ),
+                        (
+                          TypingSpeedPreset.normal,
+                          isVi ? 'Vừa' : 'Normal',
+                        ),
+                        (
+                          TypingSpeedPreset.fast,
+                          isVi ? 'Nhanh' : 'Fast',
+                        ),
+                      ])
+                        ChoiceChip(
+                          key: ValueKey('typing-speed-${speedPreset.name}'),
+                          label: Text(label),
+                          selected:
+                              TypingSmoother.presetForCps(
+                                _config.typingSpeedCps,
+                              ) ==
+                              speedPreset,
+                          onSelected: (_) => setState(
+                            () => _config = _config.copyWith(
+                              typingSpeedCps: speedPreset.charsPerSecond,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   if (widget.isDevMode) ...[
                     const Divider(height: 22),
@@ -204,6 +250,37 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
                       ),
                     ),
                     const SizedBox(height: 10),
+                    _SliderRow(
+                      key: const ValueKey('typing-speed-slider-row'),
+                      label: isVi
+                          ? 'Tốc độ nhả chữ (${TypingSmoother.minSpeedCps}–${TypingSmoother.maxSpeedCps})'
+                          : 'Typing Speed (${TypingSmoother.minSpeedCps}–${TypingSmoother.maxSpeedCps})',
+                      valueLabel: '${_config.typingSpeedCps} ${isVi ? "kt/s" : "cps"}',
+                      value: _config.typingSpeedCps.toDouble(),
+                      min: TypingSmoother.minSpeedCps.toDouble(),
+                      max: TypingSmoother.maxSpeedCps.toDouble(),
+                      divisions:
+                          (TypingSmoother.maxSpeedCps -
+                              TypingSmoother.minSpeedCps) ~/
+                          10,
+                      isActive:
+                          _config.typingSpeedCps !=
+                          TypingSmoother.defaultSpeedCps,
+                      sliderKey: const ValueKey('typing-speed-slider'),
+                      onChanged: (v) => setState(
+                        () => _config = _config.copyWith(
+                          typingSpeedCps: TypingSmoother.clampSpeedCps(
+                            v.round(),
+                          ),
+                        ),
+                      ),
+                      onClear: () => setState(
+                        () => _config = _config.copyWith(
+                          typingSpeedCps: TypingSmoother.defaultSpeedCps,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     _SliderRow(
                       label: 'Temperature (T)',
                       valueLabel: _config.temperature == null
@@ -377,10 +454,12 @@ class _SliderRow extends StatelessWidget {
   final double max;
   final int divisions;
   final bool isActive;
+  final Key? sliderKey;
   final ValueChanged<double> onChanged;
   final VoidCallback onClear;
 
   const _SliderRow({
+    super.key,
     required this.label,
     required this.valueLabel,
     required this.value,
@@ -388,6 +467,7 @@ class _SliderRow extends StatelessWidget {
     required this.max,
     required this.divisions,
     required this.isActive,
+    this.sliderKey,
     required this.onChanged,
     required this.onClear,
   });
@@ -422,12 +502,13 @@ class _SliderRow extends StatelessWidget {
                 tooltip: Localizations.localeOf(context).languageCode == 'vi'
                     ? 'Về mặc định'
                     : 'Reset',
-                icon: const Icon(Icons.close_rounded, size: 16),
+                icon: const AlphaIcon(AlphaIcons.close, size: 16),
                 onPressed: onClear,
               ),
           ],
         ),
         Slider(
+          key: sliderKey,
           value: value.clamp(min, max).toDouble(),
           min: min,
           max: max,

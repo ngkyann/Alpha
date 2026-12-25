@@ -1,5 +1,6 @@
 import 'package:alpha/screens/settings_screen.dart';
 import 'package:alpha/services/api_key_pool_service.dart';
+import 'package:alpha/widgets/alpha_signature_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,6 +20,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(buildTestApp(child: const SettingsScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-keys')));
     await tester.pumpAndSettle();
 
     expect(find.text('No API Keys Configured Yet'), findsOneWidget);
@@ -75,11 +78,25 @@ void main() {
 
     await tester.pumpWidget(buildTestApp(child: const SettingsScreen()));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-keys')));
+    await tester.pumpAndSettle();
 
     expect(find.text('Import Multiple Keys'), findsNothing);
     expect(find.text('Add'), findsNothing);
     expect(find.text('Free'), findsNothing);
-    expect(find.byIcon(Icons.vpn_key_outlined), findsWidgets);
-    expect(find.byIcon(Icons.payments_outlined), findsWidgets);
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is AlphaSignatureIcon && w.glyph == AlphaSignatureGlyph.freeKey,
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is AlphaSignatureIcon && w.glyph == AlphaSignatureGlyph.paidKey,
+      ),
+      findsWidgets,
+    );
   });
 }

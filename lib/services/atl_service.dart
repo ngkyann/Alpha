@@ -109,15 +109,15 @@ class AtlService {
         );
       }
 
+      if (expectedSha256 != null &&
+          !verifyRulesChecksum(rulesRes.body, expectedSha256)) {
+        throw Exception('Mã kiểm tra SHA-256 của RULES.md không khớp.');
+      }
+
       final remoteRules = sanitizeRulesText(rulesRes.body);
 
       if (remoteRules.trim().isEmpty) {
         throw Exception('Bộ quy tắc ATL tải về bị trống.');
-      }
-
-      if (expectedSha256 != null &&
-          !verifyRulesChecksum(remoteRules, expectedSha256)) {
-        throw Exception('Mã kiểm tra SHA-256 của RULES.md không khớp.');
       }
 
       // 4. Keep the previous rules so they can be restored if saving the

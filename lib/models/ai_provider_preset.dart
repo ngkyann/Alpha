@@ -423,7 +423,11 @@ abstract final class ProviderRegistry {
       return (providerId: preferredProviderId, modelId: '');
     }
     final colonIdx = trimmed.indexOf(':');
-    if (colonIdx > 0 && colonIdx < trimmed.length - 1) {
+    final allowProviderOverride =
+        preferredProviderId == null ||
+        preferredProviderId.isEmpty ||
+        (preferredProviderId != 'ollama' && preferredProviderId != 'lmstudio');
+    if (allowProviderOverride && colonIdx > 0 && colonIdx < trimmed.length - 1) {
       final prefix = trimmed.substring(0, colonIdx).trim().toLowerCase();
       final remainder = trimmed.substring(colonIdx + 1).trim();
       final aliasProvider = switch (prefix) {

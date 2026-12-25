@@ -7,9 +7,11 @@ import '../core/theme_manager.dart';
 import '../models/model_stats.dart';
 import '../models/orchestration_plan.dart';
 import '../services/api_key_pool_service.dart';
+import '../services/atl_service.dart';
 import '../services/model_discovery_service.dart';
 import '../services/model_stats_service.dart';
 import '../services/orchestrator.dart';
+import '../widgets/alpha_icons.dart';
 
 /// OpenRouter-inspired Model Statistics & Prompt-aware P/P Leaderboard.
 class ModelStatsScreen extends StatefulWidget {
@@ -23,11 +25,13 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
   final _poolService = ApiKeyPoolService();
   final _discovery = ModelDiscoveryService();
   final _statsService = ModelStatsService();
+  final _atlService = AtlService();
   final _probeController = TextEditingController(
     text: 'Write a clean Dart function to parse SSE streams and handle retries',
   );
 
   bool _loading = true;
+  int _loadSeq = 0;
   PromptIntent _selectedIntent = PromptIntent.quickChat;
   List<ModelPpEvaluation> _evaluations = [];
   OrchestrationDecision? _lastDecision;
@@ -42,10 +46,12 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
   @override
   void dispose() {
     _probeController.dispose();
+    _atlService.dispose();
     super.dispose();
   }
 
   Future<void> _load({bool evaluateSample = true}) async {
+    final reqId = ++_loadSeq;
     setState(() => _loading = true);
     try {
       final accounts = await _poolService.loadAccounts();
@@ -57,6 +63,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
       if (evaluateSample) {
         final orchestrator = Orchestrator(
           localAi,
+          atlService: _atlService,
           statsService: _statsService,
         );
         final decision = await orchestrator.orchestrate(
@@ -64,7 +71,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
           availableModels: models,
           captureMemory: false,
         );
-        if (!mounted) return;
+        if (!mounted || reqId != _loadSeq) return;
         setState(() {
           _lastDecision = decision;
           _selectedIntent = decision.intent;
@@ -76,19 +83,43 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
           models: models,
           intent: _selectedIntent,
         );
-        if (!mounted) return;
+        if (!mounted || reqId != _loadSeq) return;
         setState(() {
           _evaluations = ranked;
           _loading = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && reqId == _loadSeq) setState(() => _loading = false);
     }
   }
 
   Future<void> _clearStats() async {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(isVi ? 'Xóa toàn bộ thống kê?' : 'Reset model telemetry?'),
+        content: Text(
+          isVi
+              ? 'Số lượt gọi, độ trễ và điểm P/P sẽ được đặt lại về 0.'
+              : 'All call counts, latency stats, and P/P history will be cleared.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(isVi ? 'Hủy' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(isVi ? 'Xóa' : 'Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     await _statsService.clearAllStats();
+    if (!mounted) return;
     await _load(evaluateSample: false);
   }
 
@@ -133,27 +164,31 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
 
     final providerIds =
         _evaluations.map((e) => e.model.providerId).toSet().toList();
-    final filtered = _providerFilter == null
+    final effectiveProviderFilter =
+        (_providerFilter != null && providerIds.contains(_providerFilter))
+        ? _providerFilter
+        : null;
+    final filtered = effectiveProviderFilter == null
         ? _evaluations
         : _evaluations
-            .where((e) => e.model.providerId == _providerFilter)
+            .where((e) => e.model.providerId == effectiveProviderFilter)
             .toList(growable: false);
 
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          isVi ? 'Thống kê model & điểm P/P' : 'Model Analytics & P/P',
+          isVi ? 'Thống kê model' : 'Model Analytics',
         ),
         actions: [
           IconButton(
             tooltip: isVi ? 'Làm mới' : 'Refresh',
             onPressed: () => _load(evaluateSample: true),
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const AlphaIcon(AlphaIcons.refresh),
           ),
           IconButton(
             tooltip: isVi ? 'Xóa thống kê' : 'Reset Telemetry',
             onPressed: totalCalls == 0 ? null : _clearStats,
-            icon: const Icon(Icons.delete_sweep_outlined),
+            icon: const AlphaIcon(AlphaIcons.deleteSweep),
           ),
         ],
       ),
@@ -175,8 +210,8 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                           children: [
                             Row(
                               children: [
-                                Icon(
-                                  Icons.hub_outlined,
+                                AlphaIcon(
+                                  AlphaIcons.hub,
                                   color: colors.primary,
                                   size: 20,
                                 ),
@@ -215,7 +250,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                                 const SizedBox(width: 10),
                                 FilledButton.icon(
                                   onPressed: () => _load(evaluateSample: true),
-                                  icon: const Icon(Icons.bolt_rounded, size: 18),
+                                  icon: const AlphaIcon(AlphaIcons.bolt, size: 18),
                                   label: Text(isVi ? 'Chấm P/P' : 'Evaluate'),
                                 ),
                               ],
@@ -227,8 +262,8 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                                 runSpacing: 6,
                                 children: [
                                   Chip(
-                                    avatar: const Icon(
-                                      Icons.category_outlined,
+                                    avatar: const AlphaIcon(
+                                      AlphaIcons.category,
                                       size: 16,
                                     ),
                                     label: Text(
@@ -237,8 +272,8 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                                   ),
                                   if (_lastDecision!.bestModel != null)
                                     Chip(
-                                      avatar: Icon(
-                                        Icons.workspace_premium_outlined,
+                                      avatar: AlphaIcon(
+                                        AlphaIcons.premium,
                                         size: 16,
                                         color: statusColors?.success ??
                                             colors.primary,
@@ -250,8 +285,8 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                                   if (_lastDecision!
                                       .activatedSkillNames.isNotEmpty)
                                     Chip(
-                                      avatar: const Icon(
-                                        Icons.extension_outlined,
+                                      avatar: const AlphaIcon(
+                                        AlphaIcons.plugin,
                                         size: 16,
                                       ),
                                       label: Text(
@@ -276,19 +311,19 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                             context,
                             isVi ? 'Model khả dụng' : 'Usable Models',
                             '${_evaluations.length}',
-                            Icons.memory_rounded,
+                            AlphaIcons.memory,
                           ),
                           _kpiCard(
                             context,
                             isVi ? 'Tổng lượt gọi' : 'Total Requests',
                             '$totalCalls',
-                            Icons.query_stats_rounded,
+                            AlphaIcons.stats,
                           ),
                           _kpiCard(
                             context,
                             isVi ? 'Tỷ lệ thành công' : 'Success Rate',
                             '${overallSuccessPct.toStringAsFixed(0)}%',
-                            Icons.verified_outlined,
+                            AlphaIcons.verified,
                           ),
                         ];
                         if (compact) {
@@ -333,7 +368,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                           if (providerIds.length > 1) ...[
                             const SizedBox(width: 8),
                             DropdownButton<String?>(
-                              value: _providerFilter,
+                              value: effectiveProviderFilter,
                               underline: const SizedBox.shrink(),
                               hint: Text(isVi ? 'Tất cả nhà cung cấp' : 'All'),
                               items: [
@@ -390,7 +425,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
     BuildContext context,
     String title,
     String value,
-    IconData icon,
+    AlphaGlyph icon,
   ) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -401,7 +436,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
           children: [
             CircleAvatar(
               backgroundColor: colors.primary.withValues(alpha: 0.14),
-              child: Icon(icon, color: colors.primary, size: 20),
+              child: AlphaIcon(icon, color: colors.primary, size: 20),
             ),
             const SizedBox(width: 12),
             Column(

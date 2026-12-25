@@ -41,6 +41,7 @@ class LocalAiService {
   Future<String> generateResponse(
     String prompt, {
     double temperature = 0.0,
+    Duration? timeout,
   }) async {
     throw UnsupportedError('Local AI is not available on Web.');
   }

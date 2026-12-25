@@ -30,28 +30,39 @@ import '../../services/conversation_json_service.dart';
 import '../../services/custom_shortcuts_service.dart';
 import '../../services/database_service.dart';
 import '../../services/floating_bubble_controller.dart';
+import '../../services/internal_plugin_service.dart';
 import '../../services/keyboard_shortcuts_service.dart';
 import '../../services/memory_service.dart';
 import '../../services/model_discovery_service.dart';
 import '../../services/model_stats_service.dart';
 import '../../services/orchestrator.dart';
+import '../../services/personal_profile_service.dart';
 import '../../services/prompt_version_engine.dart';
 import '../../services/settings_service.dart';
 import '../../services/skill_service.dart';
+import '../../services/topic_title_service.dart';
 import '../../services/typing_smoother.dart';
 import '../../widgets/ab_comparison_dialog.dart';
 import '../../widgets/ai_controls_sheet.dart';
+import '../../widgets/alpha_icons.dart';
+import '../../widgets/alpha_motion.dart';
+import '../../widgets/alpha_signature_icons.dart';
+import '../../widgets/ambient_logo_glow.dart';
 import '../../widgets/animated_hourglass_icon.dart';
 import '../../widgets/api_key_dialogs.dart';
+import '../../widgets/api_key_manager_dialog.dart';
 import '../../widgets/composer.dart';
 import '../../widgets/context_compression_dialog.dart';
 import '../../widgets/message_bubble.dart' show InlineModelOption;
 import '../../widgets/model_selector_sheet.dart';
 import '../../widgets/skill_install_confirm_dialog.dart';
 import '../../widgets/temporary_chat_banner.dart';
+import '../../widgets/web_download_dialog.dart';
+import '../api_bridge_screen.dart';
 import '../model_stats_screen.dart';
 import '../settings_screen.dart';
 import '../skills_hub_screen.dart';
+import '../storage_screen.dart';
 import 'prompt_service.dart';
 import 'widgets/chat_message_list.dart';
 import 'widgets/conversation_sidebar.dart';
@@ -79,6 +90,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _desktopSidebarVisible = true;
   double? _sidebarDragProgress;
   bool _mobileDrawerOpen = false;
+  WorkspaceSection _workspaceSection = WorkspaceSection.chat;
+  int? _embeddedSettingsCategory;
+  int _embeddedModuleTabIndex = 0;
   bool _showScrollToBottom = false;
   bool _userScrolledUp = false;
   bool _composerHiddenByScroll = false;
@@ -89,6 +103,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   AiGenerationConfig _generationConfig = AiGenerationConfig.balanced;
 
   final _settings = SettingsService();
+  final _pluginService = InternalPluginService();
   final _poolService = ApiKeyPoolService();
   final _dbService = DatabaseService();
   final _attachmentService = AttachmentService();
@@ -110,6 +125,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _skillService = SkillService();
   late final _agentToolService = AgentToolService(skillService: _skillService);
   final _memoryService = MemoryService();
+  final _topicTitleService = TopicTitleService();
+  bool _retitlingTopic = false;
+  DateTime _lastStreamScrollAt = DateTime.fromMillisecondsSinceEpoch(0);
   late final Orchestrator _orchestrator = Orchestrator(
     localAi,
     atlService: _atlService,
@@ -123,9 +141,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   WorkMode _workMode = WorkMode.chat;
   RotationStrategy _rotationStrategy = RotationStrategy.smartFallback;
   KeyTierPreference _keyTierPreference = KeyTierPreference.autoBySensitivity;
-  bool _preferPaidSlot = false;
   bool _autoRecallEnabled = true;
   bool _autoBranchEnabled = false;
+  bool _personalGreetingEnabled = true;
+  bool _usePersonalProfileInChat = false;
+  final PersonalProfileService _personalProfileService =
+      PersonalProfileService();
+  String? _dynamicGreetingVi;
+  String? _dynamicGreetingEn;
   String? _manualModel;
   String? _manualProviderId;
   bool _conciseSystemPrompt = false;
@@ -137,6 +160,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   bool _isTyping = false;
   bool _sending = false;
+  int _generationEpoch = 0;
+  String? _generatingMessageId;
+  int _openConvReqId = 0;
+  int _loadSettingsReqId = 0;
+  List<InlineModelOption> _cachedInlineModelOptions = const [];
+  int _allMessagesRevision = 0;
+  int _cachedMetaRevision = -1;
+  Map<String, PromptVersionMeta> _cachedVersionMetaById = const {};
 
   StreamSubscription<String>? _generationSubscription;
   Completer<void>? _generationCompleter;
@@ -177,6 +208,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       hasMessages: () => _messages.isNotEmpty,
       canCompress: () => _messages.length >= 2 && !_sending,
       isSending: () => _sending,
+      closeEmbeddedView: () {
+        if (_workspaceSection != WorkspaceSection.chat) {
+          _setWorkspaceSection(WorkspaceSection.chat);
+          return true;
+        }
+        return false;
+      },
     );
     CommandPaletteController.instance.registerChatDelegate(_paletteDelegate);
     KeyboardShortcutsService.revision.addListener(_loadShortcuts);
@@ -196,12 +234,44 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _loadConversations();
     _loadAtlTags();
     _autoCheckAtl();
+    unawaited(_initPersonalProfileAndGreeting());
 
     if (!kIsWeb) {
       localAi.initModelFromAssets().then((_) {
         if (mounted) setState(() {});
       });
     }
+  }
+
+  Future<void> _initPersonalProfileAndGreeting() async {
+    try {
+      final snapshot = await _personalProfileService.recordAppOpen();
+      if (!mounted) return;
+      setState(() {
+        _dynamicGreetingVi = PersonalProfileService.generateGreetingFromSnapshot(
+          snapshot,
+          isVi: true,
+        );
+        _dynamicGreetingEn = PersonalProfileService.generateGreetingFromSnapshot(
+          snapshot,
+          isVi: false,
+        );
+      });
+      // Silently refresh local Memory Summary in background (strictly excludes Temp Chats).
+      await _personalProfileService.refreshFromConversations();
+    } catch (_) {}
+  }
+
+  String? _resolveGreetingTitle(BuildContext context) {
+    if (!_personalGreetingEnabled) return null;
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    return isVi ? _dynamicGreetingVi : _dynamicGreetingEn;
+  }
+
+  Future<List<String>> _activeProfileContext() {
+    return _personalProfileService.buildPromptContext(
+      useInChat: _usePersonalProfileInChat,
+    );
   }
 
   String get _activeDraftKey => _currentConversationId ?? _newChatDraftKey;
@@ -228,6 +298,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
     if (updated == null || !mounted) return;
     setState(() => _generationConfig = updated);
+    await _settings.saveTypingSpeedCps(updated.typingSpeedCps);
   }
 
   void _onScrollChanged() {
@@ -240,12 +311,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     var nextHidden = _composerHiddenByScroll;
-    if (keyboardOpen || _composerHasFocus || _sending || distanceFromBottom < 24) {
+    if (keyboardOpen || _composerHasFocus || distanceFromBottom < 24) {
       nextHidden = false;
-    } else if (delta > 12 && pos.pixels > 24) {
+    } else if (delta.abs() > 10 && pos.maxScrollExtent > 24) {
       nextHidden = true;
-    } else if (delta < -10) {
-      nextHidden = false;
     }
 
     if (scrolledUp != _userScrolledUp ||
@@ -326,6 +395,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   // ============================================================
 
   Future<void> _loadSettingsAndKeys() async {
+    final reqId = ++_loadSettingsReqId;
     final values = await Future.wait([
       _poolService.loadAccounts(),
       _poolService.loadRotationStrategy(),
@@ -338,9 +408,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _customShortcutsService.loadShortcuts(),
       _settings.getAutoBranchEnabled(),
       _settings.getWorkMode(),
+      _settings.getTypingSpeedCps(),
+      _settings.getPersonalGreetingEnabled(),
+      _settings.getUsePersonalProfileInChat(),
     ]);
 
-    if (!mounted) return;
+    if (!mounted || reqId != _loadSettingsReqId) return;
 
     final accounts = values[0] as List<ApiKeyAccount>;
     final strategy = values[1] as RotationStrategy;
@@ -353,10 +426,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final promptShortcuts = values[8] as List<PromptShortcut>;
     final autoBranch = values[9] as bool;
     final workMode = values[10] as WorkMode;
+    final typingSpeedCps = values[11] as int;
+    final personalGreeting = values[12] as bool;
+    final useProfileInChat = values[13] as bool;
 
-    final oldFingerprints = _accounts.map((a) => a.fingerprint).join(',');
-    final newFingerprints = accounts.map((a) => a.fingerprint).join(',');
-    final poolChanged = oldFingerprints != newFingerprints;
+    String poolKey(List<ApiKeyAccount> list) => list
+        .map(
+          (a) =>
+              '${a.id}|${a.enabled}|${a.providerId}|${a.baseUrlOverride ?? ""}|${a.tierSlot.name}|${a.fingerprint}',
+        )
+        .join(',');
+    final poolChanged = poolKey(_accounts) != poolKey(accounts);
 
     final resolvedMode = !kIsWeb && modeStr == AiConstants.offlineMode
         ? AiMode.offline
@@ -376,10 +456,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _conciseSystemPrompt = concise;
       _autoRecallEnabled = autoRecall;
       _autoBranchEnabled = autoBranch;
+      _personalGreetingEnabled = personalGreeting;
+      _usePersonalProfileInChat = useProfileInChat;
       _workMode = workMode;
+      _generationConfig = _generationConfig.copyWith(
+        typingSpeedCps: typingSpeedCps,
+      );
       _promptShortcuts = promptShortcuts;
-      if (poolChanged && _enabledAccounts.isEmpty) {
-        _models = [];
+      if (poolChanged) {
+        final enabledProviders = accounts
+            .where((a) => a.enabled && a.hasValidConfiguration)
+            .map((a) => a.providerId)
+            .toSet();
+        _models = enabledProviders.isEmpty
+            ? []
+            : _models
+                  .where((m) => enabledProviders.contains(m.providerId))
+                  .toList();
+        _rebuildInlineModelOptionsCache();
       }
       _rebuildAiManager();
     });
@@ -397,7 +491,23 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return null;
   }
 
+  final List<ValueNotifier<dynamic>> _deferredRouteDisposals = [];
+
   void _rebuildAiManager() {
+    final prevRoute = _aiManager?.activeRoute;
+    if (prevRoute != null) {
+      if (_sending) {
+        _deferredRouteDisposals.add(prevRoute);
+      } else {
+        prevRoute.dispose();
+      }
+    }
+    if (!_sending && _deferredRouteDisposals.isNotEmpty) {
+      for (final n in _deferredRouteDisposals) {
+        n.dispose();
+      }
+      _deferredRouteDisposals.clear();
+    }
     if (_aiMode == AiMode.offline) {
       _aiManager = AiRotationManager(
         accounts: _accounts,
@@ -430,9 +540,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       modelStatsService: _statsService,
       orchestratorRanking: _lastOrchestration?.rankedModels ?? const [],
       currentIntent: _lastOrchestration?.intent,
-      tierPreference: _keyTierPreference,
-      preferPaidSlot:
-          _preferPaidSlot || (_lastOrchestration?.isSensitivePrompt ?? false),
+      tierPreference: _aiMode == AiMode.auto
+          ? KeyTierPreference.autoBySensitivity
+          : _keyTierPreference,
+      preferPaidSlot: _aiMode == AiMode.auto &&
+          (_lastOrchestration?.isSensitivePrompt ?? false),
     );
   }
 
@@ -461,6 +573,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           _models = [];
+          _rebuildInlineModelOptionsCache();
           _rebuildAiManager();
         });
       }
@@ -477,6 +590,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
       setState(() {
         _models = models;
+        _rebuildInlineModelOptionsCache();
         _rebuildAiManager();
       });
       return models;
@@ -521,11 +635,136 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return _accounts;
   }
 
+  Future<void> _retitleCurrentConversation() async {
+    final convId = _currentConversationId;
+    if (convId == null || _messages.isEmpty || _retitlingTopic || _sending) {
+      return;
+    }
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final userPromptCount = TopicTitleService.countUserPrompts(_messages);
+    final remaining = await _topicTitleService.remainingPromptsUntilRetitle(
+      conversationId: convId,
+      userPromptCount: userPromptCount,
+    );
+    if (!mounted) return;
+    if (remaining > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isVi
+                ? 'Cần thêm $remaining prompt nữa mới tạo lại tên được (giới hạn ${TopicTitleService.promptCooldown} prompt/lần).'
+                : 'Send $remaining more prompt(s) before regenerating the title (limit: once per ${TopicTitleService.promptCooldown} prompts).',
+          ),
+        ),
+      );
+      return;
+    }
+
+    final hasOnlineKey = _enabledAccounts.isNotEmpty;
+    final hasLocalReady = !kIsWeb && localAi.isReady;
+    if (!hasOnlineKey && !hasLocalReady) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isVi
+                ? 'Cần ít nhất 1 API Key (hoặc AI Local) để tạo tên tự động.'
+                : 'Add an API Key (or Local AI) to regenerate the title.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _retitlingTopic = true);
+    final titleManager = AiRotationManager(
+      accounts: _enabledAccounts,
+      discoveredModels: _models,
+      mode: hasOnlineKey ? AiMode.auto : AiMode.offline,
+      strategy: RotationStrategy.smartFallback,
+      tierPreference: KeyTierPreference.preferGeneralFree,
+      preferPaidSlot: false,
+      localService: hasLocalReady ? localAi : null,
+      modelDiscovery: _modelDiscovery,
+      modelStatsService: _statsService,
+    );
+
+    try {
+      final newTitle = await _topicTitleService.generateTitle(
+        messages: _messages,
+        client: titleManager,
+        isVi: isVi,
+        conversation: _currentConversation,
+        compressionService: _compressionService,
+      );
+      if (!mounted) return;
+      if (newTitle.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isVi
+                  ? 'AI chưa trả về tên hợp lệ. Vui lòng thử lại sau.'
+                  : 'AI did not return a valid title. Please try again.',
+            ),
+          ),
+        );
+        return;
+      }
+      await _dbService.renameConversation(convId, newTitle);
+      await _topicTitleService.markRetitled(
+        conversationId: convId,
+        userPromptCount: userPromptCount,
+      );
+      await _refreshConversations();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isVi
+                ? 'Đã cập nhật tên: "$newTitle"'
+                : 'Title updated: "$newTitle"',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isVi ? 'Không thể cập nhật tên: $e' : 'Could not update title: $e',
+          ),
+        ),
+      );
+    } finally {
+      titleManager.activeRoute.dispose();
+      if (mounted) setState(() => _retitlingTopic = false);
+    }
+  }
+
+  Future<void> _openApiKeyManager() async {
+    await showApiKeyManagerDialog(
+      context,
+      initialAccounts: _accounts,
+      onAccountsUpdated: (updated, {bool addedNew = false}) async {
+        await _poolService.saveAccounts(updated);
+        if (!mounted) return;
+        setState(() {
+          _accounts = updated;
+          _rebuildAiManager();
+        });
+        if (addedNew) {
+          await _refreshModels(forceRefresh: true);
+        }
+      },
+      onOpenApiSettings: _openSettings,
+    );
+  }
+
   Future<void> _openModelSelector() async {
     final result = await showModelSelectorHub(
       context,
       currentMode: _aiMode,
       currentStrategy: _rotationStrategy,
+      currentTierPreference: _keyTierPreference,
       currentManualModel: _manualModel,
       currentManualProviderId: _manualProviderId,
       accounts: _accounts,
@@ -542,6 +781,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
     await _poolService.saveRotationStrategy(result.strategy);
     if (result.mode == AiMode.manual && result.manualModel != null) {
+      await _poolService.saveKeyTierPreference(result.tierPreference);
       await _settings.saveAiMode(AiConstants.manualMode);
       await _settings.saveManualModel(result.manualModel!);
       await _settings.saveManualProviderId(result.manualProviderId);
@@ -558,6 +798,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _aiMode = result.mode;
       _rotationStrategy = result.strategy;
       if (result.mode == AiMode.manual) {
+        _keyTierPreference = result.tierPreference;
         _manualModel = result.manualModel;
         _manualProviderId = result.manualProviderId;
       }
@@ -573,23 +814,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _aiMode = AiMode.offline;
       _rebuildAiManager();
     });
-  }
-
-  String _activeRouteBadgeLabel(AppLocalizations l10n) {
-    switch (_aiMode) {
-      case AiMode.offline:
-        return '${l10n.localAi} • ${LocalAiConstants.modelName}';
-      case AiMode.manual:
-        return _manualModel ?? l10n.manual;
-      case AiMode.auto:
-        final count = _enabledAccounts.length;
-        if (count == 0) return l10n.addKeyToStart;
-        final route = _aiManager?.activeRoute.value;
-        if (route != null) {
-          return '${l10n.auto} • ${route.modelId}';
-        }
-        return '${l10n.auto} • ${l10n.keysAvailableCount(count)}';
-    }
   }
 
   // ============================================================
@@ -632,6 +856,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     if (_matchesShortcut('palette', event)) {
       return false;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.space &&
+        _workspaceSection == WorkspaceSection.chat &&
+        _composerHiddenByScroll) {
+      final keys = HardwareKeyboard.instance;
+      final hasModifier =
+          keys.isControlPressed || keys.isAltPressed || keys.isMetaPressed;
+      final primaryFocusWidget = FocusManager.instance.primaryFocus?.context?.widget;
+      final isTypingInField = primaryFocusWidget is EditableText;
+      if (!hasModifier && !isTypingInField) {
+        setState(() => _composerHiddenByScroll = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _composerKey.currentState?.focusInput();
+        });
+        return true;
+      }
     }
     if (_matchesShortcut('new', event)) {
       _startNewChat();
@@ -731,9 +971,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final delta = details.primaryDelta ?? 0;
     if (delta == 0) return;
     final current = _sidebarDragProgress ?? (_desktopSidebarVisible ? 1.0 : 0.0);
+    const span = AppBreakpoints.sidebarWidth - AppBreakpoints.sidebarRailWidth;
     setState(() {
-      _sidebarDragProgress =
-          (current + delta / AppBreakpoints.sidebarWidth).clamp(0.0, 1.0);
+      _sidebarDragProgress = (current + delta / span).clamp(0.0, 1.0);
     });
   }
 
@@ -806,7 +1046,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     autofocus: true,
                     decoration: InputDecoration(
                       hintText: l10n.messageSearchHint,
-                      prefixIcon: const Icon(Icons.search),
+                      prefixIcon: const AlphaIcon(AlphaIcons.search),
                     ),
                     onChanged: (_) => setDialogState(() {}),
                   ),
@@ -827,10 +1067,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 );
                                 return ListTile(
                                   dense: true,
-                                  leading: Icon(
+                                  leading: AlphaIcon(
                                     message.role == ChatRole.user
-                                        ? Icons.person_outline
-                                        : Icons.smart_toy_outlined,
+                                        ? AlphaIcons.user
+                                        : AlphaIcons.bot,
                                   ),
                                   title: Text(
                                     preview,
@@ -918,6 +1158,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Future<void> _cleanupExpiredConversations({
     bool notifyIfActiveDeleted = false,
   }) async {
+    if (_sending && _currentConversation?.isTemporary == true) {
+      // Defer expiry cleanup while actively streaming on the temporary chat.
+      return;
+    }
     final deletedIds = await _dbService.deleteExpiredConversations();
     if (deletedIds.isEmpty || !mounted) return;
 
@@ -1080,14 +1324,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Future<void> _openConversation(Conversation conversation) async {
     if (_sending) return;
+    final reqId = ++_openConvReqId;
+    if (_workspaceSection != WorkspaceSection.chat) {
+      _setWorkspaceSection(WorkspaceSection.chat);
+    }
     final messages = await _dbService.getMessages(conversation.id);
-    if (!mounted) return;
+    if (!mounted || reqId != _openConvReqId) return;
     setState(() {
       _currentConversationId = conversation.id;
       _pendingTemporaryChat = false;
       _allMessages
         ..clear()
         ..addAll(messages);
+      _allMessagesRevision++;
       _messages
         ..clear()
         ..addAll(PromptVersionEngine.resolveActiveThread(_allMessages));
@@ -1106,12 +1355,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _startNewChat({bool temporary = false}) {
     if (_sending) return;
+    _openConvReqId++;
+    if (_workspaceSection != WorkspaceSection.chat) {
+      _setWorkspaceSection(WorkspaceSection.chat);
+    }
     setState(() {
       _currentConversationId = null;
       _pendingTemporaryChat = temporary;
       _tempClockNow = DateTime.now();
       _relatedBranches.clear();
       _allMessages.clear();
+      _allMessagesRevision++;
       _messages.clear();
       _messageKeys.clear();
       _editingIndex = null;
@@ -1157,6 +1411,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleArchiveConversation(Conversation conversation) async {
+    if (_sending && _currentConversationId == conversation.id) {
+      final isVi = Localizations.localeOf(context).languageCode == 'vi';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isVi
+                ? 'Hãy dừng phản hồi AI trước khi lưu trữ hội thoại này.'
+                : 'Stop the active AI response before archiving this conversation.',
+          ),
+        ),
+      );
+      return;
+    }
     await _dbService.setConversationArchived(
       conversation.id,
       !conversation.isArchived,
@@ -1177,10 +1444,115 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _deleteConversation(Conversation conversation) async {
+    if (_sending && _currentConversationId == conversation.id) {
+      final isVi = Localizations.localeOf(context).languageCode == 'vi';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isVi
+                ? 'Hãy dừng phản hồi AI trước khi xóa hội thoại này.'
+                : 'Stop the active AI response before deleting this conversation.',
+          ),
+        ),
+      );
+      return;
+    }
     await _dbService.deleteConversation(conversation.id);
     if (!mounted) return;
     if (_currentConversationId == conversation.id) _startNewChat();
     await _refreshConversations();
+  }
+
+  void _setWorkspaceSection(
+    WorkspaceSection section, {
+    int? settingsCategory,
+    int? moduleTabIndex,
+  }) {
+    final leavingSettings =
+        _workspaceSection == WorkspaceSection.settings &&
+        section != WorkspaceSection.settings;
+    setState(() {
+      _workspaceSection = section;
+      _embeddedSettingsCategory =
+          section == WorkspaceSection.settings ? settingsCategory : null;
+      if (section == WorkspaceSection.module && moduleTabIndex != null) {
+        _embeddedModuleTabIndex = moduleTabIndex;
+      } else if (section != WorkspaceSection.module) {
+        _embeddedModuleTabIndex = 0;
+      }
+    });
+    if (leavingSettings) {
+      unawaited(_syncAfterSettingsClosed());
+    }
+  }
+
+  Future<void> _syncAfterSettingsClosed() async {
+    await _loadSettingsAndKeys();
+    await _loadShortcuts();
+    await _loadAtlTags();
+  }
+
+  bool get _isWideViewport => MediaQuery.sizeOf(context).width >= 850;
+
+  Future<void> _onStorageDataChanged() async {
+    final reqId = _openConvReqId;
+    await _refreshConversations();
+    if (!mounted || _sending || reqId != _openConvReqId) return;
+    final activeId = _currentConversationId;
+    if (activeId == null) return;
+    final stillExists = _conversations.any((c) => c.id == activeId);
+    if (!stillExists) {
+      _startNewChat();
+      return;
+    }
+    final refreshedMessages = await _dbService.getMessages(activeId);
+    if (!mounted ||
+        _sending ||
+        reqId != _openConvReqId ||
+        activeId != _currentConversationId) {
+      return;
+    }
+    final ordered = DatabaseService.normalizeMessageOrder(refreshedMessages);
+    final active = PromptVersionEngine.resolveActiveThread(ordered);
+    setState(() {
+      _allMessages
+        ..clear()
+        ..addAll(ordered);
+      _allMessagesRevision++;
+      _messages
+        ..clear()
+        ..addAll(active);
+      _editingIndex = null;
+      _syncMessageKeys(ordered);
+    });
+  }
+
+  Future<void> _openStorageSection() async {
+    if (_isWideViewport) {
+      _setWorkspaceSection(WorkspaceSection.storage);
+      return;
+    }
+    await _openScreen(
+      StorageScreen(
+        onClose: () => Navigator.of(context).pop(),
+        onDataChanged: _onStorageDataChanged,
+      ),
+    );
+  }
+
+  Future<void> _openModuleSection() async {
+    if (_isWideViewport) {
+      _setWorkspaceSection(WorkspaceSection.module);
+      return;
+    }
+    await _openScreen(
+      SkillsHubScreen(
+        onAtlUpdated: _loadAtlTags,
+        onOpenApiGateway: () => _openScreen(const ApiBridgeScreen()),
+        onOpenWakeWordSettings: () =>
+            _openScreen(const SettingsScreen(initialCategoryIndex: 5)),
+      ),
+    );
   }
 
   Widget _buildConversationSidebar({
@@ -1191,6 +1563,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       isDrawer: isDrawer,
       conversations: _conversations,
       selectedConversationId: _currentConversationId,
+      activeSection: _workspaceSection,
       nowOverride: _tempClockNow,
       onNewChat: () {
         _startNewChat();
@@ -1204,11 +1577,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       onArchive: _toggleArchiveConversation,
       onPin: _togglePinConversation,
       onDelete: _deleteConversation,
-      onExportConversation: _exportConversationJson,
+      onExportConversation:
+          _workMode == WorkMode.dev ? _exportConversationJson : null,
       onClose: closeDrawer ?? _toggleSidebar,
-      onOpenSkills: () {
+      onOpenCommandPalette: () {
         closeDrawer?.call();
-        _openScreen(const SkillsHubScreen());
+        CommandPaletteController.instance.toggle();
+      },
+      onOpenStorage: () {
+        closeDrawer?.call();
+        _openStorageSection();
+      },
+      onOpenModule: () {
+        closeDrawer?.call();
+        _openModuleSection();
       },
       onOpenSettings: () {
         closeDrawer?.call();
@@ -1225,10 +1607,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  Future<void> _openSettings() async {
+  Future<void> _openSettings({int? initialCategoryIndex}) async {
+    if (_isWideViewport) {
+      _setWorkspaceSection(
+        WorkspaceSection.settings,
+        settingsCategory: initialCategoryIndex,
+      );
+      return;
+    }
     final saved = await Navigator.push<bool>(
       context,
-      MaterialPageRoute(builder: (_) => const SettingsScreen()),
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(
+          initialCategoryIndex: initialCategoryIndex,
+          onOpenStorage: (tab) =>
+              _openScreen(StorageScreen(initialTabIndex: tab)),
+          onOpenModulePlugins: () =>
+              _openScreen(const SkillsHubScreen(initialTabIndex: 1)),
+        ),
+      ),
     );
 
     await _loadSettingsAndKeys();
@@ -1249,7 +1646,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
     final baseTitle = _stripBranchSuffix(current.title);
-    final branchNumber = _relatedBranches.length;
+    var maxBranchNum = _relatedBranches.length > 1 ? _relatedBranches.length - 1 : 0;
+    final numPattern = RegExp(r'•\s*(?:Nhánh|Branch)\s+(\d+)$');
+    for (final b in _relatedBranches) {
+      final m = numPattern.firstMatch(b.title.trim());
+      if (m != null) {
+        final parsed = int.tryParse(m.group(1)!) ?? 0;
+        if (parsed > maxBranchNum) maxBranchNum = parsed;
+      }
+    }
+    final branchNumber = maxBranchNum + 1;
     final branchTitle = isVi
         ? '$baseTitle • Nhánh $branchNumber'
         : '$baseTitle • Branch $branchNumber';
@@ -1380,7 +1786,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
     try {
       final msgs = conversation.id == _currentConversationId
-          ? List<ChatMessage>.from(_messages)
+          ? List<ChatMessage>.from(
+              _allMessages.isNotEmpty ? _allMessages : _messages,
+            )
           : await _dbService.getMessages(conversation.id);
       final jsonStr = _jsonService.encodeSingle(
         conversation: conversation,
@@ -1462,6 +1870,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }) async {
     final conv = _currentConversation;
     if (conv == null) return true;
+    if (!forceAsk &&
+        !await _pluginService.isEnabled(
+          InternalPluginService.contextCompressorId,
+        )) {
+      return true;
+    }
+    if (!mounted) return true;
 
     final status = _compressionService.evaluateLoad(
       messages: _messages,
@@ -1514,14 +1929,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return updated.compressionDeclined;
     }
 
+    if (_sending) return false;
+    final manager = _aiManager;
     await _compressionService.compressConversation(
       conversation: conv,
       messages: _messages,
       keepLastPrompts: choice.keepLastPrompts,
-      aiSummarizer: _aiManager != null
+      aiSummarizer: manager != null
           ? (summaryPrompt) async {
               final buf = StringBuffer();
-              await for (final chunk in _aiManager!.sendStream(
+              await for (final chunk in manager.sendStream(
                 [ChatMessage(role: ChatRole.user, content: summaryPrompt)],
               )) {
                 buf.write(chunk);
@@ -1530,6 +1947,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             }
           : null,
     );
+    if (!mounted) return false;
     await _refreshConversations();
     if (mounted) {
       final isVi = Localizations.localeOf(context).languageCode == 'vi';
@@ -1550,8 +1968,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     await _maybeHandleContextCompression(forceAsk: true);
   }
 
-  void _scrollToBottom({bool force = false}) {
+  void _scrollToBottom({bool force = false, bool instant = false}) {
     if (!force && _userScrolledUp) return;
+    if (instant) {
+      final now = DateTime.now();
+      if (!force &&
+          now.difference(_lastStreamScrollAt).inMilliseconds < 120) {
+        return;
+      }
+      _lastStreamScrollAt = now;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) return;
+        if (!force && _userScrolledUp) return;
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
@@ -1574,24 +2006,51 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } else {
       _allMessages.add(msg);
     }
+    _allMessagesRevision++;
   }
 
   void _removeFromAllMessages(String id) {
+    final before = _allMessages.length;
     _allMessages.removeWhere((m) => m.id == id);
+    if (_allMessages.length != before) _allMessagesRevision++;
   }
 
-  List<InlineModelOption> _buildInlineModelOptions() {
-    return _models
+  void _rebuildInlineModelOptionsCache() {
+    _cachedInlineModelOptions = _models
         .where((m) => m.isUsableChatModel)
         .map(
           (m) => InlineModelOption(
             key: '${m.providerId}::${m.name}',
-            label: '${ProviderRegistry.byId(m.providerId).displayName} • ${m.name}',
+            label:
+                '${ProviderRegistry.byId(m.providerId).displayName} • ${m.name}',
             modelId: m.name,
             providerId: m.providerId,
           ),
         )
         .toList(growable: false);
+  }
+
+  List<InlineModelOption> _buildInlineModelOptions() =>
+      _cachedInlineModelOptions;
+
+  Map<String, PromptVersionMeta> _versionMetaByMessageId() {
+    if (_cachedMetaRevision == _allMessagesRevision) {
+      return _cachedVersionMetaById;
+    }
+    _cachedMetaRevision = _allMessagesRevision;
+    if (_allMessages.isEmpty) {
+      _cachedVersionMetaById = const {};
+      return _cachedVersionMetaById;
+    }
+    final map = <String, PromptVersionMeta>{};
+    for (final msg in _messages) {
+      final meta = PromptVersionEngine.metaForMessage(_allMessages, msg);
+      if (meta != null) {
+        map[msg.id] = meta;
+      }
+    }
+    _cachedVersionMetaById = map;
+    return map;
   }
 
   Future<void> _handleSelectPromptVersion(
@@ -1608,6 +2067,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _allMessages
         ..clear()
         ..addAll(switched);
+      _allMessagesRevision++;
       _messages
         ..clear()
         ..addAll(PromptVersionEngine.resolveActiveThread(_allMessages));
@@ -1691,17 +2151,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
 
     _generationCancelled = false;
+    _generationEpoch++;
     setState(() {
       _sending = true;
       _editingIndex = null;
     });
 
     try {
+      final isTempChat =
+          _pendingTemporaryChat || (_currentConversation?.isTemporary == true);
       final editedMsg = oldMessage.copyWith(content: newText);
       final decision = await _orchestrator.orchestrate(
         userInput: newText,
         availableModels: _models,
         hasImageAttachments: editedMsg.attachments.any((a) => a.isImage),
+        captureMemory: !isTempChat,
         autoRecallEnabled: _autoRecallEnabled,
       );
       if (!mounted || _generationCancelled) return;
@@ -1710,11 +2174,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _rebuildAiManager();
       }
       final matchedSkills = await _skillService.matchSkillsForPrompt(newText);
+      final profileCtx = await _activeProfileContext();
       final sysPrompt = await _promptService.buildSystemPrompt(
         newText,
         concise: _conciseSystemPrompt,
         skillInstructions: matchedSkills.map((s) => s.instructions).toList(),
         memoryContext: _autoRecallEnabled ? decision.recalledMemories : const [],
+        personalProfileContext: profileCtx,
         compressedContextSummary: _currentConversation?.contextSummary,
       );
       if (!mounted || _generationCancelled) return;
@@ -1734,6 +2200,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           _allMessages
             ..clear()
             ..addAll(fork.allMessages);
+          _allMessagesRevision++;
           _messages
             ..clear()
             ..addAll(PromptVersionEngine.resolveActiveThread(_allMessages));
@@ -1762,9 +2229,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             final downIdx = _messages.indexWhere((m) => m.id == downId);
             if (downIdx < 0) continue;
             final downPrompt = _messages[downIdx];
+            final downSkills = await _skillService.matchSkillsForPrompt(
+              downPrompt.content,
+            );
+            final downMemories = _autoRecallEnabled
+                ? await _memoryService.recallContext(downPrompt.content)
+                : const <String>[];
+            final profileCtx = await _activeProfileContext();
             final downSys = await _promptService.buildSystemPrompt(
               downPrompt.content,
               concise: _conciseSystemPrompt,
+              skillInstructions:
+                  downSkills.map((s) => s.instructions).toList(),
+              memoryContext: downMemories,
+              personalProfileContext: profileCtx,
+              compressedContextSummary: _currentConversation?.contextSummary,
             );
             await _regenerateFrom(
               downIdx,
@@ -1782,6 +2261,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
 
       // Auto-Branch OFF: update prompt in place.
+      String? deletedSingleReplyId;
       setState(() {
         _messages[visibleIndex] = editedMsg;
         _upsertInAllMessages(editedMsg);
@@ -1799,6 +2279,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 m.role == ChatRole.assistant && m.parentId == oldMessage.id,
           );
           if (replyIdx >= 0) {
+            deletedSingleReplyId = _messages[replyIdx].id;
             _removeFromAllMessages(_messages[replyIdx].id);
             _messages.removeAt(replyIdx);
           }
@@ -1808,6 +2289,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (convId != null) {
         if (_autoRecallEnabled) {
           await _dbService.deleteAssistantMessagesAfter(convId, oldMessage.id);
+        } else if (deletedSingleReplyId != null) {
+          await _dbService.deleteMessageById(
+            deletedSingleReplyId!,
+            conversationId: convId,
+          );
         }
         await _dbService.updateMessage(editedMsg, conversationId: convId);
       }
@@ -1858,14 +2344,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
             for (final opt in options)
               ListTile(
-                leading: const Icon(Icons.auto_awesome_outlined, size: 18),
+                leading: const AlphaSignatureIcon.autoAi(size: 18),
                 title: Text(opt.label),
                 subtitle: Text(opt.modelId),
                 onTap: () => Navigator.of(ctx).pop(opt),
               ),
             const Divider(height: 1),
             ListTile(
-              leading: const Icon(Icons.tune_rounded, size: 18),
+              leading: const AlphaSignatureIcon.aiControls(size: 18),
               title: Text(
                 isVi ? 'Mở bộ chọn model đầy đủ...' : 'Open Full Model Hub...',
               ),
@@ -1902,6 +2388,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
     final conversationId = _currentConversationId;
     _generationCancelled = false;
+    _generationEpoch++;
     setState(() {
       _sending = true;
       for (var i = assistantIndex; i < _messages.length; i++) {
@@ -1932,11 +2419,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final matchedSkills = await _skillService.matchSkillsForPrompt(
         userMsg.content,
       );
+      final profileCtx = await _activeProfileContext();
       final sysPrompt = await _promptService.buildSystemPrompt(
         userMsg.content,
         concise: _conciseSystemPrompt,
         skillInstructions: matchedSkills.map((s) => s.instructions).toList(),
         memoryContext: _autoRecallEnabled ? decision.recalledMemories : const [],
+        personalProfileContext: profileCtx,
         compressedContextSummary: _currentConversation?.contextSummary,
       );
       await _regenerateFrom(userIndex, systemPromptOverride: sysPrompt);
@@ -1956,6 +2445,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!_sending || _generationCancelled) return;
 
     _generationCancelled = true;
+    _generationEpoch++;
+    _generatingMessageId = null;
     _typingQueue.clear();
     _isTyping = false;
 
@@ -2053,43 +2544,34 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (!mounted) return;
 
     _generationCancelled = false;
+    _generationEpoch++;
     _userScrolledUp = false;
     _draftsByConversation.remove(_activeDraftKey);
 
-    final isEditingTurn = _editingIndex != null;
-    ChatMessage? optimisticUserMsg;
-    ChatMessage? optimisticAssistantMsg;
-    int? optimisticAssistantIndex;
-
-    if (!isEditingTurn) {
-      final parentId = _messages.isNotEmpty ? _messages.last.id : null;
-      optimisticUserMsg = ChatMessage(
-        role: ChatRole.user,
-        content: text,
-        parentId: parentId,
-      );
-      optimisticAssistantMsg = ChatMessage(
-        role: ChatRole.assistant,
-        content: '',
-        parentId: optimisticUserMsg.id,
-      );
-      setState(() {
-        _sending = true;
-        _showScrollToBottom = false;
-        _messages.add(optimisticUserMsg!);
-        _messages.add(optimisticAssistantMsg!);
-        _upsertInAllMessages(optimisticUserMsg);
-        _upsertInAllMessages(optimisticAssistantMsg);
-        optimisticAssistantIndex = _messages.length - 1;
-        _syncMessageKeys([optimisticUserMsg, optimisticAssistantMsg]);
-      });
-      _scrollToBottom(force: true);
-    } else {
-      setState(() {
-        _sending = true;
-        _showScrollToBottom = false;
-      });
-    }
+    final parentId = _messages.isNotEmpty ? _messages.last.id : null;
+    final optimisticUserMsg = ChatMessage(
+      role: ChatRole.user,
+      content: text,
+      parentId: parentId,
+    );
+    final optimisticAssistantMsg = ChatMessage(
+      role: ChatRole.assistant,
+      content: '',
+      parentId: optimisticUserMsg.id,
+    );
+    late final int optimisticAssistantIndex;
+    setState(() {
+      _sending = true;
+      _editingIndex = null;
+      _showScrollToBottom = false;
+      _messages.add(optimisticUserMsg);
+      _messages.add(optimisticAssistantMsg);
+      _upsertInAllMessages(optimisticUserMsg);
+      _upsertInAllMessages(optimisticAssistantMsg);
+      optimisticAssistantIndex = _messages.length - 1;
+      _syncMessageKeys([optimisticUserMsg, optimisticAssistantMsg]);
+    });
+    _scrollToBottom(force: true);
 
     var processedFiles = <ProcessedAttachment>[];
     var attachmentsPersisted = false;
@@ -2102,15 +2584,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       );
 
       if (!mounted || _generationCancelled) {
-        if (optimisticAssistantMsg != null && optimisticUserMsg != null) {
-          setState(() {
-            _messages.removeWhere(
-              (m) =>
-                  m.id == optimisticAssistantMsg!.id ||
-                  m.id == optimisticUserMsg!.id,
-            );
-          });
-        }
+        setState(() {
+          _messages.removeWhere(
+            (m) =>
+                m.id == optimisticAssistantMsg.id ||
+                m.id == optimisticUserMsg.id,
+          );
+          _removeFromAllMessages(optimisticAssistantMsg.id);
+          _removeFromAllMessages(optimisticUserMsg.id);
+          _messageKeys.remove(optimisticAssistantMsg.id);
+          _messageKeys.remove(optimisticUserMsg.id);
+        });
         return;
       }
 
@@ -2123,156 +2607,75 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           : (files.isNotEmpty
                 ? files.first.name
                 : AppLocalizations.of(context).newConversation);
-      conversationId = await _ensureCurrentConversation(titleSeed);
-      if (!mounted || _generationCancelled) return;
+      void rollbackOptimistic() {
+        if (!mounted) return;
+        setState(() {
+          _messages.removeWhere(
+            (m) => m.id == optimisticUserMsg.id || m.id == optimisticAssistantMsg.id,
+          );
+          _removeFromAllMessages(optimisticUserMsg.id);
+          _removeFromAllMessages(optimisticAssistantMsg.id);
+          _messageKeys.remove(optimisticUserMsg.id);
+          _messageKeys.remove(optimisticAssistantMsg.id);
+        });
+      }
 
+      conversationId = await _ensureCurrentConversation(titleSeed);
+      if (!mounted || _generationCancelled) {
+        rollbackOptimistic();
+        return;
+      }
+
+      final isTempChat =
+          _pendingTemporaryChat || (_currentConversation?.isTemporary == true);
       final decision = await _orchestrator.orchestrate(
         userInput: text,
         availableModels: _models,
         hasImageAttachments: newAttachments.any((a) => a.isImage),
+        captureMemory: !isTempChat,
         autoRecallEnabled: _autoRecallEnabled,
       );
-      if (!mounted || _generationCancelled) return;
+      if (!mounted || _generationCancelled) {
+        rollbackOptimistic();
+        return;
+      }
       _lastOrchestration = decision;
       _rebuildAiManager();
 
       final matchedSkills = await _skillService.matchSkillsForPrompt(text);
+      final borrowedContext = submission.referencedChats.isEmpty
+          ? null
+          : submission.referencedChats
+                .map(
+                  (r) =>
+                      '### Tham chiếu hội thoại "${r.title}" (chỉ đọc):\n${r.summaryContext}',
+                )
+                .join('\n\n');
+      final combinedSummary = [
+        if ((_currentConversation?.contextSummary ?? '').trim().isNotEmpty)
+          _currentConversation!.contextSummary!.trim(),
+        if (borrowedContext != null && borrowedContext.isNotEmpty)
+          borrowedContext,
+      ].join('\n\n');
+      final profileCtx = await _activeProfileContext();
       final systemPromptToSend = await _promptService.buildSystemPrompt(
         text,
         concise: _conciseSystemPrompt,
         skillInstructions: matchedSkills.map((s) => s.instructions).toList(),
         memoryContext: _autoRecallEnabled ? decision.recalledMemories : const [],
-        compressedContextSummary: _currentConversation?.contextSummary,
+        personalProfileContext: profileCtx,
+        compressedContextSummary: combinedSummary.isEmpty ? null : combinedSummary,
       );
 
-      if (!mounted || _generationCancelled) return;
-
-      if (isEditingTurn && _editingIndex != null) {
-        final startIndex = _editingIndex!;
-        final oldMessage = _messages[startIndex];
-        final mergedAttachments = [
-          ...oldMessage.attachments,
-          ...newAttachments,
-        ];
-        final editedMessage = oldMessage.copyWith(
-          content: text,
-          attachments: mergedAttachments,
-        );
-
-        if (_autoBranchEnabled) {
-          if (_allMessages.isEmpty) {
-            _allMessages.addAll(_messages);
-          }
-          final fork = PromptVersionEngine.forkPromptVersion(
-            allMessages: _allMessages,
-            targetMessageId: oldMessage.id,
-            editedPrompt: editedMessage,
-            autoRecall: _autoRecallEnabled,
-          );
-          setState(() {
-            _allMessages
-              ..clear()
-              ..addAll(fork.allMessages);
-            _messages
-              ..clear()
-              ..addAll(PromptVersionEngine.resolveActiveThread(_allMessages));
-            _editingIndex = null;
-            _syncMessageKeys(_messages);
-          });
-          attachmentsPersisted = true;
-          await _dbService.persistConversationVersions(
-            conversationId,
-            _allMessages,
-          );
-          final newPromptIdx = _messages.indexWhere(
-            (m) => m.id == fork.newPromptMessageId,
-          );
-          if (!mounted || _generationCancelled || newPromptIdx < 0) return;
-          await _regenerateFrom(
-            newPromptIdx,
-            systemPromptOverride: systemPromptToSend,
-            versionGroupId: fork.groupId,
-            versionIndex: fork.newVersionIndex,
-            branchParentVersionId: fork.newPromptMessageId,
-          );
-          if (_autoRecallEnabled && !_generationCancelled && mounted) {
-            for (final downId in fork.downstreamPromptIdsToRegenerate) {
-              if (_generationCancelled || !mounted) break;
-              final downIdx = _messages.indexWhere((m) => m.id == downId);
-              if (downIdx < 0) continue;
-              final downSys = await _promptService.buildSystemPrompt(
-                _messages[downIdx].content,
-                concise: _conciseSystemPrompt,
-              );
-              await _regenerateFrom(
-                downIdx,
-                systemPromptOverride: downSys,
-                versionGroupId: fork.groupId,
-                versionIndex: fork.newVersionIndex,
-                branchParentVersionId: fork.newPromptMessageId,
-              );
-            }
-          }
-          await _dbService.persistConversationVersions(
-            conversationId,
-            _allMessages,
-          );
-          return;
-        }
-
-        setState(() {
-          _messages[startIndex] = editedMessage;
-          _upsertInAllMessages(editedMessage);
-          if (_autoRecallEnabled) {
-            for (int i = startIndex + 1; i < _messages.length; i++) {
-              if (_messages[i].role == ChatRole.assistant) {
-                _removeFromAllMessages(_messages[i].id);
-                _messages.removeAt(i);
-                i--;
-              }
-            }
-          } else {
-            final replyIdx = _messages.indexWhere(
-              (m) =>
-                  m.role == ChatRole.assistant && m.parentId == oldMessage.id,
-            );
-            if (replyIdx >= 0) {
-              _removeFromAllMessages(_messages[replyIdx].id);
-              _messages.removeAt(replyIdx);
-            }
-          }
-          _editingIndex = null;
-        });
-        attachmentsPersisted = true;
-
-        if (_autoRecallEnabled) {
-          await _dbService.deleteAssistantMessagesAfter(
-            conversationId,
-            oldMessage.id,
-          );
-        }
-        await _dbService.updateMessage(
-          editedMessage,
-          conversationId: conversationId,
-        );
-
-        if (!mounted || _generationCancelled) return;
-
-        await _regenerateFrom(
-          startIndex,
-          systemPromptOverride: systemPromptToSend,
-        );
-
-        if (mounted && !_generationCancelled && _autoRecallEnabled) {
-          await _cascadeRegenerate(startIndex + 1);
-        }
+      if (!mounted || _generationCancelled) {
+        rollbackOptimistic();
         return;
       }
 
       // Update optimistic user bubble with processed attachments before saving.
       final finalUserMsg = newAttachments.isNotEmpty
-          ? optimisticUserMsg!.copyWith(attachments: newAttachments)
-          : optimisticUserMsg!;
+          ? optimisticUserMsg.copyWith(attachments: newAttachments)
+          : optimisticUserMsg;
       final userIdx = _messages.indexWhere((m) => m.id == finalUserMsg.id);
       if (userIdx >= 0 && newAttachments.isNotEmpty) {
         setState(() {
@@ -2288,13 +2691,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         finalUserMsg,
         conversationId: conversationId,
       );
-      if (!mounted || _generationCancelled) return;
+      if (!mounted || _generationCancelled) {
+        if (mounted) {
+          setState(() {
+            _messages.removeWhere((m) => m.id == optimisticAssistantMsg.id);
+            _removeFromAllMessages(optimisticAssistantMsg.id);
+            _messageKeys.remove(optimisticAssistantMsg.id);
+          });
+        }
+        return;
+      }
 
       final resolvedUserIdx = _messages.indexWhere(
         (m) => m.id == finalUserMsg.id,
       );
       final resolvedAssistantIdx = _messages.indexWhere(
-        (m) => m.id == optimisticAssistantMsg!.id,
+        (m) => m.id == optimisticAssistantMsg.id,
       );
       await _regenerateFrom(
         resolvedUserIdx >= 0 ? resolvedUserIdx : _messages.length - 2,
@@ -2307,15 +2719,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       debugPrint('[Chat] Send error: $error');
       debugPrintStack(stackTrace: stackTrace);
 
-      if (mounted && optimisticAssistantMsg != null) {
+      if (mounted && !_generationCancelled) {
         final idx = _messages.indexWhere(
-          (m) => m.id == optimisticAssistantMsg!.id,
+          (m) => m.id == optimisticAssistantMsg.id,
         );
         if (idx >= 0 && _messages[idx].content.isEmpty) {
+          final route = _aiManager?.activeRoute.value;
           final errPayload = AiErrorClassifier.toFriendlyPayload(
             error,
-            providerId: _manualProviderId,
-            modelId: _manualModel,
+            providerId: route?.providerId ?? _manualProviderId,
+            modelId: route?.modelId ?? _manualModel,
           );
           final errMsg = _messages[idx].copyWith(content: errPayload.encode());
           setState(() {
@@ -2329,15 +2742,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             );
           }
         }
-      } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context).sendMessageFailed(error.toString()),
-            ),
-            duration: const Duration(seconds: 5),
-          ),
-        );
       }
     } finally {
       if (!attachmentsPersisted && processedFiles.isNotEmpty) {
@@ -2359,6 +2763,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _autoCheckAtl() async {
+    final atlEnabled = await _pluginService.isEnabled(
+      InternalPluginService.atlId,
+    );
+    if (!atlEnabled) return;
     final autoUpdate = await _settings.getAtlAutoUpdateEnabled();
     if (!autoUpdate) return;
     final hasUpdate = await _atlService.checkAndDownload();
@@ -2443,6 +2851,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _typingQueue.clear();
     _isTyping = false;
 
+    final activeEpoch = _generationEpoch;
+    _generatingMessageId = assistantMsg.id;
     final completerHolder = <Completer<void>>[];
     Object? streamError;
     StackTrace? streamStackTrace;
@@ -2467,7 +2877,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       final isOnlineMode = _aiMode != AiMode.offline;
       final allSkills = await _skillService.loadSkills();
       final catalogSummary = SkillService.buildCatalogSummary(allSkills);
-      final allowWebTools = isOnlineMode && _generationConfig.webSearchMode;
+      final webSearchPluginOn = await _pluginService.isEnabled(
+        InternalPluginService.webSearchId,
+      );
+      final allowWebTools =
+          isOnlineMode && webSearchPluginOn && _generationConfig.webSearchMode;
       final allowSkillTools =
           isOnlineMode &&
           allSkills.any((s) => s.enabled && s.slug == 'find-skills');
@@ -2532,7 +2946,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             }
             _typingQueue.append(chunk);
             if (!_isTyping) {
-              unawaited(_typeOutText(assistantIndex));
+              unawaited(_typeOutText(assistantIndex, activeEpoch));
             }
           },
           onError: (Object error, StackTrace stackTrace) {
@@ -2689,6 +3103,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         }
       }
     } finally {
+      if (_generatingMessageId == assistantMsg.id) {
+        _generatingMessageId = null;
+      }
       if (completerHolder.isNotEmpty &&
           identical(_generationCompleter, completerHolder.first)) {
         _generationCompleter = null;
@@ -2707,6 +3124,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _messages[assistantIndex].content.isEmpty) {
       if (mounted) {
         _removeFromAllMessages(messageId);
+        _messageKeys.remove(messageId);
         setState(() => _messages.removeAt(assistantIndex));
       }
       if (conversationId != null) {
@@ -2729,9 +3147,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (_messages[i].role == ChatRole.user) {
         if (i + 1 >= _messages.length ||
             _messages[i + 1].role == ChatRole.user) {
+          final downPrompt = _messages[i].content;
+          final downSkills = await _skillService.matchSkillsForPrompt(
+            downPrompt,
+          );
+          final downMemories = _autoRecallEnabled
+              ? await _memoryService.recallContext(downPrompt)
+              : const <String>[];
+          final profileCtx = await _activeProfileContext();
           final sysPrompt = await _promptService.buildSystemPrompt(
-            _messages[i].content,
+            downPrompt,
             concise: _conciseSystemPrompt,
+            skillInstructions: downSkills.map((s) => s.instructions).toList(),
+            memoryContext: downMemories,
+            personalProfileContext: profileCtx,
+            compressedContextSummary: _currentConversation?.contextSummary,
           );
 
           await _regenerateFrom(i, systemPromptOverride: sysPrompt);
@@ -2751,6 +3181,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   // ============================================================
 
   Future<void> _clearHistory() async {
+    if (_sending) return;
     final id = _currentConversationId;
     if (id == null) {
       _startNewChat();
@@ -2785,13 +3216,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   // TYPE OUT RESPONSE (FRAME-THROTTLED)
   // ============================================================
 
-  Future<void> _typeOutText(int index) async {
+  Future<void> _typeOutText(int index, int epoch) async {
     if (_isTyping) return;
     _isTyping = true;
 
-    while (_typingQueue.isNotEmpty && !_generationCancelled && mounted) {
-      final slice = _typingQueue.popNextSlice();
-      if (slice.isNotEmpty && mounted && index < _messages.length) {
+    while (_typingQueue.isNotEmpty &&
+        !_generationCancelled &&
+        epoch == _generationEpoch &&
+        mounted) {
+      final slice = _typingQueue.popNextSlice(
+        speedCps: _generationConfig.typingSpeedCps,
+      );
+      if (slice.isNotEmpty &&
+          mounted &&
+          epoch == _generationEpoch &&
+          index < _messages.length) {
         final route = _aiManager?.activeRoute.value;
         setState(() {
           _messages[index] = _messages[index].copyWith(
@@ -2800,17 +3239,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           );
           _upsertInAllMessages(_messages[index]);
         });
-        _scrollToBottom();
+        _scrollToBottom(instant: true);
       }
 
       await Future.delayed(TypingSmoother.tickInterval);
     }
 
-    _isTyping = false;
+    if (epoch == _generationEpoch) {
+      _isTyping = false;
+    }
   }
 
   @override
   void dispose() {
+    _generationCancelled = true;
+    _generationEpoch++;
     WidgetsBinding.instance.removeObserver(this);
     _expiryCheckTimer?.cancel();
     _expiryCheckTimer = null;
@@ -2823,6 +3266,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _generationSubscription = null;
     final completer = _generationCompleter;
     if (completer != null && !completer.isCompleted) completer.complete();
+    for (final n in _deferredRouteDisposals) {
+      n.dispose();
+    }
+    _deferredRouteDisposals.clear();
+    _aiManager?.activeRoute.dispose();
     _scrollController.dispose();
     _atlService.dispose();
     super.dispose();
@@ -2840,8 +3288,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _messages.isNotEmpty &&
         _messages.last.role == ChatRole.assistant &&
         _messages.last.content.isEmpty;
-
-    final routeBadge = _activeRouteBadgeLabel(l10n);
 
     final activeConv = _currentConversation;
     final contextStatus = _messages.isEmpty
@@ -2866,20 +3312,113 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final isTempLobby = _pendingTemporaryChat && activeConv == null && _messages.isEmpty;
     final isTempModeActive =
         _pendingTemporaryChat || (activeConv?.isTemporary == true);
-    final showTopBarTempToggle = !isCompactPhone || isLobby;
+    final isCenterLobby = isLobby && isWideSidebarLayout;
+    final showTopBarTempToggle = isLobby;
     const tempAmber = AnimatedHourglassIcon.defaultActiveAmber;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final composerArea = Builder(
+      builder: (context) {
+        final shouldHideComposer =
+            !isCenterLobby &&
+            _composerHiddenByScroll &&
+            !_composerHasFocus &&
+            MediaQuery.viewInsetsOf(context).bottom == 0;
+        final composerWidget = Composer(
+          key: _composerKey,
+          onSend: _send,
+          onStop: _stopGeneration,
+          isGenerating: _sending,
+          enabled: true,
+          availableAtlTags: _atlTags,
+          promptShortcuts: _promptShortcuts,
+          isDevMode: _workMode == WorkMode.dev,
+          isTemporaryChat: isTempModeActive,
+          generationConfig: _generationConfig,
+          onOpenAiControls: _openAiControls,
+          currentConversationId: _currentConversationId,
+          onTextChanged: _saveDraft,
+          onFocusChanged: (focused) {
+            if (_composerHasFocus == focused) return;
+            setState(() {
+              _composerHasFocus = focused;
+              if (focused) _composerHiddenByScroll = false;
+            });
+          },
+        );
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (shouldHideComposer)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: ActionChip(
+                  key: const ValueKey('composer-restore-pill'),
+                  avatar: const AlphaIcon(
+                    AlphaIcons.chevronUp,
+                    size: 16,
+                  ),
+                  label: Text(
+                    isVi ? 'Hiện thanh nhập' : 'Show Input',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onPressed: () {
+                    setState(() => _composerHiddenByScroll = false);
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted) _composerKey.currentState?.focusInput();
+                    });
+                  },
+                ),
+              ),
+            ClipRect(
+              child: AnimatedAlign(
+                duration: AlphaMotion.effective(
+                  context,
+                  const Duration(milliseconds: 220),
+                ),
+                curve: AlphaMotion.easeOut,
+                alignment: Alignment.topCenter,
+                heightFactor: shouldHideComposer ? 0.0 : 1.0,
+                child: AnimatedSlide(
+                  duration: AlphaMotion.effective(
+                    context,
+                    const Duration(milliseconds: 220),
+                  ),
+                  curve: AlphaMotion.easeOut,
+                  offset: shouldHideComposer ? const Offset(0, 1) : Offset.zero,
+                  child: AnimatedOpacity(
+                    duration: AlphaMotion.effective(
+                      context,
+                      const Duration(milliseconds: 180),
+                    ),
+                    opacity: shouldHideComposer ? 0.0 : 1.0,
+                    child: IgnorePointer(
+                      ignoring: shouldHideComposer,
+                      child: composerWidget,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
     final chatBody = Column(
       children: [
-        if (!isTempLobby)
-          TemporaryChatBanner(
-            conversation: activeConv,
-            isPending: _pendingTemporaryChat && activeConv == null,
-            now: _tempClockNow,
-            onExtendOneDay: _extendCurrentTemporaryChat,
-            onConvertPermanent: _convertCurrentTemporaryToPermanent,
-          ),
+        AlphaExpand(
+          child: isTempLobby
+              ? const SizedBox(width: double.infinity, height: 0)
+              : TemporaryChatBanner(
+                  conversation: activeConv,
+                  isPending: _pendingTemporaryChat && activeConv == null,
+                  now: _tempClockNow,
+                  onExtendOneDay: _extendCurrentTemporaryChat,
+                  onConvertPermanent: _convertCurrentTemporaryToPermanent,
+                ),
+        ),
         if (showTopStrip)
           Container(
             width: double.infinity,
@@ -2896,14 +3435,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  if (hasInChatVersions || _relatedBranches.length > 1)
+                  if (hasInChatVersions)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ActionChip(
                         key: const ValueKey('ab-compare-btn'),
                         visualDensity: VisualDensity.compact,
-                        avatar: Icon(
-                          Icons.compare_arrows_rounded,
+                        avatar: AlphaSignatureIcon.abCompare(
                           size: 14,
                           color: Theme.of(context).colorScheme.primary,
                         ),
@@ -2917,19 +3455,39 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         onPressed: _sending
                             ? null
                             : () {
-                                if (hasInChatVersions) {
-                                  showDialog<void>(
-                                    context: context,
-                                    builder: (_) => AbComparisonDialog(
-                                      allMessages: _allMessages,
-                                      onActivateVersion:
-                                          _handleSelectPromptVersion,
-                                    ),
-                                  );
-                                } else {
-                                  _showAbComparisonDialog();
-                                }
+                                showDialog<void>(
+                                  context: context,
+                                  builder: (_) => AbComparisonDialog(
+                                    allMessages: _allMessages,
+                                    onActivateVersion:
+                                        _handleSelectPromptVersion,
+                                  ),
+                                );
                               },
+                      ),
+                    ),
+                  if (_relatedBranches.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ActionChip(
+                        key: ValueKey(
+                          hasInChatVersions
+                              ? 'branch-compare-btn'
+                              : 'ab-compare-btn',
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        avatar: AlphaSignatureIcon.branch(
+                          size: 14,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        label: Text(
+                          isVi ? 'Nhánh A/B' : 'Branch A/B',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        onPressed: _sending ? null : _showAbComparisonDialog,
                       ),
                     ),
                   if (activeConv?.hasCompressedContext == true)
@@ -2938,8 +3496,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       child: ActionChip(
                         key: const ValueKey('compressed-context-chip'),
                         visualDensity: VisualDensity.compact,
-                        avatar: Icon(
-                          Icons.summarize_outlined,
+                        avatar: AlphaIcon(
+                          AlphaIcons.summarize,
                           size: 14,
                           color: Theme.of(context).colorScheme.primary,
                         ),
@@ -2957,8 +3515,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           contextStatus.isDeclined))
                     ActionChip(
                       visualDensity: VisualDensity.compact,
-                      avatar: Icon(
-                        Icons.compress_rounded,
+                      avatar: AlphaSignatureIcon.compress(
                         size: 14,
                         color: contextStatus.ratio >= 0.78
                             ? Theme.of(context).colorScheme.error
@@ -2981,128 +3538,152 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
           ),
         Expanded(
-          child: ChatMessageList(
-            messages: _messages,
-            allMessages: _allMessages,
-            scrollController: _scrollController,
-            isWaitingFirstChunk: isWaitingFirstChunk,
-            isSending: _sending,
-            isEditing: _editingIndex != null,
-            editingIndex: _editingIndex,
-            inlineModelOptions: _buildInlineModelOptions(),
-            initialInlineModelKey: _manualProviderId != null && _manualModel != null
-                ? '$_manualProviderId::$_manualModel'
-                : null,
-            onSubmitInlineEdit: _handleSubmitInlineEdit,
-            onCancelInlineEdit: () => setState(() {
-              _editingIndex = null;
-            }),
-            onSelectVersion: _handleSelectPromptVersion,
-            isDevMode: _workMode == WorkMode.dev,
-            hasConfiguredApiKey: _hasConfiguredCredentials,
-            isLocalReady: !kIsWeb && localAi.isReady,
-            isTemporaryChat: isTempLobby,
-            showScrollToBottom: _showScrollToBottom,
-            compressedUpToMessageId: activeConv?.compressedUpToMessageId,
-            onScrollToBottom: () {
-              setState(() {
-                _userScrolledUp = false;
-                _showScrollToBottom = false;
-              });
-              _scrollToBottom(force: true);
+          child: LayoutBuilder(
+            builder: (context, bodyConstraints) {
+              final lobbyBottomSpace =
+                  (bodyConstraints.maxHeight * 0.25).clamp(24.0, 220.0);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  AmbientLogoGlow(
+                    visible: isLobby,
+                    isTemporaryChat: isTempLobby,
+                    center: isCenterLobby
+                        ? const Alignment(0, -0.05)
+                        : const Alignment(0, -0.22),
+                  ),
+                  Column(
+                    children: [
+                      Expanded(
+                        child: isCenterLobby
+                            ? Align(
+                                alignment: Alignment.bottomCenter,
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    24,
+                                    24,
+                                    24,
+                                    16,
+                                  ),
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 640,
+                                    ),
+                                    child: ChatLobbyHero(
+                                      isTemporaryChat: isTempLobby,
+                                      hasConfiguredApiKey:
+                                          _hasConfiguredCredentials,
+                                      greetingTitle: _resolveGreetingTitle(
+                                        context,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : ChatMessageList(
+                                greetingTitle: _resolveGreetingTitle(context),
+                                messages: _messages,
+                                allMessages: _allMessages,
+                                scrollController: _scrollController,
+                                isWaitingFirstChunk: isWaitingFirstChunk,
+                                isSending: _sending,
+                                isEditing: _editingIndex != null,
+                                editingIndex: _editingIndex,
+                                generatingMessageId: _generatingMessageId,
+                                versionMetaByMessageId:
+                                    _versionMetaByMessageId(),
+                                inlineModelOptions: _buildInlineModelOptions(),
+                                initialInlineModelKey:
+                                    _manualProviderId != null &&
+                                        _manualModel != null
+                                    ? '$_manualProviderId::$_manualModel'
+                                    : null,
+                                onSubmitInlineEdit: _handleSubmitInlineEdit,
+                                onCancelInlineEdit: () => setState(() {
+                                  _editingIndex = null;
+                                }),
+                                onSelectVersion: _handleSelectPromptVersion,
+                                isDevMode: _workMode == WorkMode.dev,
+                                hasConfiguredApiKey: _hasConfiguredCredentials,
+                                isLocalReady: !kIsWeb && localAi.isReady,
+                                isTemporaryChat: isTempLobby,
+                                showScrollToBottom: _showScrollToBottom,
+                                compressedUpToMessageId:
+                                    activeConv?.compressedUpToMessageId,
+                                onScrollToBottom: () {
+                                  setState(() {
+                                    _userScrolledUp = false;
+                                    _showScrollToBottom = false;
+                                  });
+                                  _scrollToBottom(force: true);
+                                },
+                                onUserScrollAway: () {
+                                  if (!_userScrolledUp && mounted) {
+                                    setState(() {
+                                      _userScrolledUp = true;
+                                      _showScrollToBottom = true;
+                                    });
+                                  }
+                                },
+                                onEditMessage: _handleEditMessage,
+                                onRegenerateMessage: _handleRegenerateMessage,
+                                onChangeModel: _openModelSelector,
+                                onChangeModelForMessage:
+                                    _pickModelAndRegenerate,
+                                onBranchMessage: _handleBranchMessage,
+                                onRecallMessage: _handleRecallMessage,
+                                onDownloadAttachment: _downloadAttachment,
+                                onOpenSettings: _openSettings,
+                                onAddApiKey: () =>
+                                    _quickAddKeyForProvider(null),
+                                onSwitchToLocal: _switchToLocalAi,
+                                onSuggestedPrompt: (prompt) {
+                                  _composerKey.currentState?.setText(prompt);
+                                },
+                                messageKeys: _messageKeys,
+                              ),
+                      ),
+                      composerArea,
+                      AlphaExpand(
+                        duration: AlphaMotion.slow,
+                        child: isCenterLobby
+                            ? Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  24,
+                                  6,
+                                  24,
+                                  lobbyBottomSpace,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: AppBreakpoints.readingMaxWidth,
+                                  ),
+                                  child: ChatLobbyActions(
+                                    isTemporaryChat: isTempLobby,
+                                    hasConfiguredApiKey:
+                                        _hasConfiguredCredentials,
+                                    isLocalReady: !kIsWeb && localAi.isReady,
+                                    compactPills: true,
+                                    onOpenSettings: _openSettings,
+                                    onAddApiKey: () =>
+                                        _quickAddKeyForProvider(null),
+                                    onSwitchToLocal: _switchToLocalAi,
+                                    onSuggestedPrompt: (prompt) {
+                                      _composerKey.currentState?.setText(
+                                        prompt,
+                                      );
+                                    },
+                                  ),
+                                ),
+                              )
+                            : const SizedBox(width: double.infinity, height: 0),
+                      ),
+                    ],
+                  ),
+                ],
+              );
             },
-            onEditMessage: _handleEditMessage,
-            onRegenerateMessage: _handleRegenerateMessage,
-            onChangeModel: _openModelSelector,
-            onChangeModelForMessage: _pickModelAndRegenerate,
-            onBranchMessage: _handleBranchMessage,
-            onRecallMessage: _handleRecallMessage,
-            onDownloadAttachment: _downloadAttachment,
-            onOpenSettings: _openSettings,
-            onSwitchToLocal: _switchToLocalAi,
-            onSuggestedPrompt: (prompt) {
-              _composerKey.currentState?.setText(prompt);
-            },
-            messageKeys: _messageKeys,
           ),
-        ),
-        Builder(
-          builder: (context) {
-            final shouldHideComposer =
-                _composerHiddenByScroll &&
-                !_composerHasFocus &&
-                !_sending &&
-                MediaQuery.viewInsetsOf(context).bottom == 0;
-            final composerWidget = Composer(
-              key: _composerKey,
-              onSend: _send,
-              onStop: _stopGeneration,
-              isGenerating: _sending,
-              enabled: true,
-              activeRouteLabel: routeBadge,
-              onTapRoutePill: _sending ? null : _openModelSelector,
-              availableAtlTags: _atlTags,
-              promptShortcuts: _promptShortcuts,
-              isDevMode: _workMode == WorkMode.dev,
-              isTemporaryChat: isTempModeActive,
-              generationConfig: _generationConfig,
-              onOpenAiControls: _openAiControls,
-              onTextChanged: _saveDraft,
-              onFocusChanged: (focused) {
-                if (_composerHasFocus == focused) return;
-                setState(() {
-                  _composerHasFocus = focused;
-                  if (focused) _composerHiddenByScroll = false;
-                });
-              },
-            );
-
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (shouldHideComposer)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: ActionChip(
-                      key: const ValueKey('composer-restore-pill'),
-                      avatar: const Icon(
-                        Icons.keyboard_arrow_up_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        isVi ? 'Hiện thanh nhập' : 'Show Input',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      onPressed: () =>
-                          setState(() => _composerHiddenByScroll = false),
-                    ),
-                  ),
-                ClipRect(
-                  child: AnimatedAlign(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    heightFactor: shouldHideComposer ? 0.0 : 1.0,
-                    child: AnimatedSlide(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      offset: shouldHideComposer
-                          ? const Offset(0, 1)
-                          : Offset.zero,
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 180),
-                        opacity: shouldHideComposer ? 0.0 : 1.0,
-                        child: IgnorePointer(
-                          ignoring: shouldHideComposer,
-                          child: composerWidget,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
         ),
       ],
     );
@@ -3115,21 +3696,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         : currentConversation.first.title;
 
     final chatAppBar = AppBar(
+      automaticallyImplyLeading: !isWideSidebarLayout,
       leading: isWideSidebarLayout
-          ? (!_desktopSidebarVisible
-                ? IconButton(
-                    tooltip: l10n.chatList,
-                    icon: const Icon(Icons.view_sidebar_outlined),
-                    onPressed: _toggleSidebar,
-                  )
-                : null)
+          ? null
           : Builder(
               builder: (context) => IconButton(
                 tooltip: l10n.chatList,
-                icon: Icon(
+                icon: AlphaIcon(
                   _mobileDrawerOpen
-                      ? Icons.menu_open_rounded
-                      : Icons.menu_rounded,
+                      ? AlphaIcons.menuOpen
+                      : AlphaIcons.menu,
                 ),
                 onPressed: _toggleSidebar,
               ),
@@ -3140,15 +3716,61 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Flexible(
               child: Padding(
                 padding: const EdgeInsets.only(right: 10),
-                child: Text(
-                  currentTitle,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+                child: (_currentConversationId != null && _messages.isNotEmpty)
+                    ? Tooltip(
+                        message: isVi
+                            ? 'Nhấn để AI cập nhật tên (10 prompt/lần)'
+                            : 'Tap to refresh title with AI (once per 10 prompts)',
+                        child: InkWell(
+                          key: const ValueKey('topbar-topic-title-btn'),
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: (_retitlingTopic || _sending)
+                              ? null
+                              : _retitleCurrentConversation,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    currentTitle,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                if (_retitlingTopic) ...[
+                                  const SizedBox(width: 6),
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : Text(
+                        currentTitle,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
               ),
             ),
           if (!isCompactPhone)
@@ -3160,7 +3782,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               borderRadius: BorderRadius.circular(18),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: _sending ? null : _openModelSelector,
+                key: const ValueKey('topbar-api-key-manager-btn'),
+                onTap: _openApiKeyManager,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -3169,12 +3792,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        switch (_aiMode) {
-                          AiMode.auto => Icons.auto_awesome_rounded,
-                          AiMode.manual => Icons.tune_rounded,
-                          AiMode.offline => Icons.memory_rounded,
-                        },
+                      AlphaSignatureIcon.freeKey(
                         size: 16,
                         color: Theme.of(context).colorScheme.primary,
                       ),
@@ -3182,7 +3800,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 220),
                         child: Text(
-                          routeBadge,
+                          _accounts.isEmpty
+                              ? (isVi ? 'Quản lý API Key' : 'API Key Manager')
+                              : '${isVi ? "Quản lý API Key" : "API Key Manager"} (${_enabledAccounts.length}/${_accounts.length})',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.labelLarge
@@ -3190,8 +3810,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(width: 4),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
+                      AlphaIcon(
+                        AlphaIcons.chevronDown,
                         size: 16,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
@@ -3211,9 +3831,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (!isCompactPhone && _messages.isNotEmpty)
           IconButton(
             tooltip: l10n.messageSearch,
-            icon: const Icon(Icons.search_rounded),
+            icon: const AlphaIcon(AlphaIcons.search),
             onPressed: _showMessageSearch,
           ),
+        WebDownloadButton(isCompact: isCompactPhone),
         if (showTopBarTempToggle)
           Padding(
             padding: const EdgeInsets.only(right: 4),
@@ -3276,8 +3897,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ),
         IconButton(
           tooltip: l10n.createNewConversation,
-          icon: Icon(
-            Icons.edit_square,
+          icon: AlphaSignatureIcon.newChat(
             size: 20,
             color: Theme.of(context).colorScheme.primary,
           ),
@@ -3286,24 +3906,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         PopupMenuButton<String>(
           key: const ValueKey('chat-more-menu'),
           tooltip: l10n.options,
-          icon: const Icon(Icons.more_horiz_rounded),
+          icon: const AlphaIcon(AlphaIcons.more),
           onSelected: (action) {
             switch (action) {
-              case 'mode_auto':
-                setState(() {
-                  _aiMode = AiMode.auto;
-                  _rebuildAiManager();
-                });
-                unawaited(_settings.saveAiMode(AiConstants.autoMode));
-              case 'mode_manual':
+              case 'select_mode':
                 _openModelSelector();
-              case 'mode_local':
-                _switchToLocalAi();
-              case 'paid_toggle':
-                setState(() {
-                  _preferPaidSlot = !_preferPaidSlot;
-                  _rebuildAiManager();
-                });
               case 'search':
                 if (_messages.isNotEmpty) _showMessageSearch();
               case 'branch':
@@ -3320,146 +3927,108 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 final next = !FloatingBubbleController.instance.enabled;
                 FloatingBubbleController.instance.configure(enabled: next);
                 unawaited(_settings.saveBubbleEnabled(next));
-              case 'skills':
-                _openScreen(const SkillsHubScreen());
             }
           },
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              value: 'mode_auto',
-              enabled: !_sending,
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.auto_awesome_rounded),
-                title: Text(isVi ? 'Chế độ Auto' : 'Auto Mode'),
-                trailing: _aiMode == AiMode.auto
-                    ? const Icon(Icons.check_rounded, size: 18)
-                    : null,
-              ),
-            ),
-            PopupMenuItem(
-              value: 'mode_manual',
-              enabled: !_sending,
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.tune_rounded),
-                title: Text(isVi ? 'Chế độ thủ công' : 'Manual Mode'),
-                trailing: _aiMode == AiMode.manual
-                    ? const Icon(Icons.check_rounded, size: 18)
-                    : null,
-              ),
-            ),
-            if (!kIsWeb)
+          itemBuilder: (_) {
+            final canSearch = isCompactPhone && _messages.isNotEmpty;
+            final canBranch = _messages.isNotEmpty && !_sending;
+            final canCompress = _messages.length >= 2 && !_sending;
+            final canExport =
+                _workMode == WorkMode.dev && _currentConversationId != null;
+            final canImport = _workMode == WorkMode.dev;
+
+            final modeBadge = switch (_aiMode) {
+              AiMode.auto => l10n.auto,
+              AiMode.manual => l10n.manual,
+              AiMode.offline => l10n.localAi,
+            };
+
+            return [
               PopupMenuItem(
-                value: 'mode_local',
-                enabled: !_sending,
+                key: const ValueKey('menu-select-mode'),
+                value: 'select_mode',
                 child: ListTile(
                   dense: true,
-                  leading: const Icon(Icons.memory_rounded),
-                  title: Text(
-                    isVi ? 'Local (${LocalAiConstants.modelName})' : 'Local (${LocalAiConstants.modelName})',
+                  leading: switch (_aiMode) {
+                    AiMode.auto => const AlphaSignatureIcon.autoAi(size: 20),
+                    AiMode.manual =>
+                      const AlphaSignatureIcon.aiControls(size: 20),
+                    AiMode.offline => const AlphaSignatureIcon.localAi(size: 20),
+                  },
+                  title: Text(isVi ? 'Chọn chế độ' : 'Select Mode'),
+                  trailing: Text(
+                    modeBadge,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  trailing: _aiMode == AiMode.offline
-                      ? const Icon(Icons.check_rounded, size: 18)
-                      : null,
                 ),
               ),
-            const PopupMenuDivider(),
-            if (_workMode == WorkMode.dev)
+              const PopupMenuDivider(),
+              if (canSearch)
+                PopupMenuItem(
+                  value: 'search',
+                  child: ListTile(
+                    dense: true,
+                    leading: const AlphaIcon(AlphaIcons.search),
+                    title: Text(l10n.messageSearch),
+                  ),
+                ),
+              if (canBranch)
+                PopupMenuItem(
+                  value: 'branch',
+                  child: ListTile(
+                    dense: true,
+                    leading: const AlphaSignatureIcon.branch(size: 20),
+                    title: Text(
+                      isVi ? 'Tạo nhánh hội thoại' : 'Branch Conversation',
+                    ),
+                  ),
+                ),
+              if (canCompress)
+                PopupMenuItem(
+                  value: 'compress',
+                  child: ListTile(
+                    dense: true,
+                    leading: const AlphaSignatureIcon.compress(size: 20),
+                    title: Text(isVi ? 'Nén ngữ cảnh' : 'Compress Context'),
+                  ),
+                ),
+              if (canExport)
+                PopupMenuItem(
+                  value: 'export',
+                  child: ListTile(
+                    dense: true,
+                    leading: const AlphaIcon(AlphaIcons.fileDownload),
+                    title: Text(isVi ? 'Xuất hội thoại JSON' : 'Export JSON'),
+                  ),
+                ),
+              if (canImport)
+                PopupMenuItem(
+                  value: 'import',
+                  child: ListTile(
+                    dense: true,
+                    leading: const AlphaIcon(AlphaIcons.fileUpload),
+                    title: Text(isVi ? 'Nhập hội thoại JSON' : 'Import JSON'),
+                  ),
+                ),
               PopupMenuItem(
-                value: 'paid_toggle',
+                value: 'bubble_toggle',
                 child: ListTile(
                   dense: true,
-                  leading: Icon(
-                    _preferPaidSlot
-                        ? Icons.payments_rounded
-                        : Icons.shield_outlined,
-                  ),
-                  title: Text(
-                    isVi
-                        ? (_preferPaidSlot ? 'Chỉ dùng Paid key' : 'Tự động key')
-                        : (_preferPaidSlot ? 'Paid Key Only' : 'Auto Key'),
-                  ),
-                  trailing: Icon(
-                    _preferPaidSlot
-                        ? Icons.check_circle_rounded
-                        : Icons.circle_outlined,
+                  leading: const AlphaSignatureIcon.chatBubble(size: 20),
+                  title: Text(isVi ? 'Bong bóng chat' : 'Chat Bubble'),
+                  trailing: AlphaIcon(
+                    FloatingBubbleController.instance.enabled
+                        ? AlphaIcons.checkCircle
+                        : AlphaIcons.circle,
                     size: 18,
                   ),
                 ),
               ),
-            if (isCompactPhone)
-              PopupMenuItem(
-                value: 'search',
-                enabled: _messages.isNotEmpty,
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.search_rounded),
-                  title: Text(l10n.messageSearch),
-                ),
-              ),
-            PopupMenuItem(
-              value: 'branch',
-              enabled: _messages.isNotEmpty && !_sending,
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.call_split_rounded),
-                title: Text(
-                  isVi ? 'Tạo nhánh hội thoại' : 'Branch Conversation',
-                ),
-              ),
-            ),
-            PopupMenuItem(
-              value: 'compress',
-              enabled: _messages.length >= 2 && !_sending,
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.compress_rounded),
-                title: Text(isVi ? 'Nén ngữ cảnh' : 'Compress Context'),
-              ),
-            ),
-            if (_workMode == WorkMode.dev) ...[
-              PopupMenuItem(
-                value: 'export',
-                enabled: _currentConversationId != null,
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.file_download_outlined),
-                  title: Text(isVi ? 'Xuất hội thoại JSON' : 'Export JSON'),
-                ),
-              ),
-              PopupMenuItem(
-                value: 'import',
-                child: ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.file_upload_outlined),
-                  title: Text(isVi ? 'Nhập hội thoại JSON' : 'Import JSON'),
-                ),
-              ),
-            ],
-            PopupMenuItem(
-              value: 'bubble_toggle',
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.chat_bubble_outline_rounded),
-                title: Text(isVi ? 'Bong bóng chat' : 'Chat Bubble'),
-                trailing: Icon(
-                  FloatingBubbleController.instance.enabled
-                      ? Icons.check_circle_rounded
-                      : Icons.circle_outlined,
-                  size: 18,
-                ),
-              ),
-            ),
-            PopupMenuItem(
-              value: 'skills',
-              child: ListTile(
-                dense: true,
-                leading: const Icon(Icons.extension_outlined),
-                title: const Text('Skills'),
-              ),
-            ),
-          ],
+            ];
+          },
         ),
         const SizedBox(width: 4),
       ],
@@ -3487,34 +4056,91 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ? LayoutBuilder(
               builder: (context, constraints) {
                 const sidebarWidth = AppBreakpoints.sidebarWidth;
+                const railWidth = AppBreakpoints.sidebarRailWidth;
                 final dragProgress =
                     _sidebarDragProgress ?? (_desktopSidebarVisible ? 1.0 : 0.0);
+                final currentWidth =
+                    railWidth + (sidebarWidth - railWidth) * dragProgress;
+                final showRail = dragProgress < 0.35;
                 final animationDuration = _sidebarDragProgress != null
                     ? Duration.zero
-                    : const Duration(milliseconds: 240);
+                    : AlphaMotion.effective(
+                        context,
+                        AlphaMotion.normal,
+                      );
 
                 return ClipRect(
                   child: Stack(
                     children: [
                       AnimatedPositioned(
                         duration: animationDuration,
-                        curve: Curves.easeOutCubic,
-                        left: (sidebarWidth + 1) * dragProgress,
+                        curve: AlphaMotion.easeOut,
+                        left: currentWidth + 1,
                         right: 0,
                         top: 0,
                         bottom: 0,
-                        child: Scaffold(
-                          appBar: chatAppBar,
-                          body: chatBody,
+                        child: AnimatedSwitcher(
+                          duration: AlphaMotion.effective(
+                            context,
+                            AlphaMotion.normal,
+                          ),
+                          switchInCurve: AlphaMotion.easeOut,
+                          child: switch (_workspaceSection) {
+                            WorkspaceSection.storage => StorageScreen(
+                              key: const ValueKey('ws-storage'),
+                              embedded: true,
+                              onClose: () =>
+                                  _setWorkspaceSection(WorkspaceSection.chat),
+                              onDataChanged: _onStorageDataChanged,
+                            ),
+                            WorkspaceSection.module => SkillsHubScreen(
+                              key: ValueKey(
+                                'ws-module-$_embeddedModuleTabIndex',
+                              ),
+                              initialTabIndex: _embeddedModuleTabIndex,
+                              embedded: true,
+                              onClose: () =>
+                                  _setWorkspaceSection(WorkspaceSection.chat),
+                              onAtlUpdated: _loadAtlTags,
+                              onOpenApiGateway: () =>
+                                  _openScreen(const ApiBridgeScreen()),
+                              onOpenWakeWordSettings: () =>
+                                  _setWorkspaceSection(
+                                    WorkspaceSection.settings,
+                                    settingsCategory: 5,
+                                  ),
+                            ),
+                            WorkspaceSection.settings => SettingsScreen(
+                              key: ValueKey(
+                                'ws-settings-${_embeddedSettingsCategory ?? "hub"}',
+                              ),
+                              initialCategoryIndex: _embeddedSettingsCategory,
+                              embedded: true,
+                              onClose: () =>
+                                  _setWorkspaceSection(WorkspaceSection.chat),
+                              onOpenStorage: (_) =>
+                                  _setWorkspaceSection(WorkspaceSection.storage),
+                              onOpenModulePlugins: () =>
+                                  _setWorkspaceSection(
+                                    WorkspaceSection.module,
+                                    moduleTabIndex: 1,
+                                  ),
+                            ),
+                            WorkspaceSection.chat => Scaffold(
+                              key: const ValueKey('ws-chat'),
+                              appBar: chatAppBar,
+                              body: chatBody,
+                            ),
+                          },
                         ),
                       ),
                       AnimatedPositioned(
                         duration: animationDuration,
-                        curve: Curves.easeOutCubic,
-                        left: -sidebarWidth * (1.0 - dragProgress),
+                        curve: AlphaMotion.easeOut,
+                        left: 0,
                         top: 0,
                         bottom: 0,
-                        width: sidebarWidth + 1,
+                        width: currentWidth + 1,
                         child: GestureDetector(
                           behavior: HitTestBehavior.translucent,
                           onHorizontalDragStart: _onSidebarDragStart,
@@ -3522,7 +4148,58 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           onHorizontalDragEnd: _onSidebarDragEnd,
                           child: Row(
                             children: [
-                              Expanded(child: _buildConversationSidebar()),
+                              Expanded(
+                                child: ClipRect(
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      IgnorePointer(
+                                        ignoring: showRail,
+                                        child: AnimatedOpacity(
+                                          duration: animationDuration,
+                                          opacity: showRail ? 0.0 : 1.0,
+                                          child: OverflowBox(
+                                            alignment: Alignment.topLeft,
+                                            minWidth: sidebarWidth,
+                                            maxWidth: sidebarWidth,
+                                            child: _buildConversationSidebar(),
+                                          ),
+                                        ),
+                                      ),
+                                      IgnorePointer(
+                                        ignoring: !showRail,
+                                        child: AnimatedOpacity(
+                                          duration: animationDuration,
+                                          opacity: showRail ? 1.0 : 0.0,
+                                          child: OverflowBox(
+                                            alignment: Alignment.topLeft,
+                                            minWidth: railWidth,
+                                            maxWidth: railWidth,
+                                            child: ConversationSidebarRail(
+                                              conversations: _conversations,
+                                              selectedConversationId:
+                                                  _currentConversationId,
+                                              activeSection: _workspaceSection,
+                                              onExpand: _toggleSidebar,
+                                              onNewChat: _startNewChat,
+                                              onOpenCommandPalette: () =>
+                                                  CommandPaletteController
+                                                      .instance
+                                                      .toggle(),
+                                              onOpenStorage:
+                                                  _openStorageSection,
+                                              onOpenModule: _openModuleSection,
+                                              onOpenSettings: _openSettings,
+                                              onSelectConversation:
+                                                  _openConversation,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                               Container(
                                 width: 1,
                                 color: Theme.of(context).dividerColor,
@@ -3531,37 +4208,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           ),
                         ),
                       ),
-                      if (dragProgress < 0.99)
-                        Positioned(
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: 28,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onHorizontalDragStart: _onSidebarDragStart,
-                            onHorizontalDragUpdate: _onSidebarDragUpdate,
-                            onHorizontalDragEnd: _onSidebarDragEnd,
-                            onTap: _desktopSidebarVisible ? null : _toggleSidebar,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: !_desktopSidebarVisible
-                                  ? Container(
-                                      margin: const EdgeInsets.only(left: 4),
-                                      width: 4,
-                                      height: 40,
-                                      decoration: BoxDecoration(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .outline
-                                            .withValues(alpha: 0.6),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                    )
-                                  : const SizedBox.shrink(),
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 );
@@ -3682,8 +4328,7 @@ class _AbComparisonDialogState extends State<_AbComparisonDialog> {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            Icons.compare_arrows_rounded,
+                          AlphaSignatureIcon.abCompare(
                             size: 20,
                             color: colors.primary,
                           ),
@@ -3705,7 +4350,7 @@ class _AbComparisonDialogState extends State<_AbComparisonDialog> {
                             const SizedBox(width: 4),
                           ],
                           IconButton(
-                            icon: const Icon(Icons.close_rounded),
+                            icon: const AlphaIcon(AlphaIcons.close),
                             onPressed: () => Navigator.of(context).pop(),
                           ),
                         ],
@@ -3722,6 +4367,7 @@ class _AbComparisonDialogState extends State<_AbComparisonDialog> {
               LayoutBuilder(
                 builder: (context, selectorConstraints) {
                   final leftSelector = DropdownButtonFormField<int>(
+                    key: ValueKey('ab-branch-left-$_leftIndex'),
                     initialValue: _leftIndex,
                     isExpanded: true,
                     decoration: InputDecoration(
@@ -3746,7 +4392,7 @@ class _AbComparisonDialogState extends State<_AbComparisonDialog> {
                   );
                   final swapButton = IconButton(
                     tooltip: isVi ? 'Đổi A / B' : 'Swap A / B',
-                    icon: const Icon(Icons.swap_horiz_rounded),
+                    icon: const AlphaIcon(AlphaIcons.swap),
                     onPressed: () => setState(() {
                       final temp = _leftIndex;
                       _leftIndex = _rightIndex;
@@ -3754,6 +4400,7 @@ class _AbComparisonDialogState extends State<_AbComparisonDialog> {
                     }),
                   );
                   final rightSelector = DropdownButtonFormField<int>(
+                    key: ValueKey('ab-branch-right-$_rightIndex'),
                     initialValue: _rightIndex,
                     isExpanded: true,
                     decoration: InputDecoration(
@@ -3967,10 +4614,10 @@ class _AbBranchPane extends StatelessWidget {
                           children: [
                             Row(
                               children: [
-                                Icon(
+                                AlphaIcon(
                                   isUser
-                                      ? Icons.person_outline_rounded
-                                      : Icons.auto_awesome_rounded,
+                                      ? AlphaIcons.user
+                                      : AlphaIcons.sparkles,
                                   size: 13,
                                   color: isUser
                                       ? colors.secondary

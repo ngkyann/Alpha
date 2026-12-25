@@ -166,7 +166,7 @@
   "shortcutBranch": "Branch – Branch from Last Prompt",
   "shortcutCompress": "Compress – Compress Context",
   "shortcutExport": "Export – Export JSON",
-  "shortcutStats": "Stats – Model Analytics & P/P",
+  "shortcutStats": "Stats – Model Analytics",
   "shortcutSkills": "Skills – Manage Skills",
   "modelCooldownRemaining": "{model}: {seconds}s remaining",
   "oldConversationTitle": "New Conversation",

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
 import '../utils/archive_utils.dart';
@@ -44,6 +45,7 @@ class XlsxExtractor {
         if (target == null) continue;
 
         final sheetPath = _resolveSheetPath(target);
+        if (sheetPath.isEmpty) continue;
 
         final sheetXml = ArchiveUtils.readText(archive, sheetPath);
 
@@ -104,19 +106,19 @@ class XlsxExtractor {
     return result;
   }
 
-  /// Chuẩn hóa đường dẫn worksheet.
+  /// Chuẩn hóa đường dẫn worksheet, ngăn traversal `..`.
   String _resolveSheetPath(String target) {
     final normalized = target.replaceAll('\\', '/');
-
-    if (normalized.startsWith('/')) {
-      return normalized.substring(1);
+    final joined = normalized.startsWith('/')
+        ? normalized.substring(1)
+        : (normalized.startsWith('xl/') ? normalized : 'xl/$normalized');
+    final resolved = p.posix.normalize(joined);
+    if (resolved.startsWith('/') ||
+        resolved.startsWith('..') ||
+        !resolved.startsWith('xl/')) {
+      return '';
     }
-
-    if (normalized.startsWith('xl/')) {
-      return normalized;
-    }
-
-    return 'xl/$normalized';
+    return resolved;
   }
 
   /// Đọc các hàng trong worksheet.

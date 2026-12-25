@@ -9,8 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// remains a platform limitation for client-side BYOK apps.
 ///
 /// Automatically migrates legacy plaintext entries from `SharedPreferences`
-/// and deletes the plaintext copy. Falls back to an in-memory map strictly
-/// when the native plugin channel is unavailable (e.g. headless Dart VM tests).
+/// and deletes the plaintext copy ONLY when persistence into the real secure
+/// store succeeds (never when falling back to volatile in-memory RAM).
 class SecureSecretStore {
   static const FlutterSecureStorage _storage = FlutterSecureStorage();
   static final Map<String, String> _testFallbackMemory = <String, String>{};
@@ -34,25 +34,47 @@ class SecureSecretStore {
       return _testFallbackMemory[key];
     }
     try {
-      return await _storage.read(key: key);
+      final stored = await _storage.read(key: key);
+      if (stored != null) return stored;
+      return _testFallbackMemory[key];
     } on MissingPluginException {
       return _testFallbackMemory[key];
     } on UnsupportedError {
+      return _testFallbackMemory[key];
+    } on PlatformException catch (error) {
+      debugPrint('[SecureSecretStore] read failed for "$key": $error');
       return _testFallbackMemory[key];
     }
   }
 
-  static Future<void> write(String key, String value) async {
+  /// Writes [key] -> [value]. Returns `true` if persisted to the underlying
+  /// secure store (or explicit test fallback), or `false` if forced to fall
+  /// back to volatile RAM unexpectedly.
+  static Future<bool> write(String key, String value) async {
     if (_forceFallback) {
       _testFallbackMemory[key] = value;
-      return;
+      return true;
     }
     try {
       await _storage.write(key: key, value: value);
+      _testFallbackMemory.remove(key);
+      return true;
     } on MissingPluginException {
       _testFallbackMemory[key] = value;
+      debugPrint(
+        '[SecureSecretStore] plugin unavailable; keeping "$key" in RAM only.',
+      );
+      return false;
     } on UnsupportedError {
       _testFallbackMemory[key] = value;
+      debugPrint(
+        '[SecureSecretStore] unsupported environment; keeping "$key" in RAM only.',
+      );
+      return false;
+    } on PlatformException catch (error) {
+      _testFallbackMemory[key] = value;
+      debugPrint('[SecureSecretStore] write failed for "$key": $error');
+      return false;
     }
   }
 
@@ -67,12 +89,15 @@ class SecureSecretStore {
       _testFallbackMemory.remove(key);
     } on UnsupportedError {
       _testFallbackMemory.remove(key);
+    } on PlatformException catch (error) {
+      debugPrint('[SecureSecretStore] delete failed for "$key": $error');
     }
+    _testFallbackMemory.remove(key);
   }
 
   /// Reads [key] from encrypted storage; if absent, checks legacy plaintext
   /// `SharedPreferences`, migrates it into encrypted storage, and removes the
-  /// plaintext entry so secrets no longer linger unencrypted.
+  /// plaintext entry ONLY if persistent migration succeeded.
   static Future<String?> readWithLegacyMigration(
     String key, {
     SharedPreferences? prefs,
@@ -84,8 +109,10 @@ class SecureSecretStore {
     final store = prefs ?? await SharedPreferences.getInstance();
     final legacy = store.getString(key);
     if (legacy != null && legacy.isNotEmpty) {
-      await write(key, legacy);
-      await store.remove(key);
+      final persisted = await write(key, legacy);
+      if (persisted) {
+        await store.remove(key);
+      }
       return legacy;
     }
     return null;

@@ -166,7 +166,7 @@
   "shortcutBranch": "Nhánh – Rẽ nhánh từ prompt cuối",
   "shortcutCompress": "Nén – Nén ngữ cảnh",
   "shortcutExport": "Xuất – Xuất hội thoại JSON",
-  "shortcutStats": "Thống kê – Phân tích model & P/P",
+  "shortcutStats": "Thống kê – Phân tích model",
   "shortcutSkills": "Skills – Quản lý skills",
   "modelCooldownRemaining": "{model}: còn {seconds} giây",
   "oldConversationTitle": "Cuộc trò chuyện mới",

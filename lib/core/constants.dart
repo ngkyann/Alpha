@@ -3,6 +3,8 @@
 /// ===========================================
 library;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import '../models/ai_generation_config.dart';
 import 'app_version.dart';
 
@@ -47,12 +49,68 @@ class PreferenceKeys {
 
   static const String appThemeMode = 'app_theme_mode';
   static const String appFontScale = 'alpha_font_scale_v1';
+  static const String appIconPack = 'alpha_icon_pack_v1';
+  static const String seasonalEffectsEnabled = 'alpha_seasonal_effects_v1';
 
   static const String atlVersion = 'atl_version';
   static const String atlRules = 'atl_rules';
   static const String atlAutoUpdateEnabled = 'alpha_atl_auto_update_v1';
 
   static const String appLanguage = 'app_language';
+  static const String storageQuotaGb = 'alpha_storage_quota_gb_v1';
+  static const String internalPluginStates = 'alpha_internal_plugins_state_v1';
+  static const String moduleLinks = 'alpha_module_links_v1';
+  static const String typingSpeedCps = 'alpha_typing_speed_cps_v1';
+  static const String topicRetitleCounts = 'alpha_topic_retitle_counts_v1';
+  static const String personalProfileData = 'alpha_personal_profile_v1';
+  static const String personalGreetingEnabled = 'alpha_personal_greeting_v1';
+  static const String usePersonalProfileInChat =
+      'alpha_use_profile_in_chat_v1';
+}
+
+/// ===========================================
+/// STORAGE & ARCHIVE CONFIGURATION
+/// ===========================================
+
+class StorageConstants {
+  StorageConstants._();
+
+  static const String archiveExtension = '.alpha.zip';
+  static const String archiveSchemaVersion = 'alpha_storage_archive_v1';
+  static const int bytesPerGb = 1024 * 1024 * 1024;
+  static const double warningThresholdRatio = 0.85;
+
+  // Strict browser storage limits on Web.
+  static const int minQuotaGbWeb = 1;
+  static const int maxQuotaGbWeb = 5;
+  static const int defaultQuotaGbWeb = 1;
+
+  // Native desktop/mobile storage limits.
+  static const int minQuotaGbNative = 5;
+  static const int maxQuotaGbNative = 50;
+  static const int defaultQuotaGbNative = 10;
+
+  static int minQuotaGb({bool? isWebOverride}) {
+    return (isWebOverride ?? kIsWeb) ? minQuotaGbWeb : minQuotaGbNative;
+  }
+
+  static int maxQuotaGb({bool? isWebOverride}) {
+    return (isWebOverride ?? kIsWeb) ? maxQuotaGbWeb : maxQuotaGbNative;
+  }
+
+  static int defaultQuotaGb({bool? isWebOverride}) {
+    return (isWebOverride ?? kIsWeb)
+        ? defaultQuotaGbWeb
+        : defaultQuotaGbNative;
+  }
+
+  static int clampQuotaGb(int gb, {bool? isWebOverride}) {
+    final minGb = minQuotaGb(isWebOverride: isWebOverride);
+    final maxGb = maxQuotaGb(isWebOverride: isWebOverride);
+    if (gb < minGb) return minGb;
+    if (gb > maxGb) return maxGb;
+    return gb;
+  }
 }
 
 /// ===========================================

@@ -62,7 +62,8 @@ class ContextCompressionService {
     final boundaryId = conversation?.compressedUpToMessageId;
     if (boundaryId == null || boundaryId.isEmpty) return messages;
     final idx = messages.indexWhere((m) => m.id == boundaryId);
-    if (idx < 0 || idx >= messages.length - 1) return messages;
+    if (idx < 0) return messages;
+    if (idx >= messages.length - 1) return const [];
     return messages.sublist(idx + 1);
   }
 
@@ -91,6 +92,9 @@ class ContextCompressionService {
     var userPromptCount = 0;
     for (final msg in activeSlice) {
       totalChars += msg.content.length;
+      for (final att in msg.attachments) {
+        totalChars += att.isImage ? 1024 : ((att.size ?? 0) ~/ 4).clamp(0, 80000);
+      }
       if (msg.role == ChatRole.user) {
         userPromptCount++;
       }
@@ -150,16 +154,28 @@ class ContextCompressionService {
     final messagesToSummarize = activeSlice.sublist(0, splitIndexInActive);
     final boundaryMessage = messagesToSummarize.last;
 
+    const maxSummaryChars = 12000;
+    const maxTranscriptChars = 48000;
+    String clipMiddle(String text, int maxLen) {
+      if (text.length <= maxLen) return text;
+      final headLen = (maxLen * 0.45).floor();
+      final tailLen = maxLen - headLen - 32;
+      return '${text.substring(0, headLen)}\n... [truncated] ...\n${text.substring(text.length - tailLen)}';
+    }
+
     final transcriptBuffer = StringBuffer();
     if (conversation.hasCompressedContext) {
-      transcriptBuffer.writeln(
-        'Previous summary:\n${conversation.contextSummary!.trim()}\n',
-      );
+      final prev = clipMiddle(conversation.contextSummary!.trim(), maxSummaryChars);
+      transcriptBuffer.writeln('Previous summary:\n$prev\n');
     }
     for (final m in messagesToSummarize) {
       final speaker = m.role == ChatRole.user ? 'User' : 'Assistant';
       transcriptBuffer.writeln('$speaker: ${m.content.trim()}');
     }
+    final boundedTranscript = clipMiddle(
+      transcriptBuffer.toString(),
+      maxTranscriptChars,
+    );
 
     String summaryText = '';
     if (aiSummarizer != null) {
@@ -167,7 +183,7 @@ class ContextCompressionService {
         final prompt = '''
 Tóm tắt ngắn gọn, súc tích toàn bộ ngữ cảnh hội thoại sau thành gạch đầu dòng các sự kiện, quyết định, mã nguồn/tên file, và yêu cầu quan trọng để AI tiếp tục trả lời chính xác mà không sót dữ kiện:
 
-${transcriptBuffer.toString()}
+$boundedTranscript
 ''';
         summaryText = (await aiSummarizer(prompt)).trim();
       } catch (_) {
@@ -204,7 +220,12 @@ ${transcriptBuffer.toString()}
     required List<ChatMessage> priorMessages,
     Future<String> Function(String prompt)? aiSummarizer,
   }) async {
-    final existing = source.contextSummary?.trim() ?? '';
+    const maxBranchSummaryChars = 2400;
+    const maxBranchTranscriptChars = 10000;
+    final rawExisting = source.contextSummary?.trim() ?? '';
+    final existing = rawExisting.length > maxBranchSummaryChars
+        ? rawExisting.substring(rawExisting.length - maxBranchSummaryChars)
+        : rawExisting;
     if (priorMessages.isEmpty) return existing;
 
     final transcriptBuffer = StringBuffer();
@@ -214,8 +235,16 @@ ${transcriptBuffer.toString()}
     for (final m in priorMessages) {
       final clean = m.content.trim();
       if (clean.isEmpty) continue;
+      final remaining = maxBranchTranscriptChars - transcriptBuffer.length;
+      if (remaining <= 64) {
+        transcriptBuffer.writeln('... [truncated]');
+        break;
+      }
       final speaker = m.role == ChatRole.user ? 'User' : 'Assistant';
-      transcriptBuffer.writeln('$speaker: $clean');
+      final body = clean.length > remaining - 24
+          ? '${clean.substring(0, remaining - 24)}...'
+          : clean;
+      transcriptBuffer.writeln('$speaker: $body');
     }
 
     if (aiSummarizer != null && transcriptBuffer.isNotEmpty) {
@@ -253,9 +282,15 @@ ${transcriptBuffer.toString()}
     String? previousSummary,
     required List<ChatMessage> messages,
   }) {
+    const maxPrevChars = 6000;
     final bullets = <String>[];
     if (previousSummary != null && previousSummary.trim().isNotEmpty) {
-      bullets.add(previousSummary.trim());
+      final prev = previousSummary.trim();
+      bullets.add(
+        prev.length > maxPrevChars
+            ? prev.substring(prev.length - maxPrevChars)
+            : prev,
+      );
     }
     for (final msg in messages) {
       final clean = msg.content.replaceAll(RegExp(r'\s+'), ' ').trim();

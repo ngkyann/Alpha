@@ -104,7 +104,10 @@ void main() {
       await tester.pumpWidget(buildTestApp(child: const ChatScreen()));
       await tester.pumpAndSettle();
 
-      expect(find.text('How can Alpha help you today?'), findsOneWidget);
+      final greeting = tester.widget<Text>(
+        find.byKey(const ValueKey('lobby-greeting-title')),
+      );
+      expect((greeting.data ?? '').trim(), isNotEmpty);
       expect(find.text('Add API Key'), findsWidgets);
     }
 

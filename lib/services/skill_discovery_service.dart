@@ -425,7 +425,10 @@ tags: ["testing", "quality"]
         : (fallbackName ?? 'github-skill');
     final slug = AiSkill.slugify(fallbackName ?? repoName);
     final desc = (fallbackDescription ?? 'Imported from GitHub README ($repoName)')
-        .replaceAll('"', "'")
+        .replaceAll('\\', '\\\\')
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ')
+        .replaceAll('"', '\\"')
         .trim();
     final clipped = readme.length > 6000
         ? '${readme.substring(0, 6000)}\n\n...(truncated)'

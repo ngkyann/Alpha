@@ -60,20 +60,32 @@ class _RouteCandidate {
   final ApiKeyAccount account;
   final String modelId;
   final bool supportsVision;
+  final bool isFree;
 
   const _RouteCandidate({
     required this.account,
     required this.modelId,
     required this.supportsVision,
+    this.isFree = false,
   });
 
   String get pairKey => '${account.id}::$modelId';
+}
+
+/// Internal mutable outcome shared between [_raceFreeCandidates] and [_sendViaPool].
+class _FreeRaceState {
+  bool wonOrEmptyCompleted = false;
+  int failedPreChunk = 0;
+  bool anyAllowsFallback = false;
+  String? lastFailureLabel;
+  Object? lastRawError;
 }
 
 /// Multi-provider, multi-key rotation manager supporting Auto, Manual, and Offline AI.
 class AiRotationManager implements AiClient {
   static const Duration defaultPairCooldown = Duration(minutes: 1);
   static const Duration defaultAuthCooldown = Duration(minutes: 10);
+  static const int maxParallelFreeRace = 3;
 
   final List<ApiKeyAccount> accounts;
   final List<AvailableAiModel> discoveredModels;
@@ -89,6 +101,7 @@ class AiRotationManager implements AiClient {
   final PromptIntent? currentIntent;
   final KeyTierPreference tierPreference;
   final bool preferPaidSlot;
+  final bool enableParallelFreeRace;
   final AiRouteClientBuilder? clientBuilder;
   final DateTime Function() _now;
 
@@ -120,6 +133,7 @@ class AiRotationManager implements AiClient {
     this.currentIntent,
     this.tierPreference = KeyTierPreference.autoBySensitivity,
     this.preferPaidSlot = false,
+    this.enableParallelFreeRace = true,
     this.clientBuilder,
     DateTime Function()? clock,
   }) : _now = clock ?? DateTime.now {
@@ -258,6 +272,7 @@ class AiRotationManager implements AiClient {
               account: account,
               modelId: model.name,
               supportsVision: model.supportsVision,
+              isFree: model.isFree,
             ),
           );
         }
@@ -265,6 +280,7 @@ class AiRotationManager implements AiClient {
       }
 
       // 2. Fallback to custom/curated defaults if discovery hasn't populated yet.
+      // Treat unknown pricing as non-free so Slot 1 Paid keys never race.
       final fallbackIds = account.customModelIds.isNotEmpty
           ? account.customModelIds
           : account.preset.fallbackModels;
@@ -280,6 +296,7 @@ class AiRotationManager implements AiClient {
             account: account,
             modelId: modelId,
             supportsVision: true,
+            isFree: false,
           ),
         );
       }
@@ -432,6 +449,14 @@ class AiRotationManager implements AiClient {
       }
     }
 
+    // Respect Manual key-tier restriction strictly so Slot 1/2 cannot bleed across.
+    if (tierPreference == KeyTierPreference.preferPaid) {
+      matchingAccounts = matchingAccounts.where((a) => a.isPaidSlot).toList();
+    } else if (tierPreference == KeyTierPreference.preferGeneralFree) {
+      matchingAccounts =
+          matchingAccounts.where((a) => a.isGeneralSlot).toList();
+    }
+
     if (strategy == RotationStrategy.roundRobin && matchingAccounts.length > 1) {
       final start = _roundRobinCursor % matchingAccounts.length;
       _roundRobinCursor = (_roundRobinCursor + 1) % matchingAccounts.length;
@@ -457,11 +482,13 @@ class AiRotationManager implements AiClient {
           )
           .toList();
       final supportsVision = meta.isEmpty ? true : meta.first.supportsVision;
+      final isFree = meta.isEmpty ? false : meta.first.isFree;
       candidates.add(
         _RouteCandidate(
           account: account,
           modelId: normalizedForAccount,
           supportsVision: supportsVision,
+          isFree: isFree,
         ),
       );
     }
@@ -504,26 +531,36 @@ class AiRotationManager implements AiClient {
     required bool isManual,
   }) async* {
     if (!isManual && !ApiKeyPoolService.hasAutoEligibleApiKey(enabledAccounts)) {
+      activeRoute.value = null;
       throw const AiProviderException(
         kind: AiErrorKind.authInvalid,
         message: 'Chế độ Auto yêu cầu ít nhất 1 API Key trong Cài đặt.',
       );
     }
+    final parsedManual = isManual
+        ? ProviderRegistry.parseManualModelInput(
+            manualModel ?? '',
+            preferredProviderId: manualProviderId,
+          )
+        : null;
+    final effectiveManualProviderId = parsedManual?.providerId;
     if (isManual &&
-        manualProviderId != null &&
-        manualProviderId!.isNotEmpty &&
+        effectiveManualProviderId != null &&
+        effectiveManualProviderId.isNotEmpty &&
         !ApiKeyPoolService.hasProviderConfigured(
           enabledAccounts,
-          manualProviderId!,
+          effectiveManualProviderId,
         )) {
-      final name = ProviderRegistry.byId(manualProviderId!).displayName;
+      activeRoute.value = null;
+      final name = ProviderRegistry.byId(effectiveManualProviderId).displayName;
       throw AiProviderException(
         kind: AiErrorKind.authInvalid,
-        providerId: manualProviderId,
+        providerId: effectiveManualProviderId,
         message: 'Nhà cung cấp $name yêu cầu ít nhất 1 API Key được cấu hình.',
       );
     }
     if (enabledAccounts.isEmpty) {
+      activeRoute.value = null;
       throw StateError('Chưa có API Key nào được bật trong Cài đặt.');
     }
 
@@ -536,6 +573,21 @@ class AiRotationManager implements AiClient {
         : _buildAutoCandidates();
 
     if (candidates.isEmpty) {
+      activeRoute.value = null;
+      if (isManual && tierPreference == KeyTierPreference.preferPaid) {
+        throw const AiProviderException(
+          kind: AiErrorKind.authInvalid,
+          message:
+              'Chưa có API Key trả phí trong Ngăn 2 (Paid Only) cho nhà cung cấp này. Hãy thêm key vào Ngăn 2 hoặc chuyển sang Auto.',
+        );
+      }
+      if (isManual && tierPreference == KeyTierPreference.preferGeneralFree) {
+        throw const AiProviderException(
+          kind: AiErrorKind.authInvalid,
+          message:
+              'Chưa có API Key trong Ngăn 1 (Free/General) cho nhà cung cấp này. Hãy thêm key vào Ngăn 1 hoặc chuyển sang Auto.',
+        );
+      }
       throw StateError(
         'Tất cả API Key / Model phù hợp đang trong thời gian cooldown hoặc không khả dụng.',
       );
@@ -543,13 +595,70 @@ class AiRotationManager implements AiClient {
 
     final errors = <String>[];
     String? previousFailureLabel;
-    final totalInputChars = messages.fold<int>(
-      0,
-      (sum, m) => sum + m.content.length,
-    );
+    Object? lastRawError;
+    final totalInputChars =
+        (systemPrompt?.length ?? 0) +
+        messages.fold<int>(0, (sum, m) {
+          final attChars = m.attachments.fold<int>(
+            0,
+            (aSum, a) => aSum + (a.isImage ? 1024 : ((a.size ?? 0) ~/ 4).clamp(0, 80000)),
+          );
+          return sum + m.content.length + attChars;
+        });
 
+    // Hedged parallel racing strictly for verified-Free models on distinct
+    // General (Slot 1) accounts in Auto mode. Never races Paid keys (Slot 1
+    // Paid or Slot 2), unknown-price models, duplicate accounts, or Manual mode.
+    final racedPairs = <String>{};
+    if (!isManual &&
+        !_wantPaidSlot &&
+        enableParallelFreeRace &&
+        candidates.length >= 2 &&
+        candidates.first.account.isGeneralSlot &&
+        candidates.first.isFree) {
+      final racers = <_RouteCandidate>[];
+      final seenRacerAccounts = <String>{};
+      for (final candidate in candidates) {
+        if (!candidate.account.isGeneralSlot || !candidate.isFree) continue;
+        if (!seenRacerAccounts.add(candidate.account.id)) continue;
+        racers.add(candidate);
+        if (racers.length >= maxParallelFreeRace) break;
+      }
+      if (racers.length >= 2) {
+        racedPairs.addAll(racers.map((r) => r.pairKey));
+        final raceState = _FreeRaceState();
+        yield* _raceFreeCandidates(
+          racers,
+          messages,
+          systemPrompt: systemPrompt,
+          generationConfig: generationConfig,
+          totalInputChars: totalInputChars,
+          errors: errors,
+          state: raceState,
+        );
+        if (raceState.wonOrEmptyCompleted) return;
+        previousFailureLabel = raceState.lastFailureLabel;
+        lastRawError = raceState.lastRawError;
+        final hasRemaining = candidates.any(
+          (c) => !racedPairs.contains(c.pairKey),
+        );
+        if ((raceState.failedPreChunk > 0 && !raceState.anyAllowsFallback) ||
+            !hasRemaining) {
+          activeRoute.value = null;
+          if (lastRawError != null) throw lastRawError;
+          throw Exception('Tất cả route AI đều thất bại:\n${errors.join('\n')}');
+        }
+      }
+    }
+
+    var attemptCount = racedPairs.length;
     for (var i = 0; i < candidates.length; i++) {
       final candidate = candidates[i];
+      if (racedPairs.contains(candidate.pairKey)) continue;
+      attemptCount++;
+      final isLastAttempt = !candidates
+          .skip(i + 1)
+          .any((c) => !racedPairs.contains(c.pairKey));
       final adaptiveTimeout = AiConstants.resolveFirstChunkTimeout(
         modelId: candidate.modelId,
         providerId: candidate.account.providerId,
@@ -572,9 +681,9 @@ class AiRotationManager implements AiClient {
           keyId: candidate.account.id,
           keyLabel: candidate.account.label,
           keySlot: candidate.account.tierSlot,
-          didFallback: i > 0,
+          didFallback: attemptCount > 1,
           fallbackReason: previousFailureLabel,
-          attemptNumber: i + 1,
+          attemptNumber: attemptCount,
         );
 
         await for (final chunk in client.sendStream(
@@ -620,6 +729,7 @@ class AiRotationManager implements AiClient {
         }
         return;
       } catch (rawError) {
+        lastRawError = rawError;
         final classified = AiErrorClassifier.classify(
           rawError,
           providerId: candidate.account.providerId,
@@ -664,7 +774,8 @@ class AiRotationManager implements AiClient {
           _pairCooldowns[candidate.pairKey] = _now().add(wait);
         }
 
-        if (!classified.allowsFallback || i == candidates.length - 1) {
+        if (!classified.allowsFallback || isLastAttempt) {
+          activeRoute.value = null;
           rethrow;
         }
 
@@ -673,7 +784,312 @@ class AiRotationManager implements AiClient {
       }
     }
 
+    activeRoute.value = null;
+    if (lastRawError != null) {
+      throw lastRawError;
+    }
     throw Exception('Tất cả route AI đều thất bại:\n${errors.join('\n')}');
+  }
+
+  Stream<String> _raceFreeCandidates(
+    List<_RouteCandidate> racers,
+    List<ChatMessage> messages, {
+    String? systemPrompt,
+    AiGenerationConfig? generationConfig,
+    required int totalInputChars,
+    required List<String> errors,
+    required _FreeRaceState state,
+  }) {
+    final controller = StreamController<String>();
+    final subscriptions = List<StreamSubscription<String>?>.filled(
+      racers.length,
+      null,
+    );
+    final stopwatches = List<Stopwatch>.generate(
+      racers.length,
+      (_) => Stopwatch()..start(),
+    );
+
+    int? winnerIndex;
+    int? winnerFirstChunkMs;
+    var winnerOutputChars = 0;
+    var finishedPreChunk = 0;
+    var emptySuccessCount = 0;
+    var allCancelled = false;
+    final preChunkSettled = List<bool>.filled(racers.length, false);
+
+    final detachedCancels = <Future<void>>[];
+
+    void cancelOtherRacers(int keepIndex) {
+      for (var j = 0; j < subscriptions.length; j++) {
+        if (j == keepIndex) continue;
+        final sub = subscriptions[j];
+        subscriptions[j] = null;
+        if (sub != null) {
+          detachedCancels.add(sub.cancel());
+        }
+      }
+    }
+
+    Future<void> cancelAllRacers() async {
+      allCancelled = true;
+      final pending = <Future<void>>[...detachedCancels];
+      detachedCancels.clear();
+      for (var j = 0; j < subscriptions.length; j++) {
+        final sub = subscriptions[j];
+        subscriptions[j] = null;
+        if (sub != null) {
+          pending.add(sub.cancel());
+        }
+      }
+      if (pending.isNotEmpty) {
+        await Future.wait(pending);
+      }
+    }
+
+    void finishIfAllPreChunkDone() {
+      if (winnerIndex != null || finishedPreChunk < racers.length) return;
+      if (emptySuccessCount > 0 && errors.isEmpty) {
+        state.wonOrEmptyCompleted = true;
+      }
+      if (!controller.isClosed) {
+        unawaited(controller.close());
+      }
+    }
+
+    controller.onCancel = cancelAllRacers;
+
+    for (var idx = 0; idx < racers.length; idx++) {
+      final racerIdx = idx;
+      final candidate = racers[racerIdx];
+      final adaptiveTimeout = AiConstants.resolveFirstChunkTimeout(
+        modelId: candidate.modelId,
+        providerId: candidate.account.providerId,
+        generationConfig: generationConfig,
+      );
+      final client = _createClient(
+        candidate,
+        firstChunkTimeout: adaptiveTimeout,
+      );
+
+      if (racerIdx == 0) {
+        activeRoute.value = AiRouteInfo(
+          providerId: candidate.account.providerId,
+          providerName: candidate.account.preset.displayName,
+          modelId: candidate.modelId,
+          keyId: candidate.account.id,
+          keyLabel: candidate.account.label,
+          keySlot: candidate.account.tierSlot,
+          didFallback: false,
+          attemptNumber: 1,
+        );
+      }
+
+      Stream<String> stream;
+      try {
+        stream = client.sendStream(
+          messages,
+          systemPrompt: systemPrompt,
+          generationConfig: generationConfig,
+        );
+      } catch (rawError) {
+        final classified = AiErrorClassifier.classify(
+          rawError,
+          providerId: candidate.account.providerId,
+          modelId: candidate.modelId,
+          keyId: candidate.account.id,
+        );
+        _recordFailedCandidate(
+          candidate: candidate,
+          classified: classified,
+          totalLatencyMs: stopwatches[racerIdx].elapsedMilliseconds,
+          totalInputChars: totalInputChars,
+          errors: errors,
+        );
+        state.lastRawError = rawError;
+        state.lastFailureLabel =
+            '${candidate.account.label} • ${candidate.modelId}';
+        if (classified.allowsFallback) state.anyAllowsFallback = true;
+        if (!preChunkSettled[racerIdx]) {
+          preChunkSettled[racerIdx] = true;
+          finishedPreChunk++;
+          state.failedPreChunk++;
+        }
+        continue;
+      }
+
+      subscriptions[racerIdx] = stream.listen(
+        (chunk) {
+          if (allCancelled || chunk.isEmpty) return;
+          if (winnerIndex == null) {
+            winnerIndex = racerIdx;
+            preChunkSettled[racerIdx] = true;
+            state.wonOrEmptyCompleted = true;
+            winnerFirstChunkMs = stopwatches[racerIdx].elapsedMilliseconds;
+            winnerOutputChars = chunk.length;
+            activeRoute.value = AiRouteInfo(
+              providerId: candidate.account.providerId,
+              providerName: candidate.account.preset.displayName,
+              modelId: candidate.modelId,
+              keyId: candidate.account.id,
+              keyLabel: candidate.account.label,
+              keySlot: candidate.account.tierSlot,
+              didFallback: state.failedPreChunk > 0,
+              fallbackReason: state.failedPreChunk > 0
+                  ? state.lastFailureLabel
+                  : null,
+              attemptNumber: state.failedPreChunk + 1,
+            );
+            cancelOtherRacers(racerIdx);
+            if (!controller.isClosed) {
+              controller.add(chunk);
+            }
+            return;
+          }
+          if (winnerIndex == racerIdx && !controller.isClosed) {
+            winnerOutputChars += chunk.length;
+            controller.add(chunk);
+          }
+        },
+        onError: (Object rawError, StackTrace stackTrace) {
+          subscriptions[racerIdx] = null;
+          if (allCancelled) return;
+          if (winnerIndex == racerIdx) {
+            final classified = AiErrorClassifier.classify(
+              rawError,
+              providerId: candidate.account.providerId,
+              modelId: candidate.modelId,
+              keyId: candidate.account.id,
+            );
+            unawaited(
+              modelStatsService?.recordAttempt(
+                    providerId: candidate.account.providerId,
+                    modelId: candidate.modelId,
+                    success: false,
+                    wasRateLimited: classified.kind == AiErrorKind.rateLimited,
+                    totalLatencyMs: stopwatches[racerIdx].elapsedMilliseconds,
+                    inputChars: totalInputChars,
+                    intent: currentIntent,
+                  ) ??
+                  Future<void>.value(),
+            );
+            if (!controller.isClosed) {
+              controller.addError(rawError, stackTrace);
+              unawaited(controller.close());
+            }
+            return;
+          }
+          if (winnerIndex != null || preChunkSettled[racerIdx]) return;
+          preChunkSettled[racerIdx] = true;
+
+          final classified = AiErrorClassifier.classify(
+            rawError,
+            providerId: candidate.account.providerId,
+            modelId: candidate.modelId,
+            keyId: candidate.account.id,
+          );
+          _recordFailedCandidate(
+            candidate: candidate,
+            classified: classified,
+            totalLatencyMs: stopwatches[racerIdx].elapsedMilliseconds,
+            totalInputChars: totalInputChars,
+            errors: errors,
+          );
+          state.lastRawError = rawError;
+          state.lastFailureLabel =
+              '${candidate.account.label} • ${candidate.modelId}';
+          if (classified.allowsFallback) state.anyAllowsFallback = true;
+          finishedPreChunk++;
+          state.failedPreChunk++;
+          finishIfAllPreChunkDone();
+        },
+        onDone: () {
+          subscriptions[racerIdx] = null;
+          if (allCancelled) return;
+          if (winnerIndex == racerIdx) {
+            _pairCooldowns.remove(candidate.pairKey);
+            _keyCooldowns.remove(candidate.account.id);
+            _keyErrors.remove(candidate.account.id);
+            unawaited(_savePreferredPair(candidate.pairKey));
+            unawaited(
+              modelDiscovery?.recordRuntimeStatus(
+                    candidate.account,
+                    candidate.modelId,
+                    ModelStatus.available,
+                  ) ??
+                  Future<void>.value(),
+            );
+            unawaited(
+              modelStatsService?.recordAttempt(
+                    providerId: candidate.account.providerId,
+                    modelId: candidate.modelId,
+                    success: true,
+                    firstChunkMs: winnerFirstChunkMs,
+                    totalLatencyMs: stopwatches[racerIdx].elapsedMilliseconds,
+                    inputChars: totalInputChars,
+                    outputChars: winnerOutputChars,
+                    intent: currentIntent,
+                  ) ??
+                  Future<void>.value(),
+            );
+            if (!controller.isClosed) {
+              unawaited(controller.close());
+            }
+            return;
+          }
+          if (winnerIndex != null || preChunkSettled[racerIdx]) return;
+          preChunkSettled[racerIdx] = true;
+          emptySuccessCount++;
+          finishedPreChunk++;
+          finishIfAllPreChunkDone();
+        },
+        cancelOnError: true,
+      );
+    }
+
+    finishIfAllPreChunkDone();
+    return controller.stream;
+  }
+
+  void _recordFailedCandidate({
+    required _RouteCandidate candidate,
+    required AiProviderException classified,
+    required int totalLatencyMs,
+    required int totalInputChars,
+    required List<String> errors,
+  }) {
+    errors.add(
+      '${candidate.account.label} (${candidate.modelId}): ${classified.message}',
+    );
+    unawaited(
+      modelStatsService?.recordAttempt(
+            providerId: candidate.account.providerId,
+            modelId: candidate.modelId,
+            success: false,
+            wasRateLimited: classified.kind == AiErrorKind.rateLimited,
+            totalLatencyMs: totalLatencyMs,
+            inputChars: totalInputChars,
+            intent: currentIntent,
+          ) ??
+          Future<void>.value(),
+    );
+    if (classified.marksModelUnavailable) {
+      _unavailablePairs.add(candidate.pairKey);
+      unawaited(
+        modelDiscovery?.recordRuntimeStatus(
+              candidate.account,
+              candidate.modelId,
+              ModelStatus.unavailable,
+            ) ??
+            Future<void>.value(),
+      );
+    } else if (classified.disablesWholeKey) {
+      _keyCooldowns[candidate.account.id] = _now().add(defaultAuthCooldown);
+      _keyErrors[candidate.account.id] = classified;
+    } else if (classified.coolsDownPair) {
+      final wait = classified.retryAfter ?? defaultPairCooldown;
+      _pairCooldowns[candidate.pairKey] = _now().add(wait);
+    }
   }
 
   Stream<String> _sendOffline(
@@ -691,12 +1107,12 @@ class AiRotationManager implements AiClient {
       );
     }
 
-    activeRoute.value = const AiRouteInfo(
+    activeRoute.value = AiRouteInfo(
       providerId: 'local',
       providerName: 'Local AI',
-      modelId: LocalAiConstants.modelName,
+      modelId: service.activeModelName,
       keyId: 'local',
-      keyLabel: LocalAiConstants.modelName,
+      keyLabel: service.activeModelName,
     );
 
     final prompt = StringBuffer();

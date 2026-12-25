@@ -93,10 +93,11 @@ class Conversation {
   bool canExtendOn(DateTime now) {
     if (!isTemporary) return false;
     if (lastExtendedAt == null) return true;
-    final last = DateTime.fromMillisecondsSinceEpoch(lastExtendedAt!);
-    return last.year != now.year ||
-        last.month != now.month ||
-        last.day != now.day;
+    final last = DateTime.fromMillisecondsSinceEpoch(lastExtendedAt!).toLocal();
+    final localNow = now.toLocal();
+    return last.year != localNow.year ||
+        last.month != localNow.month ||
+        last.day != localNow.day;
   }
 
   factory Conversation.fromMap(Map<String, dynamic> map) {

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme_manager.dart';
 import '../models/chat_message.dart';
 import '../services/ai_exceptions.dart';
 import '../services/prompt_version_engine.dart';
+import 'alpha_icons.dart';
+import 'alpha_signature_icons.dart';
 
 enum _AbCompareMode { simultaneous, diff }
 
@@ -33,6 +36,8 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
   int _rightVersion = 2;
   _AbCompareMode _mode = _AbCompareMode.simultaneous;
   _AbCompareScope _scope = _AbCompareScope.fullThread;
+  String? _cachedDiffKey;
+  ({List<DiffToken> left, List<DiffToken> right})? _cachedDiff;
 
   @override
   void initState() {
@@ -80,8 +85,10 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
       orElse: () => ChatMessage(role: ChatRole.user, content: ''),
     );
     final preview = sample.content.trim().replaceAll('\n', ' ');
-    final short = preview.length > 26 ? '${preview.substring(0, 26)}…' : preview;
-    final prefix = isVi ? 'Prompt #${idx + 1}' : 'Prompt #${idx + 1}';
+    final short = preview.characters.length > 26
+        ? '${preview.characters.take(26)}…'
+        : preview;
+    final prefix = 'Prompt #${idx + 1}';
     return short.isEmpty ? prefix : '$prefix: $short';
   }
 
@@ -96,8 +103,10 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
     List<DiffToken> tokens,
     bool isRight,
   ) {
-    final colors = Theme.of(context).colorScheme;
-    final addBg = Colors.green.withValues(alpha: 0.25);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final statusColors = theme.extension<AppStatusColors>();
+    final addBg = (statusColors?.success ?? Colors.green).withValues(alpha: 0.25);
     final removeBg = colors.error.withValues(alpha: 0.22);
 
     return SelectableText.rich(
@@ -239,29 +248,51 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
 
     final gid = _selectedGroupId!;
     final versions = _versionsForGroup(gid);
+    if (versions.isEmpty) {
+      return AlertDialog(
+        title: Text(isVi ? 'So sánh A/B' : 'A/B Comparison'),
+        content: Text(
+          isVi
+              ? 'Chưa có phiên bản prompt nào để so sánh.'
+              : 'No prompt versions available to compare yet.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(isVi ? 'Đóng' : 'Close'),
+          ),
+        ],
+      );
+    }
     final total = versions.length;
+    final safeLeft = versions.contains(_leftVersion)
+        ? _leftVersion
+        : versions.first;
+    final safeRight = versions.contains(_rightVersion)
+        ? _rightVersion
+        : (versions.length > 1 ? versions.last : versions.first);
 
     final leftMessages = _scope == _AbCompareScope.fullThread
         ? PromptVersionEngine.threadForVersion(
             widget.allMessages,
             groupId: gid,
-            versionIndex: _leftVersion,
+            versionIndex: safeLeft,
           )
         : PromptVersionEngine.singlePromptTurnForVersion(
             widget.allMessages,
             groupId: gid,
-            versionIndex: _leftVersion,
+            versionIndex: safeLeft,
           );
     final rightMessages = _scope == _AbCompareScope.fullThread
         ? PromptVersionEngine.threadForVersion(
             widget.allMessages,
             groupId: gid,
-            versionIndex: _rightVersion,
+            versionIndex: safeRight,
           )
         : PromptVersionEngine.singlePromptTurnForVersion(
             widget.allMessages,
             groupId: gid,
-            versionIndex: _rightVersion,
+            versionIndex: safeRight,
           );
 
     String serializeThread(List<ChatMessage> list) => list
@@ -271,16 +302,22 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
         )
         .join('\n\n');
 
-    final diff = _mode == _AbCompareMode.diff
-        ? PromptVersionEngine.computeWordDiff(
-            serializeThread(leftMessages),
-            serializeThread(rightMessages),
-          )
-        : null;
+    ({List<DiffToken> left, List<DiffToken> right})? diff;
+    if (_mode == _AbCompareMode.diff) {
+      final leftText = serializeThread(leftMessages);
+      final rightText = serializeThread(rightMessages);
+      final cacheKey =
+          '$gid|$safeLeft|$safeRight|${_scope.name}|$isVi|${leftText.length}|${rightText.length}|${leftText.hashCode}|${rightText.hashCode}';
+      if (_cachedDiffKey != cacheKey || _cachedDiff == null) {
+        _cachedDiffKey = cacheKey;
+        _cachedDiff = PromptVersionEngine.computeWordDiff(leftText, rightText);
+      }
+      diff = _cachedDiff;
+    }
 
     final leftColumn = _buildThreadColumn(
       context,
-      header: '$_leftVersion/$total',
+      header: '$safeLeft/$total',
       messages: leftMessages,
       isVi: isVi,
       diffTokens: diff?.left,
@@ -288,13 +325,13 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
       onUse: widget.onActivateVersion == null
           ? null
           : () {
-              widget.onActivateVersion!(gid, _leftVersion);
+              widget.onActivateVersion!(gid, safeLeft);
               Navigator.pop(context);
             },
     );
     final rightColumn = _buildThreadColumn(
       context,
-      header: '$_rightVersion/$total',
+      header: '$safeRight/$total',
       messages: rightMessages,
       isVi: isVi,
       diffTokens: diff?.right,
@@ -302,12 +339,17 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
       onUse: widget.onActivateVersion == null
           ? null
           : () {
-              widget.onActivateVersion!(gid, _rightVersion);
+              widget.onActivateVersion!(gid, safeRight);
               Navigator.pop(context);
             },
     );
 
+    final narrow = MediaQuery.sizeOf(context).width < 460;
     return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: narrow ? 12 : 40,
+        vertical: narrow ? 16 : 24,
+      ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 960, maxHeight: 740),
         child: Padding(
@@ -317,8 +359,7 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
             children: [
               Row(
                 children: [
-                  Icon(
-                    Icons.compare_arrows_rounded,
+                  AlphaSignatureIcon.abCompare(
                     color: theme.colorScheme.primary,
                   ),
                   const SizedBox(width: 8),
@@ -333,7 +374,7 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
                   IconButton(
                     tooltip: isVi ? 'Đóng' : 'Close',
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const AlphaIcon(AlphaIcons.close),
                   ),
                 ],
               ),
@@ -388,29 +429,36 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   if (_groupIds.length > 1)
-                    DropdownButton<String>(
-                      value: gid,
-                      items: [
-                        for (var i = 0; i < _groupIds.length; i++)
-                          DropdownMenuItem(
-                            value: _groupIds[i],
-                            child: Text(_groupLabel(_groupIds[i], i, isVi)),
-                          ),
-                      ],
-                      onChanged: (next) {
-                        if (next == null) return;
-                        setState(() {
-                          _selectedGroupId = next;
-                          _syncVersionsForGroup(next);
-                        });
-                      },
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 280),
+                      child: DropdownButton<String>(
+                        isExpanded: true,
+                        value: gid,
+                        items: [
+                          for (var i = 0; i < _groupIds.length; i++)
+                            DropdownMenuItem(
+                              value: _groupIds[i],
+                              child: Text(
+                                _groupLabel(_groupIds[i], i, isVi),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (next) {
+                          if (next == null) return;
+                          setState(() {
+                            _selectedGroupId = next;
+                            _syncVersionsForGroup(next);
+                          });
+                        },
+                      ),
                     ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('A: ', style: theme.textTheme.labelMedium),
                       DropdownButton<int>(
-                        value: _leftVersion,
+                        value: safeLeft,
                         items: [
                           for (final v in versions)
                             DropdownMenuItem(
@@ -429,7 +477,7 @@ class _AbComparisonDialogState extends State<AbComparisonDialog> {
                     children: [
                       Text('B: ', style: theme.textTheme.labelMedium),
                       DropdownButton<int>(
-                        value: _rightVersion,
+                        value: safeRight,
                         items: [
                           for (final v in versions)
                             DropdownMenuItem(

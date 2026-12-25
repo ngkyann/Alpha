@@ -36,25 +36,32 @@ class DocxExtractor {
 
       final result = <String>[];
 
-      // Duyệt các phần tử trực tiếp để giữ thứ tự
-      // giữa đoạn văn và bảng.
-      for (final child in body.children.whereType<XmlElement>()) {
-        switch (child.name.local) {
-          case 'p':
-            final paragraph = _extractParagraph(child);
-
-            if (paragraph.isNotEmpty) {
-              result.add(paragraph);
-            }
-
-          case 'tbl':
-            final table = _extractTable(child);
-
-            if (table.isNotEmpty) {
-              result.add(table);
-            }
+      // Duyệt đệ quy các phần tử để giữ thứ tự giữa đoạn văn, bảng, và content controls (w:sdt).
+      void collectContainer(XmlElement container) {
+        for (final child in container.children.whereType<XmlElement>()) {
+          switch (child.name.local) {
+            case 'p':
+              final paragraph = _extractParagraph(child);
+              if (paragraph.isNotEmpty) {
+                result.add(paragraph);
+              }
+            case 'tbl':
+              final table = _extractTable(child);
+              if (table.isNotEmpty) {
+                result.add(table);
+              }
+            case 'sdt':
+              final sdtContent = XmlUtils.childElements(child, 'sdtContent');
+              for (final content in sdtContent) {
+                collectContainer(content);
+              }
+            case 'txbxContent':
+              collectContainer(child);
+          }
         }
       }
+
+      collectContainer(body);
 
       return result.join('\n\n').trim();
     } on DocxExtractionException {

@@ -18,6 +18,7 @@ import '../services/api_key_pool_service.dart';
 import '../services/app_command_palette.dart';
 import '../services/keyboard_shortcuts_service.dart';
 import '../services/settings_service.dart';
+import 'alpha_icons.dart';
 
 /// Opens the app-wide Command Palette overlay (`Ctrl + K`).
 Future<void> showCommandPaletteDialog(BuildContext context) async {
@@ -31,7 +32,9 @@ Future<void> showCommandPaletteDialog(BuildContext context) async {
       barrierDismissible: true,
       barrierLabel: 'Dismiss command palette',
       barrierColor: Colors.black54,
-      transitionDuration: const Duration(milliseconds: 140),
+      transitionDuration: MediaQuery.maybeDisableAnimationsOf(context) == true
+          ? Duration.zero
+          : const Duration(milliseconds: 140),
       pageBuilder: (dialogContext, _, _) => const _CommandPaletteModal(),
       transitionBuilder: (dialogContext, animation, _, child) {
         final curved = CurvedAnimation(
@@ -57,7 +60,7 @@ enum _PaletteItemKind { setting, page, action, conversation, help }
 class _PaletteEntry {
   final String id;
   final _PaletteItemKind kind;
-  final IconData icon;
+  final AlphaGlyph icon;
   final String title;
   final String subtitle;
   final List<String> keywords;
@@ -101,6 +104,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
   bool _loading = true;
   bool _showHelp = false;
   int _selectedIndex = 0;
+  String _lastQuery = '';
 
   Map<String, String> _shortcuts = KeyboardShortcutsService.defaultMap();
   bool _autoRecall = true;
@@ -158,6 +162,8 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
 
   void _onQueryChanged() {
     final q = _queryController.text.trim();
+    if (q == _lastQuery) return;
+    _lastQuery = q;
     if (_showHelp && q.isNotEmpty && q != '?' && q.toLowerCase() != 'help') {
       setState(() {
         _showHelp = false;
@@ -295,7 +301,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-auto-recall',
         kind: _PaletteItemKind.setting,
-        icon: Icons.psychology_alt_outlined,
+        icon: AlphaIcons.reasoning,
         title: 'Auto-Recall',
         subtitle: isVi
             ? 'Tự nạp ngữ cảnh & bộ nhớ liên quan khi gửi/gọi lại prompt'
@@ -321,7 +327,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-auto-branch',
         kind: _PaletteItemKind.setting,
-        icon: Icons.call_split_rounded,
+        icon: AlphaIcons.branch,
         title: 'Auto-Branch',
         subtitle: isVi
             ? 'Tạo nhánh mới khi sửa/gọi lại prompt thay vì ghi đè'
@@ -346,7 +352,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-concise-prompt',
         kind: _PaletteItemKind.setting,
-        icon: Icons.short_text_rounded,
+        icon: AlphaIcons.shortText,
         title: isVi ? 'System prompt ngắn gọn' : 'Concise System Prompt',
         subtitle: isVi
             ? 'Gửi chỉ dẫn hệ thống rút gọn để tiết kiệm token'
@@ -371,7 +377,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-free-only',
         kind: _PaletteItemKind.setting,
-        icon: Icons.money_off_rounded,
+        icon: AlphaIcons.moneyOff,
         title: isVi ? 'Chỉ model miễn phí' : 'Free Models Only',
         subtitle: isVi
             ? 'Lọc chỉ dùng các model miễn phí trong danh sách'
@@ -396,7 +402,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-ai-mode',
         kind: _PaletteItemKind.setting,
-        icon: Icons.tune_rounded,
+        icon: AlphaIcons.controls,
         title: isVi ? 'Chế độ AI' : 'AI Mode',
         subtitle: kIsWeb
             ? (isVi ? 'Tự động • Thủ công' : 'Auto • Manual')
@@ -426,11 +432,11 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-theme',
         kind: _PaletteItemKind.setting,
-        icon: Icons.palette_outlined,
+        icon: AlphaIcons.palette,
         title: isVi ? 'Giao diện (Theme)' : 'Theme',
         subtitle: isVi
-            ? 'Hệ thống • Sáng • Tối • Xám'
-            : 'System • Light • Dark • Gray',
+            ? 'Hệ thống • Sáng • Tối • Xám • 4 mùa'
+            : 'System • Light • Dark • Gray • Seasonal',
         keywords: const [
           'theme',
           'appearance',
@@ -438,11 +444,16 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
           'light',
           'dark',
           'gray',
+          'seasonal',
+          '4 mua',
+          'winter',
+          'snow',
           'giao dien',
           'sang',
           'toi',
           'xam',
           'he thong',
+          'tuyet',
         ],
         closeOnInvoke: false,
         trailingBuilder: (_) => _MiniChoiceRow<AppThemeMode>(
@@ -452,6 +463,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
             (AppThemeMode.light, isVi ? 'Sáng' : 'Light'),
             (AppThemeMode.dark, isVi ? 'Tối' : 'Dark'),
             (AppThemeMode.gray, isVi ? 'Xám' : 'Gray'),
+      (AppThemeMode.seasonal, isVi ? '4 mùa' : 'Seasonal'),
           ],
           onSelect: (m) async {
             await _themeManager.setTheme(m);
@@ -463,7 +475,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-language',
         kind: _PaletteItemKind.setting,
-        icon: Icons.language_rounded,
+        icon: AlphaIcons.language,
         title: isVi ? 'Ngôn ngữ' : 'Language',
         subtitle: isVi ? 'Tiếng Việt • English' : 'Vietnamese • English',
         keywords: const [
@@ -493,7 +505,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-key-tier',
         kind: _PaletteItemKind.setting,
-        icon: Icons.layers_outlined,
+        icon: AlphaIcons.layers,
         title: isVi ? 'Điều phối 2 ngăn key' : 'Key Tier Routing',
         subtitle: isVi
             ? 'Tự phân • Ngăn 1 • Chỉ Paid'
@@ -522,7 +534,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'setting-rotation',
         kind: _PaletteItemKind.setting,
-        icon: Icons.sync_rounded,
+        icon: AlphaIcons.sync,
         title: isVi ? 'Chiến lược xoay key' : 'Rotation Strategy',
         subtitle: isVi
             ? 'Fallback • Xoay đều • Ưu tiên'
@@ -553,7 +565,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-chat',
         kind: _PaletteItemKind.page,
-        icon: Icons.chat_bubble_outline_rounded,
+        icon: AlphaIcons.chatBubble,
         title: isVi ? 'Trang chính (Chat)' : 'Chat Home',
         subtitle: isVi
             ? 'Quay lại màn hình trò chuyện chính'
@@ -564,7 +576,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-settings-keys',
         kind: _PaletteItemKind.page,
-        icon: Icons.vpn_key_outlined,
+        icon: AlphaIcons.key,
         title: isVi ? 'Cài đặt → API key' : 'Settings → API Keys',
         subtitle: isVi
             ? 'Quản lý nhà cung cấp, thêm/xóa & kiểm tra key'
@@ -575,7 +587,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-settings-ai',
         kind: _PaletteItemKind.page,
-        icon: Icons.auto_awesome_outlined,
+        icon: AlphaIcons.sparkles,
         title: isVi ? 'Cài đặt → AI & bộ nhớ' : 'Settings → AI & Memory',
         subtitle: isVi
             ? 'Auto-Recall, Auto-Branch, bộ nhớ dài hạn & điều phối'
@@ -586,7 +598,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-settings-shortcuts',
         kind: _PaletteItemKind.page,
-        icon: Icons.keyboard_alt_outlined,
+        icon: AlphaIcons.keyboard,
         title: isVi ? 'Cài đặt → Lệnh tắt & phím tắt' : 'Settings → Shortcuts',
         subtitle: isVi
             ? 'Tùy chỉnh lệnh prompt /... và tổ hợp phím tắt'
@@ -597,18 +609,30 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-settings-theme',
         kind: _PaletteItemKind.page,
-        icon: Icons.palette_outlined,
-        title: isVi ? 'Cài đặt → Giao diện & JSON' : 'Settings → Theme & Data',
+        icon: AlphaIcons.palette,
+        title: isVi ? 'Cài đặt → Giao diện' : 'Settings → Theme',
         subtitle: isVi
-            ? 'Theme, cỡ chữ, ngôn ngữ và sao lưu JSON'
-            : 'Theme, text size, language, and JSON backup',
-        keywords: const ['settings', 'cai dat', 'theme', 'giao dien', 'font', 'json', 'data', 'backup'],
+            ? 'Theme, 4 mùa, bộ icon, cỡ chữ và ngôn ngữ'
+            : 'Theme, seasonal, icon packs, text size, and language',
+        keywords: const [
+          'settings',
+          'cai dat',
+          'theme',
+          'giao dien',
+          'seasonal',
+          '4 mua',
+          'winter',
+          'snow',
+          'tuyet',
+          'icon',
+          'font',
+        ],
         onInvoke: () => _openPage(const SettingsScreen(initialCategoryIndex: 3)),
       ),
       _PaletteEntry(
         id: 'page-settings-policies',
         kind: _PaletteItemKind.page,
-        icon: Icons.policy_outlined,
+        icon: AlphaIcons.policy,
         title: isVi ? 'Cài đặt → Chính sách' : 'Settings → Policies',
         subtitle: isVi
             ? 'Phiên bản ATL, quyền riêng tư và điều khoản'
@@ -619,8 +643,8 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-stats',
         kind: _PaletteItemKind.page,
-        icon: Icons.analytics_outlined,
-        title: isVi ? 'Thống kê model & P/P' : 'Model Analytics & P/P',
+        icon: AlphaIcons.analytics,
+        title: isVi ? 'Thống kê model' : 'Model Analytics',
         subtitle: isVi
             ? 'Bảng xếp hạng hiệu năng & điểm P/P của model'
             : 'Model performance and P/P score rankings',
@@ -631,7 +655,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-skills',
         kind: _PaletteItemKind.page,
-        icon: Icons.extension_outlined,
+        icon: AlphaIcons.plugin,
         title: isVi ? 'Skills & Memory' : 'Skills & Memory',
         subtitle: isVi
             ? 'Quản lý kỹ năng SKILL.md, tìm kiếm & tải thêm'
@@ -643,7 +667,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'page-api-bridge',
         kind: _PaletteItemKind.page,
-        icon: Icons.hub_outlined,
+        icon: AlphaIcons.hub,
         title: isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
         subtitle: isVi
             ? 'HTTP server chuẩn OpenAI nội bộ (127.0.0.1:11480)'
@@ -656,7 +680,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
       _PaletteEntry(
         id: 'help-directory',
         kind: _PaletteItemKind.help,
-        icon: Icons.help_outline_rounded,
+        icon: AlphaIcons.help,
         title: isVi
             ? 'Trợ giúp (Help) — Danh sách trang & hành động'
             : 'Help — Pages, Actions & Shortcuts Directory',
@@ -676,7 +700,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-new',
           kind: _PaletteItemKind.action,
-          icon: Icons.edit_square,
+          icon: AlphaIcons.newChat,
           title: isVi ? 'Cuộc trò chuyện mới' : 'New Conversation',
           subtitle: isVi
               ? 'Mở một cuộc trò chuyện trống mới'
@@ -688,7 +712,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-file',
           kind: _PaletteItemKind.action,
-          icon: Icons.upload_file_rounded,
+          icon: AlphaIcons.uploadFile,
           title: isVi ? 'Tải tệp lên (Upload)' : 'Upload File',
           subtitle: isVi
               ? 'Đính kèm tài liệu hoặc ảnh vào tin nhắn'
@@ -700,7 +724,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-search',
           kind: _PaletteItemKind.action,
-          icon: Icons.search_rounded,
+          icon: AlphaIcons.search,
           title: isVi ? 'Tìm tin nhắn' : 'Find Messages',
           subtitle: isVi
               ? 'Tìm kiếm trong cuộc trò chuyện hiện tại'
@@ -712,7 +736,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-branch',
           kind: _PaletteItemKind.action,
-          icon: Icons.fork_right_rounded,
+          icon: AlphaIcons.fork,
           title: isVi
               ? 'Rẽ nhánh từ prompt cuối cùng'
               : 'Branch from Last Prompt',
@@ -726,7 +750,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-compress',
           kind: _PaletteItemKind.action,
-          icon: Icons.compress_rounded,
+          icon: AlphaIcons.compress,
           title: isVi ? 'Nén ngữ cảnh' : 'Compress Context',
           subtitle: isVi
               ? 'Tóm tắt lịch sử để giải phóng cửa sổ ngữ cảnh'
@@ -738,7 +762,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-export',
           kind: _PaletteItemKind.action,
-          icon: Icons.file_download_outlined,
+          icon: AlphaIcons.fileDownload,
           title: isVi ? 'Xuất hội thoại JSON' : 'Export Conversation JSON',
           subtitle: isVi
               ? 'Lưu cuộc trò chuyện hiện tại ra file .json'
@@ -750,7 +774,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-import',
           kind: _PaletteItemKind.action,
-          icon: Icons.file_upload_outlined,
+          icon: AlphaIcons.fileUpload,
           title: isVi ? 'Nhập hội thoại JSON' : 'Import Conversation JSON',
           subtitle: isVi
               ? 'Khôi phục hội thoại từ file .json đã lưu'
@@ -761,7 +785,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-delete',
           kind: _PaletteItemKind.action,
-          icon: Icons.delete_outline_rounded,
+          icon: AlphaIcons.delete,
           title: isVi ? 'Xóa cuộc trò chuyện' : 'Delete Conversation',
           subtitle: isVi
               ? 'Xóa lịch sử cuộc trò chuyện hiện tại'
@@ -773,7 +797,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-sidebar',
           kind: _PaletteItemKind.action,
-          icon: Icons.view_sidebar_outlined,
+          icon: AlphaIcons.sidebar,
           title: isVi ? 'Đóng/mở thanh bên' : 'Toggle Sidebar',
           subtitle: isVi
               ? 'Ẩn hoặc hiện danh sách hội thoại'
@@ -785,7 +809,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'action-keymap',
           kind: _PaletteItemKind.action,
-          icon: Icons.keyboard_outlined,
+          icon: AlphaIcons.keyboard,
           title: l10n.keyboardShortcutsTitle,
           subtitle: isVi
               ? 'Xem toàn bộ phím tắt hiện tại'
@@ -801,7 +825,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         _PaletteEntry(
           id: 'conv-${conv.id}',
           kind: _PaletteItemKind.conversation,
-          icon: Icons.history_rounded,
+          icon: AlphaIcons.history,
           title: conv.title,
           subtitle: isVi ? 'Cuộc trò chuyện đã lưu' : 'Saved conversation',
           keywords: [conv.title, 'chat', 'conversation', 'hoi thoai'],
@@ -833,30 +857,45 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         .where((e) => _matches(e, query))
         .toList();
 
-    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+    if (!_showHelp && event.logicalKey == LogicalKeyboardKey.arrowDown) {
       if (filtered.isNotEmpty) {
-        setState(() => _selectedIndex = (_selectedIndex + 1) % filtered.length);
+        final next = (_selectedIndex + 1) % filtered.length;
+        setState(() => _selectedIndex = next);
+        if (_scrollController.hasClients) {
+          final target = (next * 56.0).clamp(
+            0.0,
+            _scrollController.position.maxScrollExtent,
+          );
+          _scrollController.jumpTo(target);
+        }
       }
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+    if (!_showHelp && event.logicalKey == LogicalKeyboardKey.arrowUp) {
       if (filtered.isNotEmpty) {
-        setState(
-          () => _selectedIndex =
-              (_selectedIndex - 1 + filtered.length) % filtered.length,
-        );
+        final prev = (_selectedIndex - 1 + filtered.length) % filtered.length;
+        setState(() => _selectedIndex = prev);
+        if (_scrollController.hasClients) {
+          final target = (prev * 56.0).clamp(
+            0.0,
+            _scrollController.position.maxScrollExtent,
+          );
+          _scrollController.jumpTo(target);
+        }
       }
       return KeyEventResult.handled;
     }
     if (event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      final helpRequested = query == '?' || query.toLowerCase() == 'help';
+      if (helpRequested) {
+        setState(() => _showHelp = true);
+        return KeyEventResult.handled;
+      }
       if (!_showHelp && filtered.isNotEmpty) {
         final idx = _selectedIndex.clamp(0, filtered.length - 1);
         final item = filtered[idx];
         item.onInvoke?.call();
-        if (!item.closeOnInvoke && item.onInvoke == null) {
-          return KeyEventResult.handled;
-        }
       }
       return KeyEventResult.handled;
     }
@@ -933,7 +972,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
           child: Row(
             children: [
-              Icon(Icons.menu_book_outlined, size: 18, color: scheme.primary),
+              AlphaIcon(AlphaIcons.book, size: 18, color: scheme.primary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -945,7 +984,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
               ),
               TextButton.icon(
                 onPressed: () => setState(() => _showHelp = false),
-                icon: const Icon(Icons.arrow_back_rounded, size: 16),
+                icon: const AlphaIcon(AlphaIcons.back, size: 16),
                 label: Text(isVi ? 'Quay lại tìm' : 'Back'),
               ),
             ],
@@ -1038,7 +1077,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
                   children: [
                     Row(
                       children: [
-                        Icon(
+                        AlphaIcon(
                           entry.icon,
                           size: 20,
                           color: selected
@@ -1084,7 +1123,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
                 )
               : Row(
                   children: [
-                    Icon(
+                    AlphaIcon(
                       entry.icon,
                       size: 20,
                       color:
@@ -1146,12 +1185,13 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         ? 0
         : _selectedIndex.clamp(0, filtered.length - 1);
 
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return SafeArea(
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640, maxHeight: 560),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 20),
+            padding: EdgeInsets.fromLTRB(14, 20, 14, 20 + bottomInset),
             child: Material(
               key: const ValueKey('command-palette-dialog'),
               color: scheme.surface,
@@ -1172,8 +1212,8 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
                       padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.search_rounded,
+                          AlphaIcon(
+                            AlphaIcons.search,
                             color: scheme.primary,
                             size: 22,
                           ),
@@ -1210,10 +1250,8 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
                                 }
                               });
                             },
-                            icon: Icon(
-                              helpRequested
-                                  ? Icons.help_rounded
-                                  : Icons.help_outline_rounded,
+                            icon: const AlphaIcon(
+                              AlphaIcons.help,
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -1240,8 +1278,8 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    Icons.search_off_rounded,
+                                  AlphaIcon(
+                                    AlphaIcons.searchOff,
                                     size: 36,
                                     color: scheme.onSurfaceVariant,
                                   ),
@@ -1258,8 +1296,8 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
                                   TextButton.icon(
                                     onPressed: () =>
                                         setState(() => _showHelp = true),
-                                    icon: const Icon(
-                                      Icons.help_outline_rounded,
+                                    icon: const AlphaIcon(
+                                      AlphaIcons.help,
                                       size: 16,
                                     ),
                                     label: Text(

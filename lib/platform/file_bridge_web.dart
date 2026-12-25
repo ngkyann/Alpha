@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../widgets/alpha_icons.dart';
 import 'web_attachment_store.dart';
 
 class PlatformFileStat {
@@ -34,14 +35,26 @@ abstract final class FileBridge {
     return WebAttachmentStore.get(path, inlineBase64: inlineBase64);
   }
 
+  static String sanitizeAttachmentId(String raw) {
+    final cleaned = raw.trim().replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    if (cleaned.isEmpty) return 'att';
+    return cleaned.length > 64 ? cleaned.substring(0, 64) : cleaned;
+  }
+
   static Future<String> storeManagedBytes({
     required Uint8List bytes,
     required String attachmentId,
     required String fileName,
   }) async {
+    final safeId = sanitizeAttachmentId(attachmentId);
     final safeName = _sanitizeFileName(fileName);
-    final virtualPath = 'web://attachments/${attachmentId}_$safeName';
-    WebAttachmentStore.put(virtualPath, bytes);
+    final virtualPath = 'web://attachments/${safeId}_$safeName';
+    final stored = WebAttachmentStore.put(virtualPath, bytes);
+    if (!stored && bytes.isNotEmpty) {
+      throw StateError(
+        'File exceeds the 64 MB browser in-memory attachment limit.',
+      );
+    }
     return virtualPath;
   }
 
@@ -73,7 +86,7 @@ abstract final class FileBridge {
               StateError('No image data available on Web.'),
               null,
             ) ??
-            const Icon(Icons.broken_image_outlined),
+            const AlphaIcon(AlphaIcons.brokenImage),
       );
     }
     return Image.memory(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/agent_tool_service.dart';
+import 'alpha_icons.dart';
 
 /// Mandatory security confirmation card shown before Alpha saves any skill
 /// downloaded by the agent tool loop into SQLite (prevents prompt injection).
@@ -15,8 +16,8 @@ Future<bool> showSkillInstallConfirmDialog(
     builder: (ctx) => AlertDialog(
       title: Row(
         children: [
-          Icon(
-            Icons.security_rounded,
+          AlphaIcon(
+            AlphaIcons.shieldCheck,
             color: Theme.of(ctx).colorScheme.primary,
           ),
           const SizedBox(width: 8),
@@ -102,7 +103,7 @@ Future<bool> showSkillInstallConfirmDialog(
         FilledButton.icon(
           key: const ValueKey('skill-confirm-install'),
           onPressed: () => Navigator.of(ctx).pop(true),
-          icon: const Icon(Icons.download_done_rounded, size: 18),
+          icon: const AlphaIcon(AlphaIcons.downloadDone, size: 18),
           label: Text(isVi ? 'Cài đặt skill' : 'Install Skill'),
         ),
       ],

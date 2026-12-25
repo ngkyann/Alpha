@@ -7,18 +7,44 @@ import 'package:flutter/material.dart';
 import '../models/ai_skill.dart';
 import '../services/skill_discovery_service.dart';
 import '../services/skill_service.dart';
+import '../widgets/alpha_icons.dart';
+import 'module/links_tab.dart';
+import 'module/plugins_tab.dart';
 
-/// `SKILL.md` Manager and Skill Auto-Finder.
+/// Unified Module hub (`Skills` / `Plugins` / `Link`).
+///
+/// Keeps the class name `SkillsHubScreen` for route & shortcut compatibility
+/// while surfacing Alpha's 3-tab Module workspace.
 class SkillsHubScreen extends StatefulWidget {
-  const SkillsHubScreen({super.key});
+  final bool embedded;
+  final VoidCallback? onClose;
+  final int initialTabIndex;
+  final VoidCallback? onAtlUpdated;
+  final VoidCallback? onPluginsChanged;
+  final VoidCallback? onOpenApiGateway;
+  final VoidCallback? onOpenWakeWordSettings;
+
+  const SkillsHubScreen({
+    super.key,
+    this.embedded = false,
+    this.onClose,
+    this.initialTabIndex = 0,
+    this.onAtlUpdated,
+    this.onPluginsChanged,
+    this.onOpenApiGateway,
+    this.onOpenWakeWordSettings,
+  });
 
   @override
   State<SkillsHubScreen> createState() => _SkillsHubScreenState();
 }
 
 class _SkillsHubScreenState extends State<SkillsHubScreen>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabController;
+    with TickerProviderStateMixin {
+  late final TabController _moduleTabController;
+  late final TabController _skillsSubTabController;
+  final _linksTabKey = GlobalKey<ModuleLinksTabState>();
+
   final _skillService = SkillService();
   final _discoveryService = SkillDiscoveryService();
 
@@ -31,26 +57,43 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
   bool _loading = true;
   bool _searching = false;
   bool _installingUrl = false;
+  final Set<String> _installingSlugs = {};
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _moduleTabController = TabController(
+      length: 3,
+      initialIndex: widget.initialTabIndex.clamp(0, 2),
+      vsync: this,
+    )..addListener(_onModuleTabChanged);
+    _skillsSubTabController = TabController(length: 2, vsync: this);
     _loadAll();
+  }
+
+  void _onModuleTabChanged() {
+    if (!_moduleTabController.indexIsChanging && mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
-    _tabController.dispose();
+    _moduleTabController.removeListener(_onModuleTabChanged);
+    _moduleTabController.dispose();
+    _skillsSubTabController.dispose();
     _searchController.dispose();
     _urlController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadAll() async {
-    setState(() => _loading = true);
+  int _loadAllSeq = 0;
+
+  Future<void> _loadAll({bool showSpinner = true}) async {
+    final seq = ++_loadAllSeq;
+    if (showSpinner && mounted) setState(() => _loading = true);
     final skills = await _skillService.loadSkills();
-    if (!mounted) return;
+    if (!mounted || seq != _loadAllSeq) return;
     setState(() {
       _installed = skills;
       _loading = false;
@@ -63,12 +106,19 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
       final hits = await _discoveryService.searchSkills(_searchController.text);
       if (!mounted) return;
       setState(() => _searchResults = hits);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
     } finally {
       if (mounted) setState(() => _searching = false);
     }
   }
 
   Future<void> _installCandidate(RemoteSkillCandidate candidate) async {
+    if (!_installingSlugs.add(candidate.slug)) return;
+    if (mounted) setState(() {});
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
     try {
       final raw = await _discoveryService.fetchCandidateMarkdown(candidate);
@@ -77,7 +127,7 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
         fallbackSlug: candidate.slug,
         sourceUrl: candidate.rawSkillUrl,
       );
-      await _loadAll();
+      await _loadAll(showSpinner: false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -93,6 +143,9 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('$error')),
       );
+    } finally {
+      _installingSlugs.remove(candidate.slug);
+      if (mounted) setState(() {});
     }
   }
 
@@ -104,7 +157,7 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
       final raw = await _discoveryService.fetchSkillMarkdownFromUrl(url);
       final skill = await _skillService.installFromMarkdown(raw, sourceUrl: url);
       _urlController.clear();
-      await _loadAll();
+      await _loadAll(showSpinner: false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Installed ${skill.name}')),
@@ -121,51 +174,20 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
 
   Future<void> _createCustomSkill() async {
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
-    final controller = TextEditingController(
-      text: '''---
-name: my-custom-skill
-description: Describe when Alpha should activate this skill.
-triggers: ["my-trigger", "keyword"]
-tags: ["custom"]
----
-# Instructions
-1. Follow these steps whenever triggered.
-''',
-    );
-
-    final saved = await showDialog<bool>(
+    final raw = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(isVi ? 'Tạo hoặc dán SKILL.md' : 'Create SKILL.md'),
-        content: SizedBox(
-          width: 560,
-          child: TextField(
-            controller: controller,
-            minLines: 10,
-            maxLines: 16,
-            decoration: const InputDecoration(
-              hintText: 'YAML frontmatter + Markdown',
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(isVi ? 'Hủy' : 'Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(isVi ? 'Lưu skill' : 'Save Skill'),
-          ),
-        ],
-      ),
+      builder: (_) => _CreateSkillDialog(isVi: isVi),
     );
-
-    if (saved == true && controller.text.trim().isNotEmpty) {
-      await _skillService.installFromMarkdown(controller.text);
-      await _loadAll();
+    if (raw == null || raw.trim().isEmpty || !mounted) return;
+    try {
+      await _skillService.installFromMarkdown(raw);
+      await _loadAll(showSpinner: false);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$e')),
+      );
     }
-    controller.dispose();
   }
 
   Future<void> _exportAllSkills() async {
@@ -244,7 +266,7 @@ tags: ["custom"]
         content,
         fileName: file.name,
       );
-      await _loadAll();
+      await _loadAll(showSpinner: false);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -287,51 +309,135 @@ tags: ["custom"]
   @override
   Widget build(BuildContext context) {
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final tabIdx = _moduleTabController.index;
+
     return Scaffold(
+      key: widget.embedded ? const ValueKey('embedded-module-pane') : null,
       appBar: AppBar(
-        title: const Text('Skills'),
+        leading: widget.embedded && widget.onClose != null
+            ? IconButton(
+                key: const ValueKey('embedded-module-back-btn'),
+                tooltip: isVi ? 'Quay lại trò chuyện' : 'Back to Chat',
+                icon: const AlphaIcon(AlphaIcons.back),
+                onPressed: widget.onClose,
+              )
+            : null,
+        title: const Text('Module'),
+        elevation: 0,
+        scrolledUnderElevation: 0,
         actions: [
-          IconButton(
-            key: const ValueKey('skills-import-btn'),
-            tooltip: isVi ? 'Nhập skills (.md / .json)' : 'Import Skills',
-            onPressed: _importSkillsFile,
-            icon: const Icon(Icons.file_upload_outlined),
-          ),
-          IconButton(
-            key: const ValueKey('skills-export-btn'),
-            tooltip: isVi ? 'Xuất tất cả skills (.json)' : 'Export All Skills',
-            onPressed: _installed.isEmpty ? null : _exportAllSkills,
-            icon: const Icon(Icons.file_download_outlined),
-          ),
-          IconButton(
-            tooltip: isVi ? 'Tạo SKILL.md mới' : 'Create SKILL.md',
-            onPressed: _createCustomSkill,
-            icon: const Icon(Icons.add_circle_outline_rounded),
-          ),
+          if (tabIdx == 0) ...[
+            IconButton(
+              key: const ValueKey('skills-import-btn'),
+              tooltip: isVi ? 'Nhập skills (.md / .json)' : 'Import Skills',
+              onPressed: _importSkillsFile,
+              icon: const AlphaIcon(AlphaIcons.fileUpload),
+            ),
+            IconButton(
+              key: const ValueKey('skills-export-btn'),
+              tooltip: isVi ? 'Xuất tất cả skills (.json)' : 'Export All Skills',
+              onPressed: _installed.isEmpty ? null : _exportAllSkills,
+              icon: const AlphaIcon(AlphaIcons.fileDownload),
+            ),
+            IconButton(
+              tooltip: isVi ? 'Tạo SKILL.md mới' : 'Create SKILL.md',
+              onPressed: _createCustomSkill,
+              icon: const AlphaIcon(AlphaIcons.addCircle),
+            ),
+          ] else if (tabIdx == 2) ...[
+            IconButton(
+              tooltip: isVi ? 'Thêm liên kết' : 'Add link',
+              onPressed: () => _linksTabKey.currentState?.openAddDialog(),
+              icon: const AlphaIcon(AlphaIcons.addCircle),
+            ),
+          ],
         ],
         bottom: TabBar(
-          controller: _tabController,
-          tabs: [
-            Tab(text: isVi ? 'Đã cài (${_installed.length})' : 'Installed (${_installed.length})'),
-            Tab(text: isVi ? 'Khám phá skills' : 'Find Skills'),
+          controller: _moduleTabController,
+          tabs: const [
+            Tab(
+              key: ValueKey('module-tab-skills'),
+              icon: AlphaIcon(AlphaIcons.sparkles, size: 17),
+              text: 'Skills',
+            ),
+            Tab(
+              key: ValueKey('module-tab-plugins'),
+              icon: AlphaIcon(AlphaIcons.plugin, size: 17),
+              text: 'Plugins',
+            ),
+            Tab(
+              key: ValueKey('module-tab-link'),
+              icon: AlphaIcon(AlphaIcons.link, size: 17),
+              text: 'Link',
+            ),
           ],
         ),
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 940),
-                child: TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildInstalledTab(isVi),
-                    _buildFindTab(isVi),
-                  ],
-                ),
+      body: TabBarView(
+        controller: _moduleTabController,
+        children: [
+          _buildSkillsTab(isVi),
+          ModulePluginsTab(
+            onAtlUpdated: widget.onAtlUpdated,
+            onPluginsChanged: widget.onPluginsChanged,
+            onOpenApiGateway: widget.onOpenApiGateway,
+            onOpenWakeWordSettings: widget.onOpenWakeWordSettings,
+          ),
+          ModuleLinksTab(key: _linksTabKey),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSkillsTab(bool isVi) {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.6)),
+            ),
+          ),
+          child: Align(
+            alignment: Alignment.center,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 940),
+              child: TabBar(
+                controller: _skillsSubTabController,
+                isScrollable: false,
+                tabs: [
+                  Tab(
+                    text: isVi
+                        ? 'Đã cài (${_installed.length})'
+                        : 'Installed (${_installed.length})',
+                  ),
+                  Tab(text: isVi ? 'Khám phá skills' : 'Find Skills'),
+                ],
               ),
             ),
+          ),
+        ),
+        Expanded(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 940),
+              child: TabBarView(
+                controller: _skillsSubTabController,
+                children: [
+                  _buildInstalledTab(isVi),
+                  _buildFindTab(isVi),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -382,7 +488,10 @@ tags: ["custom"]
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               Text(
                                 _displaySkillTitle(skill, isVi),
@@ -391,7 +500,6 @@ tags: ["custom"]
                                   fontSize: 15,
                                 ),
                               ),
-                              const SizedBox(width: 8),
                               Chip(
                                 label: Text(
                                   _displaySkillCommand(skill),
@@ -413,41 +521,43 @@ tags: ["custom"]
                       value: skill.enabled,
                       onChanged: (v) async {
                         await _skillService.setSkillEnabled(skill.slug, v);
-                        await _loadAll();
+                        await _loadAll(showSpinner: false);
                       },
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilterChip(
                       label: Text(isVi ? 'Tự kích hoạt' : 'Auto-activate'),
                       selected: skill.autoActivate,
                       onSelected: (v) async {
                         await _skillService.setSkillAutoActivate(skill.slug, v);
-                        await _loadAll();
+                        await _loadAll(showSpinner: false);
                       },
                     ),
-                    const Spacer(),
                     IconButton(
                       tooltip: isVi ? 'Xuất .md' : 'Export .md',
                       onPressed: () => _exportSingleSkill(skill),
-                      icon: const Icon(Icons.file_download_outlined, size: 18),
+                      icon: const AlphaIcon(AlphaIcons.fileDownload, size: 18),
                     ),
                     TextButton.icon(
                       onPressed: () => _viewSkillSource(skill),
-                      icon: const Icon(Icons.description_outlined, size: 16),
+                      icon: const AlphaIcon(AlphaIcons.fileText, size: 16),
                       label: const Text('SKILL.md'),
                     ),
                     if (!skill.isBuiltIn)
                       IconButton(
                         onPressed: () async {
                           await _skillService.deleteSkill(skill.slug);
-                          await _loadAll();
+                          await _loadAll(showSpinner: false);
                         },
-                        icon: Icon(
-                          Icons.delete_outline,
+                        icon: AlphaIcon(
+                          AlphaIcons.delete,
                           color: Theme.of(context).colorScheme.error,
                         ),
                       ),
@@ -490,7 +600,7 @@ tags: ["custom"]
                           hintText: isVi
                               ? 'VD: spec-kit, memory, flutter...'
                               : 'e.g. spec-kit, memory, flutter...',
-                          prefixIcon: const Icon(Icons.search_rounded),
+                          prefixIcon: const AlphaIcon(AlphaIcons.search),
                         ),
                       ),
                     ),
@@ -518,7 +628,7 @@ tags: ["custom"]
                           hintText: isVi
                               ? 'Hoặc dán link GitHub repo / raw SKILL.md...'
                               : 'Or paste a GitHub repo / raw SKILL.md URL...',
-                          prefixIcon: const Icon(Icons.link_rounded),
+                          prefixIcon: const AlphaIcon(AlphaIcons.link),
                         ),
                       ),
                     ),
@@ -563,13 +673,79 @@ tags: ["custom"]
               trailing: installedSlugs.contains(candidate.slug)
                   ? Chip(label: Text(isVi ? 'Đã cài' : 'Installed'))
                   : FilledButton.tonal(
-                      onPressed: () => _installCandidate(candidate),
-                      child: Text(isVi ? 'Tải & cài' : 'Install'),
+                      onPressed: _installingSlugs.contains(candidate.slug)
+                          ? null
+                          : () => _installCandidate(candidate),
+                      child: _installingSlugs.contains(candidate.slug)
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(isVi ? 'Tải & cài' : 'Install'),
                     ),
             ),
           ),
           const SizedBox(height: 8),
         ],
+      ],
+    );
+  }
+}
+
+class _CreateSkillDialog extends StatefulWidget {
+  final bool isVi;
+  const _CreateSkillDialog({required this.isVi});
+
+  @override
+  State<_CreateSkillDialog> createState() => _CreateSkillDialogState();
+}
+
+class _CreateSkillDialogState extends State<_CreateSkillDialog> {
+  final _controller = TextEditingController(
+    text: '''---
+name: my-custom-skill
+description: Describe when Alpha should activate this skill.
+triggers: ["my-trigger", "keyword"]
+tags: ["custom"]
+---
+# Instructions
+1. Follow these steps whenever triggered.
+''',
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.isVi ? 'Tạo hoặc dán SKILL.md' : 'Create SKILL.md'),
+      content: SingleChildScrollView(
+        child: SizedBox(
+          width: 560,
+          child: TextField(
+            controller: _controller,
+            minLines: 10,
+            maxLines: 16,
+            decoration: const InputDecoration(
+              hintText: 'YAML frontmatter + Markdown',
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.isVi ? 'Hủy' : 'Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text(widget.isVi ? 'Lưu skill' : 'Save Skill'),
+        ),
       ],
     );
   }

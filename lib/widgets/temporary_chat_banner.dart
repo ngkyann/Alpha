@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/conversation.dart';
+import 'alpha_icons.dart';
 import 'animated_hourglass_icon.dart';
 
 /// Compact status banner for active or pending 24h temporary conversations.
@@ -108,10 +109,10 @@ class TemporaryChatBanner extends StatelessWidget {
                     foregroundColor: accentColor,
                   ),
                   onPressed: canExtend ? onExtendOneDay : null,
-                  icon: Icon(
+                  icon: AlphaIcon(
                     canExtend
-                        ? Icons.more_time_rounded
-                        : Icons.check_rounded,
+                        ? AlphaIcons.moreTime
+                        : AlphaIcons.check,
                     size: 15,
                   ),
                   label: Text(
@@ -128,7 +129,7 @@ class TemporaryChatBanner extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                   ),
                   onPressed: onConvertPermanent,
-                  icon: const Icon(Icons.all_inclusive_rounded, size: 15),
+                  icon: const AlphaIcon(AlphaIcons.infinity, size: 15),
                   label: Text(
                     isVi ? 'Giữ vĩnh viễn' : 'Keep permanently',
                     style: const TextStyle(fontSize: 12),

@@ -145,6 +145,11 @@ class ModelPpEvaluation {
 
 /// Evaluates Price/Performance (P/P) based on prompt intent, capabilities, cost, and telemetry.
 abstract final class PpScoreCalculator {
+  static bool _hasToken(String lower, String token) {
+    final escaped = RegExp.escape(token);
+    return RegExp('(^|[-_/:.\\s])$escaped(\$|[-_/:.\\s])').hasMatch(lower);
+  }
+
   static ModelCostTier inferCostTier(AvailableAiModel model) {
     if (model.isFree ||
         model.providerId == ProviderRegistry.ollamaId ||
@@ -153,21 +158,21 @@ abstract final class PpScoreCalculator {
     }
 
     final lower = model.name.toLowerCase();
-    if (lower.contains('flash-lite') ||
-        lower.contains('8b') ||
-        lower.contains('mini') ||
-        lower.contains('nano') ||
-        lower.contains('haiku') ||
-        lower.contains('small')) {
+    if (_hasToken(lower, 'flash-lite') ||
+        _hasToken(lower, '8b') ||
+        _hasToken(lower, 'mini') ||
+        _hasToken(lower, 'nano') ||
+        _hasToken(lower, 'haiku') ||
+        _hasToken(lower, 'small')) {
       return ModelCostTier.low;
     }
 
-    if (lower.contains('opus') ||
-        lower.contains('o1-pro') ||
-        lower.contains('o3-pro') ||
-        lower.contains('gpt-4.5') ||
-        lower.contains('ultra') ||
-        (lower.contains('pro') && !lower.contains('flash'))) {
+    if (_hasToken(lower, 'opus') ||
+        _hasToken(lower, 'o1-pro') ||
+        _hasToken(lower, 'o3-pro') ||
+        _hasToken(lower, 'gpt-4.5') ||
+        _hasToken(lower, 'ultra') ||
+        (_hasToken(lower, 'pro') && !_hasToken(lower, 'flash'))) {
       return ModelCostTier.high;
     }
 
@@ -218,22 +223,22 @@ abstract final class PpScoreCalculator {
     // 2. Intent capability match.
     switch (intent) {
       case PromptIntent.coding:
-        if (lower.contains('coder') ||
+        if (_hasToken(lower, 'coder') ||
             lower.contains('deepseek') ||
             lower.contains('claude') ||
             lower.contains('gpt-4') ||
-            lower.contains('2.5') ||
-            lower.contains('3') ||
+            lower.contains('gpt-5') ||
+            RegExp(r'gemini-(2\.5|3)([.-]|$)').hasMatch(lower) ||
             lower.contains('qwen')) {
           perf += 18;
           reasons.add('Coding');
         }
       case PromptIntent.reasoning:
         if (model.supportsReasoning ||
-            lower.contains('pro') ||
+            _hasToken(lower, 'pro') ||
             lower.contains('sonnet') ||
-            lower.contains('opus') ||
-            lower.contains('r1') ||
+            _hasToken(lower, 'opus') ||
+            _hasToken(lower, 'r1') ||
             lower.contains('reasoner')) {
           perf += 22;
           reasons.add('Reasoning');
@@ -250,9 +255,10 @@ abstract final class PpScoreCalculator {
           perf -= 15;
         }
       case PromptIntent.summarization:
-        if (lower.contains('flash') ||
-            lower.contains('mini') ||
-            lower.contains('haiku') ||
+        if (_hasToken(lower, 'flash') ||
+            _hasToken(lower, 'flash-lite') ||
+            _hasToken(lower, 'mini') ||
+            _hasToken(lower, 'haiku') ||
             lower.contains('deepseek')) {
           perf += 14;
           reasons.add('Fast summary');
@@ -260,22 +266,24 @@ abstract final class PpScoreCalculator {
       case PromptIntent.creative:
         if (lower.contains('claude') ||
             lower.contains('gpt-4') ||
+            lower.contains('gpt-5') ||
             lower.contains('gemini') ||
             lower.contains('grok')) {
           perf += 14;
           reasons.add('Creative');
         }
       case PromptIntent.vision:
-        if (model.supportsVision) {
+        if (!hasImageAttachments && model.supportsVision) {
           perf += 20;
           reasons.add('Vision');
         }
       case PromptIntent.quickChat:
-        if (lower.contains('lite') ||
-            lower.contains('flash') ||
-            lower.contains('mini') ||
-            lower.contains('instant') ||
-            lower.contains('8b')) {
+        if (_hasToken(lower, 'lite') ||
+            _hasToken(lower, 'flash') ||
+            _hasToken(lower, 'flash-lite') ||
+            _hasToken(lower, 'mini') ||
+            _hasToken(lower, 'instant') ||
+            _hasToken(lower, '8b')) {
           perf += 16;
           reasons.add('Fast');
         }

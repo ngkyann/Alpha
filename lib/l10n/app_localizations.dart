@@ -1097,7 +1097,7 @@ abstract class AppLocalizations {
   /// No description provided for @shortcutStats.
   ///
   /// In en, this message translates to:
-  /// **'Stats – Model Analytics & P/P'**
+  /// **'Stats – Model Analytics'**
   String get shortcutStats;
 
   /// No description provided for @shortcutSkills.

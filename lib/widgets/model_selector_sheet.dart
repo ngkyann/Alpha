@@ -10,16 +10,21 @@ import '../models/api_key_account.dart';
 import '../services/ai_manager.dart';
 import '../services/api_key_pool_service.dart';
 import '../services/model_discovery_service.dart';
+import 'alpha_icons.dart';
+import 'alpha_motion.dart';
+import 'alpha_signature_icons.dart';
 
 class ModelSelectionResult {
   final AiMode mode;
   final RotationStrategy strategy;
+  final KeyTierPreference tierPreference;
   final String? manualModel;
   final String? manualProviderId;
 
   const ModelSelectionResult({
     required this.mode,
     required this.strategy,
+    this.tierPreference = KeyTierPreference.autoBySensitivity,
     this.manualModel,
     this.manualProviderId,
   });
@@ -32,6 +37,7 @@ Future<ModelSelectionResult?> showModelSelectorHub(
   BuildContext context, {
   required AiMode currentMode,
   required RotationStrategy currentStrategy,
+  KeyTierPreference currentTierPreference = KeyTierPreference.autoBySensitivity,
   required String? currentManualModel,
   required String? currentManualProviderId,
   required List<ApiKeyAccount> accounts,
@@ -60,6 +66,7 @@ Future<ModelSelectionResult?> showModelSelectorHub(
           isBottomSheet: true,
           currentMode: currentMode,
           currentStrategy: currentStrategy,
+          currentTierPreference: currentTierPreference,
           currentManualModel: currentManualModel,
           currentManualProviderId: currentManualProviderId,
           accounts: accounts,
@@ -83,6 +90,7 @@ Future<ModelSelectionResult?> showModelSelectorHub(
           isBottomSheet: false,
           currentMode: currentMode,
           currentStrategy: currentStrategy,
+          currentTierPreference: currentTierPreference,
           currentManualModel: currentManualModel,
           currentManualProviderId: currentManualProviderId,
           accounts: accounts,
@@ -102,6 +110,7 @@ class _ModelSelectorContent extends StatefulWidget {
   final bool isBottomSheet;
   final AiMode currentMode;
   final RotationStrategy currentStrategy;
+  final KeyTierPreference currentTierPreference;
   final String? currentManualModel;
   final String? currentManualProviderId;
   final List<ApiKeyAccount> accounts;
@@ -122,6 +131,7 @@ class _ModelSelectorContent extends StatefulWidget {
     required this.isBottomSheet,
     required this.currentMode,
     required this.currentStrategy,
+    required this.currentTierPreference,
     required this.currentManualModel,
     required this.currentManualProviderId,
     required this.accounts,
@@ -140,6 +150,7 @@ class _ModelSelectorContent extends StatefulWidget {
 class _ModelSelectorContentState extends State<_ModelSelectorContent> {
   late AiMode _selectedMode;
   late RotationStrategy _selectedStrategy;
+  late KeyTierPreference _selectedTierPreference;
   late List<ApiKeyAccount> _accounts;
   String? _selectedModel;
   String? _selectedProviderId;
@@ -160,6 +171,7 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
         ? AiMode.auto
         : widget.currentMode;
     _selectedStrategy = widget.currentStrategy;
+    _selectedTierPreference = widget.currentTierPreference;
     _accounts = List<ApiKeyAccount>.from(widget.accounts);
     _selectedModel = widget.currentManualModel;
     _selectedProviderId = widget.currentManualProviderId;
@@ -172,7 +184,9 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
     _models = List<AvailableAiModel>.from(widget.initialModels);
 
     if (_models.isEmpty && _enabledAccounts.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _refresh(false));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refresh(false);
+      });
     }
   }
 
@@ -265,10 +279,18 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
   }
 
   List<AvailableAiModel> get _filteredChatModels {
+    final providerIds = _models
+        .where((m) => m.isUsableChatModel)
+        .map((m) => m.providerId)
+        .toSet();
+    final effectiveFilter =
+        (_providerFilter != null && providerIds.contains(_providerFilter))
+        ? _providerFilter
+        : null;
     final query = _searchQuery.trim().toLowerCase();
     return _models.where((m) {
       if (!m.isUsableChatModel) return false;
-      if (_providerFilter != null && m.providerId != _providerFilter) {
+      if (effectiveFilter != null && m.providerId != effectiveFilter) {
         return false;
       }
       switch (_filter) {
@@ -302,6 +324,10 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
         .map((m) => m.providerId)
         .toSet()
         .toList();
+    final effectiveProviderFilter =
+        (_providerFilter != null && providerIds.contains(_providerFilter))
+        ? _providerFilter
+        : null;
     final otherCategories = ModelCategory.values
         .where(
           (c) =>
@@ -318,20 +344,21 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
     };
 
     final activeManualProviderId =
-        _providerFilter ??
         _selectedProviderId ??
+        effectiveProviderFilter ??
         (_enabledAccounts.isNotEmpty ? _enabledAccounts.first.providerId : null);
     final activeManualPreset = ProviderRegistry.byId(
       activeManualProviderId ?? ProviderRegistry.googleId,
     );
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
+    final viewInsetBottom = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         20,
         widget.isBottomSheet ? 4 : 18,
         20,
-        16,
+        16 + (widget.isBottomSheet ? viewInsetBottom : 0),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -368,7 +395,7 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.refresh_rounded),
+                    : const AlphaIcon(AlphaIcons.refresh),
               ),
             ],
           ),
@@ -381,18 +408,18 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
             segments: [
               ButtonSegment(
                 value: AiMode.auto,
-                icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+                icon: const AlphaSignatureIcon.autoAi(size: 17),
                 label: Text(l10n.auto),
               ),
               ButtonSegment(
                 value: AiMode.manual,
-                icon: const Icon(Icons.tune_rounded, size: 17),
+                icon: const AlphaSignatureIcon.aiControls(size: 17),
                 label: Text(l10n.manual),
               ),
               if (!kIsWeb)
                 ButtonSegment(
                   value: AiMode.offline,
-                  icon: const Icon(Icons.memory_rounded, size: 17),
+                  icon: const AlphaSignatureIcon.localAi(size: 17),
                   label: Text(l10n.localAi),
                 ),
             ],
@@ -439,7 +466,12 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: ListView(
+            child: AnimatedSwitcher(
+              duration: AlphaMotion.effective(context, AlphaMotion.fast),
+              switchInCurve: AlphaMotion.easeOut,
+              child: KeyedSubtree(
+                key: ValueKey('model-tab-${_selectedMode.name}'),
+                child: ListView(
               children: [
                 if (!kIsWeb && _selectedMode == AiMode.offline) ...[
                   Container(
@@ -454,15 +486,16 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                       children: [
                         Row(
                           children: [
-                            Icon(
-                              !kIsWeb && widget.isLocalReady
-                                  ? Icons.check_circle_rounded
-                                  : Icons.memory_rounded,
-                              size: 20,
-                              color: !kIsWeb && widget.isLocalReady
-                                  ? (statusColors?.success ?? colors.primary)
-                                  : colors.primary,
-                            ),
+                            !kIsWeb && widget.isLocalReady
+                                ? AlphaIcon(
+                                    AlphaIcons.checkCircle,
+                                    size: 20,
+                                    color: statusColors?.success ?? colors.primary,
+                                  )
+                                : AlphaSignatureIcon.localAi(
+                                    size: 20,
+                                    color: colors.primary,
+                                  ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
@@ -530,7 +563,62 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                   ),
                 ],
                 if (_selectedMode == AiMode.manual) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        isVi ? 'Loại API key' : 'Key Tier',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                      SegmentedButton<KeyTierPreference>(
+                        key: const ValueKey('model-selector-key-tier'),
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        segments: [
+                          ButtonSegment(
+                            value: KeyTierPreference.autoBySensitivity,
+                            label: Text(isVi ? 'Tự động' : 'Auto'),
+                          ),
+                          ButtonSegment(
+                            value: KeyTierPreference.preferGeneralFree,
+                            label: const Text('Free'),
+                          ),
+                          ButtonSegment(
+                            value: KeyTierPreference.preferPaid,
+                            label: Text(isVi ? 'Chỉ Paid' : 'Paid Only'),
+                          ),
+                        ],
+                        selected: {_selectedTierPreference},
+                        onSelectionChanged: (selection) => setState(
+                          () => _selectedTierPreference = selection.first,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_selectedTierPreference !=
+                      KeyTierPreference.autoBySensitivity) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      switch (_selectedTierPreference) {
+                        KeyTierPreference.preferGeneralFree =>
+                          isVi
+                              ? 'Chỉ dùng key ở Ngăn 1 (Free/chung).'
+                              : 'Uses Slot 1 keys only (Free / general pool).',
+                        KeyTierPreference.preferPaid =>
+                          isVi
+                              ? 'Chỉ dùng key trả phí ở Ngăn 2.'
+                              : 'Uses Slot 2 paid keys only.',
+                        KeyTierPreference.autoBySensitivity => '',
+                      },
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                  const SizedBox(height: 12),
                   Text(
                     isVi ? 'Mã model thủ công' : 'Model ID',
                     style: theme.textTheme.labelLarge,
@@ -558,11 +646,11 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                       hintText: isVi
                           ? 'VD: ${activeManualPreset.modelSyntaxExample}'
                           : 'e.g. ${activeManualPreset.modelSyntaxExample}',
-                      prefixIcon: const Icon(Icons.edit_outlined, size: 19),
+                      prefixIcon: const AlphaIcon(AlphaIcons.edit, size: 19),
                       suffixIcon: _manualModelController.text.isEmpty
                           ? null
                           : IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 18),
+                              icon: const AlphaIcon(AlphaIcons.close, size: 18),
                               onPressed: () {
                                 _manualModelController.clear();
                                 setState(() => _selectedModel = null);
@@ -607,11 +695,11 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                     onChanged: (value) => setState(() => _searchQuery = value),
                     decoration: InputDecoration(
                       hintText: l10n.searchModelsHint,
-                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      prefixIcon: const AlphaIcon(AlphaIcons.search, size: 20),
                       suffixIcon: _searchQuery.isEmpty
                           ? null
                           : IconButton(
-                              icon: const Icon(Icons.close_rounded, size: 18),
+                              icon: const AlphaIcon(AlphaIcons.close, size: 18),
                               onPressed: () {
                                 _searchController.clear();
                                 setState(() => _searchQuery = '');
@@ -642,7 +730,7 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                         if (providerIds.length > 1) ...[
                           const SizedBox(width: 4),
                           DropdownButton<String?>(
-                            value: _providerFilter,
+                            value: effectiveProviderFilter,
                             underline: const SizedBox.shrink(),
                             hint: Text(l10n.allProviders),
                             items: [
@@ -685,10 +773,10 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                                 return Padding(
                                   padding: const EdgeInsets.only(right: 6),
                                   child: ActionChip(
-                                    avatar: Icon(
+                                    avatar: AlphaIcon(
                                       hasKey
-                                          ? Icons.check_circle_rounded
-                                          : Icons.lock_outline_rounded,
+                                          ? AlphaIcons.checkCircle
+                                          : AlphaIcons.lock,
                                       size: 15,
                                       color: hasKey
                                           ? (statusColors?.success ??
@@ -706,6 +794,11 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                                               ? null
                                               : preset.id;
                                           if (!togglingOff) {
+                                            if (_selectedProviderId !=
+                                                preset.id) {
+                                              _manualModelController.clear();
+                                              _selectedModel = null;
+                                            }
                                             _selectedProviderId = preset.id;
                                           }
                                         });
@@ -735,15 +828,18 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                             color: colors.error.withValues(alpha: 0.5),
                           ),
                         ),
-                        child: Row(
+                        child: Wrap(
+                          spacing: 10,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Icon(
-                              Icons.key_off_rounded,
+                            AlphaIcon(
+                              AlphaIcons.keyOff,
                               color: colors.error,
                               size: 20,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 360),
                               child: Text(
                                 Localizations.localeOf(context).languageCode ==
                                         'vi'
@@ -752,7 +848,6 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                                 style: theme.textTheme.bodySmall,
                               ),
                             ),
-                            const SizedBox(width: 8),
                             FilledButton.tonal(
                               onPressed: () =>
                                   _triggerQuickAdd(_missingProviderPromptId),
@@ -883,14 +978,14 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                                               strokeWidth: 2,
                                             ),
                                           )
-                                        : const Icon(
-                                            Icons.bolt_rounded,
+                                        : const AlphaIcon(
+                                            AlphaIcons.bolt,
                                             size: 18,
                                           ),
                                   ),
                                   if (isSelected)
-                                    Icon(
-                                      Icons.check_circle_rounded,
+                                    AlphaIcon(
+                                      AlphaIcons.checkCircle,
                                       color: colors.primary,
                                     ),
                                 ],
@@ -921,7 +1016,7 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                                   .length,
                             ),
                           ),
-                          trailing: const Icon(Icons.chevron_right_rounded),
+                          trailing: const AlphaIcon(AlphaIcons.chevronRight),
                           onTap: () => _showCategoryDialog(l10n, category),
                         ),
                     ],
@@ -933,6 +1028,8 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                   style: theme.textTheme.bodySmall,
                 ),
               ],
+            ),
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -963,6 +1060,9 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                           ModelSelectionResult(
                             mode: _selectedMode,
                             strategy: _selectedStrategy,
+                            tierPreference: _selectedMode == AiMode.manual
+                                ? _selectedTierPreference
+                                : KeyTierPreference.autoBySensitivity,
                             manualModel: finalModel,
                             manualProviderId: finalProvider,
                           ),
@@ -1029,7 +1129,7 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                       final model = items[index];
                       return ListTile(
                         dense: true,
-                        leading: const Icon(Icons.memory_outlined),
+                        leading: const AlphaIcon(AlphaIcons.memory),
                         title: Text(model.displayName),
                         subtitle: Text(
                           '${model.providerName} • ${model.name}',

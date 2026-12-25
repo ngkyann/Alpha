@@ -11,6 +11,7 @@ import 'services/floating_bubble_controller.dart';
 import 'services/keyboard_shortcuts_service.dart';
 import 'widgets/command_palette_dialog.dart';
 import 'widgets/floating_chat_bubble.dart';
+import 'widgets/seasonal_ambient_overlay.dart';
 
 /// Root application widget configuring theme, localization, global keyboard
 /// handling (`Ctrl + K` Command Palette & prioritized `Esc`), and entry screen.
@@ -27,6 +28,7 @@ class _AlphaState extends State<Alpha> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _shortcutsService = KeyboardShortcutsService();
   Map<String, String> _shortcuts = KeyboardShortcutsService.defaultMap();
+  int _shortcutLoadSeq = 0;
 
   @override
   void initState() {
@@ -48,8 +50,9 @@ class _AlphaState extends State<Alpha> {
   }
 
   Future<void> _loadShortcuts() async {
+    final seq = ++_shortcutLoadSeq;
     final loaded = await _shortcutsService.load();
-    if (mounted) {
+    if (mounted && seq == _shortcutLoadSeq) {
       _shortcuts = loaded;
     }
   }
@@ -68,17 +71,29 @@ class _AlphaState extends State<Alpha> {
       final nav = _navigatorKey.currentState;
       if (nav == null) return false;
 
-      // Always prioritize closing the Command Palette or any open page/dialog
-      // (Settings, Stats, Skills, API Bridge, modal sheet, drawer, menu).
-      if (CommandPaletteController.instance.isOpen || nav.canPop()) {
+      // FloatingChatBubble sits in an Overlay above the Navigator, so collapse
+      // an expanded mini bubble before popping routes underneath it.
+      if (FloatingBubbleController.instance.state ==
+          BubbleVisualState.expanded) {
+        FloatingBubbleController.instance.collapse();
+        return true;
+      }
+
+      // Always prioritize closing the Command Palette, any pushed page/dialog,
+      // or an inline embedded workspace pane.
+      if (nav.canPop()) {
         nav.maybePop();
+        return true;
+      }
+
+      final delegate = CommandPaletteController.instance.chatDelegate;
+      if (delegate?.closeEmbeddedView?.call() == true) {
         return true;
       }
 
       // Only toggle the sidebar when directly on the root chat screen and
       // the sidebar shortcut is configured to Esc.
       if ((_shortcuts['sidebar'] ?? 'Esc').toLowerCase() == 'esc') {
-        final delegate = CommandPaletteController.instance.chatDelegate;
         if (delegate != null) {
           delegate.toggleSidebar();
           return true;
@@ -115,9 +130,13 @@ class _AlphaState extends State<Alpha> {
             themeMode: themeManager.getMaterialThemeMode(mode),
             theme: mode == AppThemeMode.gray
                 ? themeManager.grayTheme
+                : mode == AppThemeMode.seasonal
+                ? themeManager.getTheme(AppThemeMode.seasonal)
                 : themeManager.lightTheme,
             darkTheme: mode == AppThemeMode.gray
                 ? themeManager.grayTheme
+                : mode == AppThemeMode.seasonal
+                ? themeManager.getTheme(AppThemeMode.seasonal)
                 : themeManager.darkTheme,
             themeAnimationDuration: const Duration(milliseconds: 350),
             themeAnimationCurve: Curves.easeInOut,
@@ -133,7 +152,7 @@ class _AlphaState extends State<Alpha> {
                 ),
                 child: Stack(
                   children: [
-                    child,
+                    SeasonalAmbientOverlay(child: child),
                     Positioned.fill(
                       child: Overlay(
                         initialEntries: [

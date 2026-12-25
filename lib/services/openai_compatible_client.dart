@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -7,13 +6,11 @@ import 'package:http/http.dart' as http;
 import '../core/constants.dart';
 import '../models/ai_generation_config.dart';
 import '../models/ai_provider_preset.dart';
-import '../models/attachment.dart';
 import '../models/chat_message.dart';
-import '../platform/file_bridge.dart';
 import 'ai_client.dart';
 import 'ai_exceptions.dart';
+import 'attachment/attachment_payload_cache.dart';
 import 'attachment/file_extractor.dart';
-import 'attachment/models/extracted_file.dart';
 
 /// Streaming client for any OpenAI-compatible `/chat/completions` endpoint
 /// (OpenAI, OpenRouter, Groq, DeepSeek, xAI, Mistral, Anthropic, Ollama, Custom).
@@ -29,12 +26,6 @@ class OpenAiCompatibleClient implements AiClient {
   final FileExtractor _fileExtractor;
   final http.Client? _injectedClient;
 
-  static const int _maxCachedFileBytes = 8 * 1024 * 1024;
-  static const int _maxCacheBytes = 32 * 1024 * 1024;
-  static final LinkedHashMap<String, _CachedAttachment> _attachmentCache =
-      LinkedHashMap<String, _CachedAttachment>();
-  static int _attachmentCacheBytes = 0;
-
   OpenAiCompatibleClient({
     required this.apiKey,
     required this.baseUrl,
@@ -49,54 +40,19 @@ class OpenAiCompatibleClient implements AiClient {
   }) : _fileExtractor = fileExtractor ?? FileExtractor(),
        _injectedClient = httpClient;
 
-  Future<ExtractedFile> _extractAttachment(Attachment attachment) async {
-    final filePath = attachment.path;
-    final stat = await FileBridge.stat(
-      filePath,
-      inlineBase64: attachment.inlineData,
-    );
-    final cacheKey =
-        '$filePath|${attachment.id}|${stat?.size ?? 0}|${stat?.modifiedMicros ?? 0}';
+  bool _isReasoningModel(String modelName) {
+    final lower = modelName.toLowerCase();
+    return RegExp(r'(^|[/:\-_])(o1|o3|o4|gpt-5)([\-_.:]|$)').hasMatch(lower);
+  }
 
-    final cached = _attachmentCache.remove(cacheKey);
-    if (cached != null) {
-      _attachmentCache[cacheKey] = cached;
-      return cached.file;
-    }
-
-    final extracted = await _fileExtractor.extract(
-      filePath,
-      inlineBase64: attachment.inlineData,
-      fallbackFileName: attachment.name,
-    );
-    final int statSize = stat?.size ?? extracted.size;
-    final int byteCount = extracted.bytes?.length ?? 0;
-    final int textLength = (extracted.text?.length ?? 0) * 2;
-    final int weight = [
-      statSize,
-      byteCount,
-      textLength,
-    ].reduce((a, b) => a >= b ? a : b);
-
-    if (weight <= _maxCachedFileBytes && weight <= _maxCacheBytes) {
-      final staleKeys = _attachmentCache.keys
-          .where((key) => key.startsWith('$filePath|'))
-          .toList(growable: false);
-      for (final key in staleKeys) {
-        _attachmentCacheBytes -= _attachmentCache.remove(key)!.weight;
-      }
-      while (_attachmentCache.isNotEmpty &&
-          _attachmentCacheBytes + weight > _maxCacheBytes) {
-        final oldest = _attachmentCache.keys.first;
-        _attachmentCacheBytes -= _attachmentCache.remove(oldest)!.weight;
-      }
-      _attachmentCache[cacheKey] = _CachedAttachment(
-        file: extracted,
-        weight: weight,
-      );
-      _attachmentCacheBytes += weight;
-    }
-    return extracted;
+  bool _looksLikeSearchParamError(String errorBody) {
+    final lower = errorBody.toLowerCase();
+    return lower.contains('web_search') ||
+        lower.contains('online') ||
+        lower.contains('search_options') ||
+        lower.contains('unknown parameter') ||
+        lower.contains('unsupported parameter') ||
+        lower.contains('no endpoints found');
   }
 
   Future<Map<String, dynamic>?> _buildMessagePayload(
@@ -112,7 +68,10 @@ class OpenAiCompatibleClient implements AiClient {
         continue;
       }
 
-      final extracted = await _extractAttachment(attachment);
+      final extracted = await AttachmentPayloadCache.extract(
+        attachment,
+        _fileExtractor,
+      );
       if (extracted.isImage) {
         if (supportsVision && extracted.hasBytes) {
           final b64 = base64Encode(extracted.bytes!);
@@ -157,6 +116,13 @@ class OpenAiCompatibleClient implements AiClient {
     return {'role': role, 'content': parts};
   }
 
+  Duration? _remainingFirstChunkBudget(Stopwatch deadline) {
+    final limit = firstChunkTimeout;
+    if (limit == null) return null;
+    final rem = limit - deadline.elapsed;
+    return rem <= Duration.zero ? Duration.zero : rem;
+  }
+
   @override
   Stream<String> sendStream(
     List<ChatMessage> messages, {
@@ -175,17 +141,13 @@ class OpenAiCompatibleClient implements AiClient {
       );
     }
 
-    final payloadMessages = <Map<String, dynamic>>[];
-    if (systemPrompt != null && systemPrompt.trim().isNotEmpty) {
-      payloadMessages.add({'role': 'system', 'content': systemPrompt.trim()});
-    }
-
+    final contentMessages = <Map<String, dynamic>>[];
     for (final msg in messages) {
       final item = await _buildMessagePayload(msg);
-      if (item != null) payloadMessages.add(item);
+      if (item != null) contentMessages.add(item);
     }
 
-    if (payloadMessages.isEmpty) {
+    if (contentMessages.isEmpty) {
       throw AiProviderException(
         kind: AiErrorKind.badRequest,
         message: 'Không có nội dung để gửi.',
@@ -194,6 +156,12 @@ class OpenAiCompatibleClient implements AiClient {
         keyId: keyId,
       );
     }
+
+    final payloadMessages = <Map<String, dynamic>>[
+      if (systemPrompt != null && systemPrompt.trim().isNotEmpty)
+        {'role': 'system', 'content': systemPrompt.trim()},
+      ...contentMessages,
+    ];
 
     final preset = ProviderRegistry.byId(providerId);
     final headers = <String, String>{
@@ -209,6 +177,7 @@ class OpenAiCompatibleClient implements AiClient {
         !model.endsWith(':online');
     final useOpenAiWebSearch =
         wantsWebSearch && providerId == ProviderRegistry.openaiId;
+    final isReasoning = _isReasoningModel(model);
 
     Map<String, dynamic> buildBody({required bool withWebSearch}) {
       return <String, dynamic>{
@@ -219,15 +188,19 @@ class OpenAiCompatibleClient implements AiClient {
         'stream': true,
         if (withWebSearch && useOpenAiWebSearch)
           'web_search_options': const <String, dynamic>{},
-        if (cfg?.temperature != null) 'temperature': cfg!.temperature,
-        if (cfg?.topP != null) 'top_p': cfg!.topP,
-        if (cfg?.maxOutputTokens != null) 'max_tokens': cfg!.maxOutputTokens,
+        if (!isReasoning && cfg?.temperature != null)
+          'temperature': cfg!.temperature,
+        if (!isReasoning && cfg?.topP != null) 'top_p': cfg!.topP,
+        if (cfg?.maxOutputTokens != null)
+          (isReasoning ? 'max_completion_tokens' : 'max_tokens'):
+              cfg!.maxOutputTokens,
       };
     }
 
     final uri = Uri.parse('$normalizedBase/chat/completions');
     final client = _injectedClient ?? http.Client();
     final ownsClient = _injectedClient == null;
+    final deadline = Stopwatch()..start();
     var openedReasoningBlock = false;
     var closedReasoningBlock = false;
 
@@ -237,19 +210,19 @@ class OpenAiCompatibleClient implements AiClient {
           ..headers.addAll(headers)
           ..body = jsonEncode(buildBody(withWebSearch: withWebSearch));
         final sendFuture = client.send(req);
-        return firstChunkTimeout != null
-            ? sendFuture.timeout(
-                firstChunkTimeout!,
-                onTimeout: () => throw AiRequestTimeoutException(
-                  message:
-                      'Model $model không phản hồi trong ${firstChunkTimeout!.inSeconds} giây.',
-                  timeout: firstChunkTimeout!,
-                  providerId: providerId,
-                  modelId: model,
-                  keyId: keyId,
-                ),
-              )
-            : sendFuture;
+        final budget = _remainingFirstChunkBudget(deadline);
+        if (budget == null) return sendFuture;
+        return sendFuture.timeout(
+          budget,
+          onTimeout: () => throw AiRequestTimeoutException(
+            message:
+                'Model $model không phản hồi trong ${firstChunkTimeout!.inSeconds} giây.',
+            timeout: firstChunkTimeout!,
+            providerId: providerId,
+            modelId: model,
+            keyId: keyId,
+          ),
+        );
       }
 
       var streamedResponse = await dispatch(
@@ -260,13 +233,36 @@ class OpenAiCompatibleClient implements AiClient {
       if ((useOpenRouterOnline || useOpenAiWebSearch) &&
           (streamedResponse.statusCode == 400 ||
               streamedResponse.statusCode == 404)) {
-        await streamedResponse.stream.drain<void>();
-        streamedResponse = await dispatch(withWebSearch: false);
+        final probeBody = await _readResponseTextBounded(
+          streamedResponse.stream,
+          const Duration(seconds: 6),
+        );
+        if (_looksLikeSearchParamError(probeBody)) {
+          streamedResponse = await dispatch(withWebSearch: false);
+        } else {
+          final extractedMessage = _extractErrorMessage(
+            probeBody,
+            streamedResponse.statusCode,
+          );
+          throw AiErrorClassifier.fromHttpStatus(
+            statusCode: streamedResponse.statusCode,
+            bodyMessage: extractedMessage,
+            retryAfter: AiErrorClassifier.parseRetryAfter(
+              streamedResponse.headers['retry-after'],
+            ),
+            providerId: providerId,
+            modelId: model,
+            keyId: keyId,
+          );
+        }
       }
 
       if (streamedResponse.statusCode < 200 ||
           streamedResponse.statusCode >= 300) {
-        final errorBody = await streamedResponse.stream.bytesToString();
+        final errorBody = await _readResponseTextBounded(
+          streamedResponse.stream,
+          const Duration(seconds: 8),
+        );
         final extractedMessage = _extractErrorMessage(
           errorBody,
           streamedResponse.statusCode,
@@ -284,7 +280,7 @@ class OpenAiCompatibleClient implements AiClient {
       }
 
       final lineStream = streamedResponse.stream
-          .transform(utf8.decoder)
+          .transform(const Utf8Decoder(allowMalformed: true))
           .transform(const LineSplitter());
       final iterator = StreamIterator<String>(lineStream);
 
@@ -294,15 +290,17 @@ class OpenAiCompatibleClient implements AiClient {
         while (true) {
           final Duration? timeout = receivedFirstChunk
               ? idleTimeout
-              : firstChunkTimeout;
+              : _remainingFirstChunkBudget(deadline);
           final bool hasNext = timeout != null
               ? await iterator.moveNext().timeout(
                   timeout,
                   onTimeout: () => throw AiRequestTimeoutException(
                     message: receivedFirstChunk
-                        ? 'Model $model không gửi dữ liệu mới trong ${timeout.inSeconds} giây.'
-                        : 'Model $model không phản hồi trong ${timeout.inSeconds} giây.',
-                    timeout: timeout,
+                        ? 'Model $model không gửi dữ liệu mới trong ${idleTimeout.inSeconds} giây.'
+                        : 'Model $model không phản hồi trong ${firstChunkTimeout!.inSeconds} giây.',
+                    timeout: receivedFirstChunk
+                        ? idleTimeout
+                        : firstChunkTimeout!,
                     providerId: providerId,
                     modelId: model,
                     keyId: keyId,
@@ -324,10 +322,19 @@ class OpenAiCompatibleClient implements AiClient {
           if (decoded == null) continue;
 
           if (decoded['error'] != null) {
+            final errStatus = _extractErrorStatusCode(decoded);
             final errMsg = _extractErrorFromJson(decoded);
-            throw AiErrorClassifier.fromHttpStatus(
-              statusCode: 500,
-              bodyMessage: errMsg,
+            if (errStatus != null) {
+              throw AiErrorClassifier.fromHttpStatus(
+                statusCode: errStatus,
+                bodyMessage: errMsg,
+                providerId: providerId,
+                modelId: model,
+                keyId: keyId,
+              );
+            }
+            throw AiErrorClassifier.classify(
+              errMsg,
               providerId: providerId,
               modelId: model,
               keyId: keyId,
@@ -394,6 +401,46 @@ class OpenAiCompatibleClient implements AiClient {
     return '';
   }
 
+  int? _extractErrorStatusCode(Map<String, dynamic> decoded) {
+    final err = decoded['error'];
+    if (err is Map) {
+      final code = err['code'] ?? err['status'];
+      if (code is int && code >= 400 && code <= 599) return code;
+      final parsed = int.tryParse(code?.toString() ?? '');
+      if (parsed != null && parsed >= 400 && parsed <= 599) return parsed;
+    }
+    return null;
+  }
+
+  Future<String> _readResponseTextBounded(
+    http.ByteStream stream,
+    Duration timeout,
+  ) async {
+    final iterator = StreamIterator<List<int>>(stream);
+    final deadline = Stopwatch()..start();
+    final bytes = <int>[];
+    try {
+      while (true) {
+        final remaining = timeout - deadline.elapsed;
+        if (remaining <= Duration.zero) break;
+        final hasNext = await iterator.moveNext().timeout(
+          remaining,
+          onTimeout: () => false,
+        );
+        if (!hasNext) break;
+        bytes.addAll(iterator.current);
+        if (bytes.length >= 65536) break;
+      }
+    } catch (_) {
+      // Return whatever partial error text was collected safely.
+    } finally {
+      try {
+        await iterator.cancel();
+      } catch (_) {}
+    }
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
   Map<String, dynamic>? _tryDecodeJson(String raw) {
     try {
       final decoded = jsonDecode(raw);
@@ -433,11 +480,4 @@ class OpenAiCompatibleClient implements AiClient {
     }
     return fallbackStatus == null ? 'Unknown error' : 'HTTP $fallbackStatus';
   }
-}
-
-class _CachedAttachment {
-  final ExtractedFile file;
-  final int weight;
-
-  const _CachedAttachment({required this.file, required this.weight});
 }

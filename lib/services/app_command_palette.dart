@@ -32,6 +32,7 @@ class CommandPaletteChatDelegate {
   final bool Function() hasMessages;
   final bool Function() canCompress;
   final bool Function() isSending;
+  final bool Function()? closeEmbeddedView;
 
   const CommandPaletteChatDelegate({
     required this.toggleSidebar,
@@ -49,6 +50,7 @@ class CommandPaletteChatDelegate {
     required this.hasMessages,
     required this.canCompress,
     required this.isSending,
+    this.closeEmbeddedView,
   });
 }
 

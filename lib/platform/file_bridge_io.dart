@@ -94,6 +94,8 @@ abstract final class FileBridge {
     return null;
   }
 
+  static int _tempCounter = 0;
+
   static Future<String> storeManagedBytes({
     required Uint8List bytes,
     required String attachmentId,
@@ -116,7 +118,9 @@ abstract final class FileBridge {
     if (!p.isWithin(root, destinationPath)) {
       throw ArgumentError('Invalid attachment destination path.');
     }
-    final tempPath = '$destinationPath.$safeId.tmp';
+    final tempSuffix =
+        '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_${_tempCounter++}';
+    final tempPath = '$destinationPath.$tempSuffix.tmp';
     final tempFile = File(tempPath);
     try {
       await tempFile.writeAsBytes(bytes, flush: true);
@@ -134,6 +138,9 @@ abstract final class FileBridge {
 
   static Future<bool> deleteManagedFile(String storedPath) async {
     if (storedPath.trim().isEmpty) return false;
+    if (storedPath.startsWith('web://')) {
+      return WebAttachmentStore.remove(storedPath);
+    }
     final directory = await _storageDir();
     final root = p.normalize(p.absolute(directory.path));
     final candidate = p.normalize(p.absolute(storedPath));
@@ -155,6 +162,7 @@ abstract final class FileBridge {
   }
 
   static Future<void> clearManagedStorage() async {
+    WebAttachmentStore.clear();
     final directory = await _storageDir();
     if (await directory.exists()) {
       await directory.delete(recursive: true);
@@ -172,7 +180,11 @@ abstract final class FileBridge {
     BoxFit fit = BoxFit.contain,
     Widget Function(BuildContext, Object, StackTrace?)? errorBuilder,
   }) {
-    final memoryBytes = bytes ?? _tryDecodeBase64(inlineBase64);
+    final memoryBytes =
+        bytes ??
+        (path.startsWith('web://')
+            ? WebAttachmentStore.get(path, inlineBase64: inlineBase64)
+            : _tryDecodeBase64(inlineBase64));
     if (memoryBytes != null && memoryBytes.isNotEmpty) {
       return Image.memory(
         memoryBytes,
@@ -181,6 +193,17 @@ abstract final class FileBridge {
         cacheWidth: cacheWidth,
         fit: fit,
         errorBuilder: errorBuilder,
+      );
+    }
+    if (path.startsWith('web://')) {
+      return Builder(
+        builder: (context) =>
+            errorBuilder?.call(
+              context,
+              StateError('No image data available for virtual path.'),
+              null,
+            ) ??
+            const SizedBox.shrink(),
       );
     }
     return Image.file(
@@ -214,6 +237,12 @@ abstract final class FileBridge {
     if (sanitized.isEmpty || sanitized == '.' || sanitized == '..') {
       return 'attachment';
     }
-    return sanitized;
+    const maxLen = 64;
+    if (sanitized.length <= maxLen) return sanitized;
+    final ext = p.extension(sanitized);
+    final safeExt = ext.length <= 16 ? ext : '';
+    final maxStem = (maxLen - safeExt.length).clamp(8, maxLen);
+    final stem = p.basenameWithoutExtension(sanitized);
+    return '${stem.substring(0, stem.length > maxStem ? maxStem : stem.length)}$safeExt';
   }
 }

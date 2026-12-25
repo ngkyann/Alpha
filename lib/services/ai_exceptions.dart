@@ -41,9 +41,9 @@ class AiProviderException implements Exception {
     AiErrorKind.rateLimited ||
     AiErrorKind.modelNotFound ||
     AiErrorKind.timeout ||
+    AiErrorKind.networkOrCors ||
     AiErrorKind.serverError => true,
     AiErrorKind.badRequest ||
-    AiErrorKind.networkOrCors ||
     AiErrorKind.cancelled ||
     AiErrorKind.unknown => false,
   };
@@ -91,10 +91,12 @@ abstract final class AiErrorClassifier {
 
     if (statusCode == 401 || statusCode == 403) {
       kind = AiErrorKind.authInvalid;
+    } else if (statusCode == 408) {
+      kind = AiErrorKind.timeout;
     } else if (statusCode == 402 ||
         lower.contains('insufficient_quota') ||
         lower.contains('credit balance') ||
-        lower.contains('billing')) {
+        (statusCode != 400 && statusCode != 422 && lower.contains('billing'))) {
       kind = AiErrorKind.insufficientQuota;
     } else if (statusCode == 429 ||
         lower.contains('rate_limit') ||
@@ -105,9 +107,17 @@ abstract final class AiErrorClassifier {
     } else if (statusCode == 404 ||
         lower.contains('model_not_found') ||
         lower.contains('model not found') ||
-        lower.contains('does not exist') ||
-        lower.contains('not supported for generatecontent')) {
+        lower.contains('not supported for generatecontent') ||
+        (statusCode != 400 &&
+            statusCode != 422 &&
+            lower.contains('does not exist'))) {
       kind = AiErrorKind.modelNotFound;
+    } else if (statusCode == 0 ||
+        lower.contains('failed to fetch') ||
+        lower.contains('networkerror') ||
+        lower.contains('network error') ||
+        lower.contains('xmlhttprequest')) {
+      kind = AiErrorKind.networkOrCors;
     } else if (statusCode >= 500) {
       kind = AiErrorKind.serverError;
     } else if (statusCode == 400 || statusCode == 422) {
@@ -127,13 +137,33 @@ abstract final class AiErrorClassifier {
     );
   }
 
+  static bool _hasHttpCode(String lower, int code) {
+    return RegExp('(?:\\b(?:http|status|code|error)\\s*[:=]?\\s*|^|\\s)$code\\b')
+        .hasMatch(lower);
+  }
+
   static AiProviderException classify(
     Object error, {
     String? providerId,
     String? modelId,
     String? keyId,
   }) {
-    if (error is AiProviderException) return error;
+    if (error is AiProviderException) {
+      if ((error.providerId == null && providerId != null) ||
+          (error.modelId == null && modelId != null) ||
+          (error.keyId == null && keyId != null)) {
+        return AiProviderException(
+          kind: error.kind,
+          message: error.message,
+          statusCode: error.statusCode,
+          retryAfter: error.retryAfter,
+          providerId: error.providerId ?? providerId,
+          modelId: error.modelId ?? modelId,
+          keyId: error.keyId ?? keyId,
+        );
+      }
+      return error;
+    }
     if (error is TimeoutException) {
       return AiProviderException(
         kind: AiErrorKind.timeout,
@@ -147,11 +177,12 @@ abstract final class AiErrorClassifier {
     final text = error.toString();
     final lower = text.toLowerCase();
 
-    if (lower.contains('401') ||
-        lower.contains('403') ||
+    if (_hasHttpCode(lower, 401) ||
+        _hasHttpCode(lower, 403) ||
         lower.contains('api_key_invalid') ||
         lower.contains('invalid api key') ||
-        lower.contains('unauthorized')) {
+        lower.contains('unauthorized') ||
+        lower.contains('unauthenticated')) {
       return AiProviderException(
         kind: AiErrorKind.authInvalid,
         message: text,
@@ -161,9 +192,10 @@ abstract final class AiErrorClassifier {
       );
     }
 
-    if (lower.contains('402') ||
+    if (_hasHttpCode(lower, 402) ||
         lower.contains('insufficient_quota') ||
-        lower.contains('billing')) {
+        lower.contains('credit balance') ||
+        lower.contains('billing_not_active')) {
       return AiProviderException(
         kind: AiErrorKind.insufficientQuota,
         message: text,
@@ -173,10 +205,12 @@ abstract final class AiErrorClassifier {
       );
     }
 
-    if (lower.contains('429') ||
+    if (_hasHttpCode(lower, 429) ||
         lower.contains('resource_exhausted') ||
         lower.contains('quota exceeded') ||
-        lower.contains('rate_limit')) {
+        lower.contains('too many requests') ||
+        lower.contains('rate_limit') ||
+        lower.contains('rate limit')) {
       return AiProviderException(
         kind: AiErrorKind.rateLimited,
         message: text,
@@ -186,10 +220,10 @@ abstract final class AiErrorClassifier {
       );
     }
 
-    if (lower.contains('404') ||
+    if (_hasHttpCode(lower, 404) ||
+        lower.contains('model_not_found') ||
         lower.contains('model not found') ||
-        lower.contains('not found') ||
-        lower.contains('not supported')) {
+        lower.contains('not supported for generatecontent')) {
       return AiProviderException(
         kind: AiErrorKind.modelNotFound,
         message: text,
@@ -199,11 +233,11 @@ abstract final class AiErrorClassifier {
       );
     }
 
-    if (lower.contains('500') ||
-        lower.contains('502') ||
-        lower.contains('503') ||
-        lower.contains('504') ||
-        lower.contains('unavailable') ||
+    if (_hasHttpCode(lower, 500) ||
+        _hasHttpCode(lower, 502) ||
+        _hasHttpCode(lower, 503) ||
+        _hasHttpCode(lower, 504) ||
+        lower.contains('service unavailable') ||
         lower.contains('overloaded')) {
       return AiProviderException(
         kind: AiErrorKind.serverError,
@@ -214,7 +248,7 @@ abstract final class AiErrorClassifier {
       );
     }
 
-    if (lower.contains('timeout')) {
+    if (lower.contains('timeout') || lower.contains('timed out')) {
       return AiProviderException(
         kind: AiErrorKind.timeout,
         message: text,
@@ -226,7 +260,12 @@ abstract final class AiErrorClassifier {
 
     if (lower.contains('socketexception') ||
         lower.contains('clientexception') ||
-        lower.contains('connection') ||
+        lower.contains('connection refused') ||
+        lower.contains('connection reset') ||
+        lower.contains('connection closed') ||
+        lower.contains('failed to fetch') ||
+        lower.contains('networkerror') ||
+        lower.contains('network error') ||
         lower.contains('xmlhttprequest') ||
         lower.contains('failed host lookup')) {
       return AiProviderException(
@@ -249,14 +288,21 @@ abstract final class AiErrorClassifier {
 
   static Duration? parseRetryAfter(String? headerValue) {
     if (headerValue == null || headerValue.trim().isEmpty) return null;
-    final seconds = int.tryParse(headerValue.trim());
+    final trimmed = headerValue.trim();
+    final seconds = int.tryParse(trimmed);
     if (seconds != null && seconds >= 0) {
-      return Duration(seconds: seconds);
+      return Duration(seconds: seconds.clamp(0, 900));
+    }
+    final parsedDate = DateTime.tryParse(trimmed);
+    if (parsedDate != null) {
+      final diff = parsedDate.difference(DateTime.now().toUtc());
+      if (diff <= Duration.zero) return Duration.zero;
+      return Duration(seconds: diff.inSeconds.clamp(0, 900));
     }
     return null;
   }
 
-  /// Scrubs API keys, Bearer tokens, and secret query parameters before
+  /// Scrubs API keys, Bearer tokens, and secret query/JSON parameters before
   /// persisting error payloads or writing debug logs.
   static String redactSecrets(String raw) {
     var out = raw;
@@ -264,12 +310,14 @@ abstract final class AiErrorClassifier {
       RegExp(r'\bAIza[0-9A-Za-z_\-]{12,}'),
       RegExp(r'\bAQ\.[0-9A-Za-z_\-\.]{10,}'),
       RegExp(r'\bsk-[0-9A-Za-z_\-]{12,}'),
+      RegExp(r'\bcsk-[0-9A-Za-z_\-]{12,}'),
       RegExp(r'\bnvapi-[0-9A-Za-z_\-]{12,}'),
       RegExp(r'\bgsk_[0-9A-Za-z_\-]{12,}'),
       RegExp(r'\bxai-[0-9A-Za-z_\-]{12,}'),
       RegExp(r'\bpplx-[0-9A-Za-z_\-]{12,}'),
       RegExp(r'\bhf_[0-9A-Za-z_\-]{12,}'),
       RegExp(r'\bgh[pousr]_[0-9A-Za-z]{16,}'),
+      RegExp(r'\bgithub_pat_[0-9A-Za-z_]{16,}'),
       RegExp(r'\balpha_[0-9A-Za-z_\-]{16,}'),
       RegExp(r'Bearer\s+[0-9A-Za-z_\-\.=]{10,}', caseSensitive: false),
     ];
@@ -278,7 +326,7 @@ abstract final class AiErrorClassifier {
     }
     out = out.replaceAllMapped(
       RegExp(
-        r'((?:api_?key|access_?token|auth_?token|key|token)\s*=\s*)[^\s&"' "'" r';,]+',
+        r'((?:api_?key|x-goog-api-key|access_?token|auth_?token|authorization|key|token)["' "'" r']?\s*[:=]\s*["' "'" r']?)[^\s&"' "'" r';,}]+',
         caseSensitive: false,
       ),
       (m) => '${m.group(1)}[REDACTED]',

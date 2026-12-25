@@ -4,18 +4,30 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../core/app_season.dart';
 import '../core/responsive.dart';
+import '../core/theme_manager.dart';
 import '../l10n/app_localizations.dart';
 import '../models/ai_generation_config.dart';
 import '../services/attachment/models/attachment_input.dart';
 import '../services/custom_shortcuts_service.dart';
+import 'alpha_icons.dart';
+import 'alpha_motion.dart';
+import 'alpha_signature_icons.dart';
 import 'attachment_preview.dart';
+import 'composer_reference_pickers.dart';
+import 'seasonal_ambient_overlay.dart';
 
 class ComposerSubmission {
   final String text;
   final List<AttachmentInput> files;
+  final List<ReferencedConversation> referencedChats;
 
-  const ComposerSubmission({required this.text, required this.files});
+  const ComposerSubmission({
+    required this.text,
+    required this.files,
+    this.referencedChats = const [],
+  });
 }
 
 enum _TriggerKind { slashShortcut, atlTag }
@@ -41,8 +53,6 @@ class Composer extends StatefulWidget {
   final bool enabled;
   final String? initialText;
   final VoidCallback? onClearInitialText;
-  final String? activeRouteLabel;
-  final VoidCallback? onTapRoutePill;
   final List<String> availableAtlTags;
   final List<PromptShortcut> promptShortcuts;
   final bool isDevMode;
@@ -51,6 +61,7 @@ class Composer extends StatefulWidget {
   final VoidCallback? onOpenAiControls;
   final ValueChanged<String>? onTextChanged;
   final ValueChanged<bool>? onFocusChanged;
+  final String? currentConversationId;
 
   const Composer({
     super.key,
@@ -60,8 +71,6 @@ class Composer extends StatefulWidget {
     this.enabled = true,
     this.initialText,
     this.onClearInitialText,
-    this.activeRouteLabel,
-    this.onTapRoutePill,
     this.availableAtlTags = const [],
     this.promptShortcuts = const [],
     this.isDevMode = false,
@@ -70,6 +79,7 @@ class Composer extends StatefulWidget {
     this.onOpenAiControls,
     this.onTextChanged,
     this.onFocusChanged,
+    this.currentConversationId,
   });
 
   @override
@@ -81,13 +91,24 @@ class ComposerState extends State<Composer> {
   final _focusNode = FocusNode();
   final _imagePicker = ImagePicker();
   final List<AttachmentInput> _selectedFiles = [];
+  final List<ReferencedConversation> _referencedChats = [];
 
   bool _isPicking = false;
   bool _suppressDraftNotify = false;
+  String _lastText = '';
+  bool _lastCanSubmit = false;
+  _TriggerKind? _lastTriggerKind;
+  String? _lastTriggerQuery;
 
   bool get hasFocus => _focusNode.hasFocus;
 
   String get currentText => _controller.text;
+
+  void focusInput() {
+    if (mounted && widget.enabled) {
+      _focusNode.requestFocus();
+    }
+  }
 
   bool get _canSubmit =>
       widget.enabled &&
@@ -118,19 +139,27 @@ class ComposerState extends State<Composer> {
     }
 
     final keys = HardwareKeyboard.instance;
-    if (keys.isControlPressed && widget.isGenerating) {
+    final primaryMod =
+        defaultTargetPlatform == TargetPlatform.macOS
+            ? keys.isMetaPressed
+            : keys.isControlPressed;
+    if (primaryMod && widget.isGenerating) {
       widget.onStop?.call();
       return KeyEventResult.handled;
     }
 
     if (keys.isShiftPressed) return KeyEventResult.ignored;
 
-    if (!keys.isControlPressed && !widget.isGenerating) {
+    if (!primaryMod && !keys.isAltPressed && !widget.isGenerating) {
+      final composing = _controller.value.composing;
+      if (composing.isValid && !composing.isCollapsed) {
+        return KeyEventResult.ignored;
+      }
       _submit();
       return KeyEventResult.handled;
     }
 
-    return KeyEventResult.handled;
+    return KeyEventResult.ignored;
   }
 
   @override
@@ -187,10 +216,22 @@ class ComposerState extends State<Composer> {
   }
 
   void _onChanged() {
-    if (!_suppressDraftNotify) {
-      widget.onTextChanged?.call(_controller.text);
+    final text = _controller.text;
+    if (!_suppressDraftNotify && text != _lastText) {
+      widget.onTextChanged?.call(text);
     }
-    if (mounted) setState(() {});
+    final canSubmit = _canSubmit;
+    final trigger = _detectActiveTrigger();
+    final needsRebuild =
+        text != _lastText ||
+        canSubmit != _lastCanSubmit ||
+        trigger?.kind != _lastTriggerKind ||
+        trigger?.query != _lastTriggerQuery;
+    _lastText = text;
+    _lastCanSubmit = canSubmit;
+    _lastTriggerKind = trigger?.kind;
+    _lastTriggerQuery = trigger?.query;
+    if (needsRebuild && mounted) setState(() {});
   }
 
   void _onFocusChanged() {
@@ -290,43 +331,78 @@ class ComposerState extends State<Composer> {
   Future<void> _chooseAttachmentSource() async {
     if (!widget.enabled || widget.isGenerating || _isPicking) return;
 
-    if (!_supportsGallery && !_supportsCamera) {
-      await pickFiles();
-      return;
-    }
-
     final l10n = AppLocalizations.of(context);
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
     final source = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_supportsCamera)
-              ListTile(
-                key: const ValueKey('composer-attach-camera'),
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: Text(_localized('Chụp ảnh', 'Take Photo')),
-                onTap: () => Navigator.pop(sheetContext, 'camera'),
-              ),
-            if (_supportsGallery)
-              ListTile(
-                key: const ValueKey('composer-attach-gallery'),
-                leading: const Icon(Icons.photo_library_outlined),
-                title: Text(
-                  _localized('Chọn ảnh từ thư viện', 'Choose Photos'),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_supportsCamera)
+                ListTile(
+                  key: const ValueKey('composer-attach-camera'),
+                  leading: const AlphaIcon(AlphaIcons.camera),
+                  title: Text(_localized('Chụp ảnh', 'Take Photo')),
+                  onTap: () => Navigator.pop(sheetContext, 'camera'),
                 ),
-                onTap: () => Navigator.pop(sheetContext, 'gallery'),
+              if (_supportsGallery)
+                ListTile(
+                  key: const ValueKey('composer-attach-gallery'),
+                  leading: const AlphaIcon(AlphaIcons.gallery),
+                  title: Text(
+                    _localized('Chọn ảnh từ thư viện', 'Choose Photos'),
+                  ),
+                  onTap: () => Navigator.pop(sheetContext, 'gallery'),
+                ),
+              ListTile(
+                key: const ValueKey('composer-attach-files'),
+                leading: const AlphaIcon(AlphaIcons.attach),
+                title: Text(l10n.addAttachment),
+                onTap: () => Navigator.pop(sheetContext, 'files'),
               ),
-            ListTile(
-              key: const ValueKey('composer-attach-files'),
-              leading: const Icon(Icons.attach_file_rounded),
-              title: Text(l10n.addAttachment),
-              onTap: () => Navigator.pop(sheetContext, 'files'),
-            ),
-            const SizedBox(height: 8),
-          ],
+              const Divider(height: 8, indent: 16, endIndent: 16),
+              ListTile(
+                key: const ValueKey('composer-attach-storage'),
+                leading: const AlphaIcon(AlphaIcons.storage),
+                title: Text(
+                  isVi ? 'Thêm từ Lưu trữ' : 'Add from Storage',
+                ),
+                subtitle: Text(
+                  isVi
+                      ? 'Tái sử dụng ảnh/tệp mà không nhân đôi dung lượng.'
+                      : 'Reuse saved images/files without duplicating disk space.',
+                ),
+                onTap: () => Navigator.pop(sheetContext, 'storage'),
+              ),
+              ListTile(
+                key: const ValueKey('composer-attach-chat-ref'),
+                leading: const AlphaIcon(AlphaIcons.chatBubble),
+                title: Text(
+                  isVi ? 'Tham chiếu đoạn chat khác' : 'Reference Another Chat',
+                ),
+                subtitle: Text(
+                  isVi
+                      ? 'Trích ngữ cảnh tạm thời, không sửa hội thoại gốc.'
+                      : 'Borrow summary context without editing the source chat.',
+                ),
+                onTap: () => Navigator.pop(sheetContext, 'chat_ref'),
+              ),
+              ListTile(
+                key: const ValueKey('composer-attach-link'),
+                leading: const AlphaIcon(AlphaIcons.link),
+                title: Text(
+                  isVi ? 'Chèn Link nhanh' : 'Insert Quick Link',
+                ),
+                onTap: () => Navigator.pop(sheetContext, 'link'),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
@@ -338,6 +414,33 @@ class ComposerState extends State<Composer> {
       await _pickGalleryImages();
     } else if (source == 'files') {
       await pickFiles();
+    } else if (source == 'storage') {
+      final picked = await showStorageAttachmentPicker(context);
+      if (picked != null && mounted) _addPickedFiles([picked]);
+    } else if (source == 'chat_ref') {
+      final picked = await showConversationReferencePicker(
+        context,
+        excludeConversationId: widget.currentConversationId,
+      );
+      if (picked != null && mounted) {
+        setState(() {
+          if (!_referencedChats.any(
+            (r) => r.conversationId == picked.conversationId,
+          )) {
+            _referencedChats.add(picked);
+          }
+        });
+      }
+    } else if (source == 'link') {
+      final picked = await showModuleLinkPicker(context);
+      if (picked != null && mounted) {
+        final insertion = '[${picked.name}](${picked.url})';
+        final existing = _controller.text;
+        final next = existing.trim().isEmpty
+            ? insertion
+            : '$existing${existing.endsWith(' ') ? '' : ' '}$insertion';
+        setText('$next ');
+      }
     }
   }
 
@@ -526,10 +629,17 @@ class ComposerState extends State<Composer> {
     final submission = ComposerSubmission(
       text: rawText,
       files: List<AttachmentInput>.unmodifiable(_selectedFiles),
+      referencedChats: List<ReferencedConversation>.unmodifiable(
+        _referencedChats,
+      ),
     );
 
     _controller.clear();
-    setState(_selectedFiles.clear);
+    SeasonalEffectsController.instance.triggerComposerMelt();
+    setState(() {
+      _selectedFiles.clear();
+      _referencedChats.clear();
+    });
     widget.onSend(submission);
   }
 
@@ -563,8 +673,8 @@ class ComposerState extends State<Composer> {
           for (final shortcut in matches)
             ListTile(
               dense: true,
-              leading: Icon(
-                Icons.bolt_rounded,
+              leading: AlphaIcon(
+                AlphaIcons.bolt,
                 size: 18,
                 color: colors.primary,
               ),
@@ -605,8 +715,8 @@ class ComposerState extends State<Composer> {
         for (final tag in tagMatches)
           ListTile(
             dense: true,
-            leading: Icon(
-              Icons.sell_outlined,
+            leading: AlphaIcon(
+              AlphaIcons.tag,
               size: 17,
               color: colors.primary,
             ),
@@ -657,8 +767,44 @@ class ComposerState extends State<Composer> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (activeTrigger != null) ...[
-                  _buildTriggerPopup(context, activeTrigger),
+                  AlphaReveal(
+                    key: ValueKey('trigger-${activeTrigger.kind.name}'),
+                    duration: AlphaMotion.fast,
+                    beginOffset: const Offset(0, 0.08),
+                    child: _buildTriggerPopup(context, activeTrigger),
+                  ),
                   const SizedBox(height: 6),
+                ],
+                if (_referencedChats.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (var i = 0; i < _referencedChats.length; i++)
+                          InputChip(
+                            key: ValueKey(
+                              'ref-chip-${_referencedChats[i].conversationId}',
+                            ),
+                            avatar: const AlphaIcon(
+                              AlphaIcons.chatBubble,
+                              size: 15,
+                            ),
+                            label: Text(
+                              _referencedChats[i].title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onDeleted: widget.enabled && !widget.isGenerating
+                                ? () => setState(
+                                    () => _referencedChats.removeAt(i),
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
                 if (_selectedFiles.isNotEmpty) ...[
                   SizedBox(
@@ -680,6 +826,37 @@ class ComposerState extends State<Composer> {
                   ),
                   const SizedBox(height: 8),
                 ],
+                ValueListenableBuilder<bool>(
+                  valueListenable: ThemeManager().seasonalEffectsEnabled,
+                  builder: (_, effectsOn, _) {
+                    final isWinterFrost =
+                        effectsOn &&
+                        ThemeManager().activeSeason() == AppSeason.winter;
+                    if (!isWinterFrost) return const SizedBox.shrink();
+                    return ValueListenableBuilder<double>(
+                      valueListenable:
+                          SeasonalEffectsController.instance.composerFrostLevel,
+                      builder: (_, frostLevel, _) => Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 22),
+                        child: IgnorePointer(
+                          child: SizedBox(
+                            key: const ValueKey('composer-winter-frost'),
+                            width: double.infinity,
+                            height: (2.0 + frostLevel * 12.0).clamp(
+                              2.0,
+                              14.0,
+                            ),
+                            child: CustomPaint(
+                              painter: ComposerFrostPainter(
+                                frostLevel: frostLevel,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
                 Container(
                   key: const ValueKey('composer-container'),
                   padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
@@ -735,7 +912,7 @@ class ComposerState extends State<Composer> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : const Icon(Icons.add_rounded),
+                              : const AlphaIcon(AlphaIcons.add),
                           style: IconButton.styleFrom(
                             foregroundColor: colors.onSurfaceVariant,
                           ),
@@ -751,8 +928,7 @@ class ComposerState extends State<Composer> {
                               isLabelVisible: hasAiOverrides,
                               smallSize: 7,
                               backgroundColor: colors.primary,
-                              child: Icon(
-                                Icons.tune_rounded,
+                              child: AlphaSignatureIcon.aiControls(
                                 size: 20,
                                 color: hasAiOverrides
                                     ? colors.primary
@@ -792,17 +968,16 @@ class ComposerState extends State<Composer> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 2),
                           child: IconButton.filled(
+                            key: const ValueKey('composer-send-btn'),
                             tooltip: widget.isGenerating
                                 ? l10n.stopGeneration
                                 : l10n.send,
                             onPressed: widget.isGenerating
                                 ? widget.onStop
                                 : (_canSubmit ? _submit : null),
-                            icon: Icon(
-                              widget.isGenerating
-                                  ? Icons.stop_rounded
-                                  : Icons.arrow_upward_rounded,
-                            ),
+                            icon: widget.isGenerating
+                                ? const AlphaSignatureIcon.stop(size: 20)
+                                : const AlphaSignatureIcon.send(size: 21),
                             style: IconButton.styleFrom(
                               backgroundColor: widget.isGenerating
                                   ? colors.error

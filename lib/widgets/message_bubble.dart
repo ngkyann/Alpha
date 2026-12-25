@@ -12,6 +12,9 @@ import '../models/attachment.dart';
 import '../models/chat_message.dart';
 import '../services/ai_exceptions.dart';
 import '../services/prompt_version_engine.dart';
+import 'alpha_icons.dart';
+import 'alpha_motion.dart';
+import 'alpha_signature_icons.dart';
 import 'attachment_preview.dart';
 
 /// Option displayed inside the inline prompt editor's model selector.
@@ -68,11 +71,15 @@ class MessageBubble extends StatelessWidget {
     this.onDownloadAttachment,
   });
 
+  static final RegExp _complexMdRegex = RegExp(
+    r'(^|\n)\s*(#{1,6}|[-*+]|\d+\.|>)\s',
+  );
+
   bool _hasComplexMarkdown(String text) {
     if (text.contains('```') || text.contains('**') || text.contains('](')) {
       return true;
     }
-    if (RegExp(r'(^|\n)\s*(#{1,6}|[-*+]|\d+\.|>)\s').hasMatch(text)) {
+    if (_complexMdRegex.hasMatch(text)) {
       return true;
     }
     return text.contains('\n|') && text.contains('|');
@@ -138,48 +145,49 @@ class MessageBubble extends StatelessWidget {
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
             if (copyText.isNotEmpty)
               ListTile(
                 key: const ValueKey('bubble-menu-copy'),
-                leading: const Icon(Icons.copy_rounded),
+                leading: const AlphaIcon(AlphaIcons.copy),
                 title: Text(l10n.copy),
                 onTap: () => Navigator.pop(sheetContext, 'copy'),
               ),
             if (copyText.isNotEmpty)
               ListTile(
                 key: const ValueKey('bubble-menu-select'),
-                leading: const Icon(Icons.select_all_rounded),
+                leading: const AlphaIcon(AlphaIcons.selectAll),
                 title: Text(isVi ? 'Chọn văn bản' : 'Select Text'),
                 onTap: () => Navigator.pop(sheetContext, 'select'),
               ),
             if (isUser && onEdit != null)
               ListTile(
                 key: const ValueKey('bubble-menu-edit'),
-                leading: const Icon(Icons.edit_outlined),
+                leading: const AlphaIcon(AlphaIcons.edit),
                 title: Text(l10n.edit),
                 onTap: () => Navigator.pop(sheetContext, 'edit'),
               ),
             if (isUser && onRecall != null)
               ListTile(
                 key: const ValueKey('bubble-menu-recall'),
-                leading: const Icon(Icons.replay_rounded),
+                leading: const AlphaIcon(AlphaIcons.replay),
                 title: Text(isVi ? 'Gửi lại prompt' : 'Recall Prompt'),
                 onTap: () => Navigator.pop(sheetContext, 'recall'),
               ),
             if (!isUser && onRegenerate != null)
               ListTile(
                 key: const ValueKey('bubble-menu-regenerate'),
-                leading: const Icon(Icons.refresh_rounded),
+                leading: const AlphaIcon(AlphaIcons.refresh),
                 title: Text(l10n.regenerate),
                 onTap: () => Navigator.pop(sheetContext, 'regenerate'),
               ),
             if (onBranch != null)
               ListTile(
                 key: const ValueKey('bubble-menu-branch'),
-                leading: const Icon(Icons.call_split_rounded),
+                leading: const AlphaSignatureIcon.branch(size: 20),
                 title: Text(
                   isVi ? 'Tạo nhánh hội thoại' : 'Branch Conversation',
                 ),
@@ -187,6 +195,7 @@ class MessageBubble extends StatelessWidget {
               ),
             const SizedBox(height: 8),
           ],
+        ),
         ),
       ),
     );
@@ -218,7 +227,7 @@ class MessageBubble extends StatelessWidget {
             value: 'copy',
             child: ListTile(
               dense: true,
-              leading: const Icon(Icons.copy_rounded, size: 18),
+              leading: const AlphaIcon(AlphaIcons.copy, size: 18),
               title: Text(l10n.copy),
             ),
           ),
@@ -227,7 +236,7 @@ class MessageBubble extends StatelessWidget {
             value: 'edit',
             child: ListTile(
               dense: true,
-              leading: const Icon(Icons.edit_outlined, size: 18),
+              leading: const AlphaIcon(AlphaIcons.edit, size: 18),
               title: Text(l10n.edit),
             ),
           ),
@@ -236,7 +245,7 @@ class MessageBubble extends StatelessWidget {
             value: 'recall',
             child: ListTile(
               dense: true,
-              leading: const Icon(Icons.replay_rounded, size: 18),
+              leading: const AlphaIcon(AlphaIcons.replay, size: 18),
               title: Text(isVi ? 'Gửi lại prompt' : 'Recall Prompt'),
             ),
           ),
@@ -245,7 +254,7 @@ class MessageBubble extends StatelessWidget {
             value: 'regenerate',
             child: ListTile(
               dense: true,
-              leading: const Icon(Icons.refresh_rounded, size: 18),
+              leading: const AlphaIcon(AlphaIcons.refresh, size: 18),
               title: Text(l10n.regenerate),
             ),
           ),
@@ -254,7 +263,7 @@ class MessageBubble extends StatelessWidget {
             value: 'branch',
             child: ListTile(
               dense: true,
-              leading: const Icon(Icons.call_split_rounded, size: 18),
+              leading: const AlphaSignatureIcon.branch(size: 18),
               title: Text(
                 isVi ? 'Tạo nhánh hội thoại' : 'Branch Conversation',
               ),
@@ -352,20 +361,26 @@ class MessageBubble extends StatelessWidget {
 
         // Inline Edit card replaces the prompt bubble right in place.
         if (isUser && isInlineEditing && onSubmitInlineEdit != null) {
-          return Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              width: availableWidth * (isPhone ? 0.96 : 0.84),
-              margin: EdgeInsets.symmetric(
-                vertical: 6,
-                horizontal: horizontalMargin,
-              ),
-              child: _InlinePromptEditor(
-                initialText: message.content,
-                modelOptions: inlineModelOptions,
-                initialModelKey: initialInlineModelKey,
-                onCancel: onCancelInlineEdit,
-                onSubmit: onSubmitInlineEdit!,
+          return AlphaExpand(
+            child: AlphaReveal(
+              duration: AlphaMotion.fast,
+              beginOffset: const Offset(0, 0.04),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Container(
+                  width: availableWidth * (isPhone ? 0.96 : 0.84),
+                  margin: EdgeInsets.symmetric(
+                    vertical: 6,
+                    horizontal: horizontalMargin,
+                  ),
+                  child: _InlinePromptEditor(
+                    initialText: message.content,
+                    modelOptions: inlineModelOptions,
+                    initialModelKey: initialInlineModelKey,
+                    onCancel: onCancelInlineEdit,
+                    onSubmit: onSubmitInlineEdit!,
+                  ),
+                ),
               ),
             ),
           );
@@ -433,7 +448,6 @@ class MessageBubble extends StatelessWidget {
 
           contentWidget = GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: isPhone ? () => _copy(context, copyText) : null,
             onLongPress: isPhone
                 ? () => _showMobileContextMenu(
                     context,
@@ -491,8 +505,7 @@ class MessageBubble extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.auto_awesome_rounded,
+                              AlphaSignatureIcon.autoAi(
                                 size: 12,
                                 color: colors.primary,
                               ),
@@ -510,8 +523,8 @@ class MessageBubble extends StatelessWidget {
                               ),
                               if (onChangeModel != null) ...[
                                 const SizedBox(width: 3),
-                                Icon(
-                                  Icons.swap_horiz_rounded,
+                                AlphaIcon(
+                                  AlphaIcons.swap,
                                   size: 12,
                                   color: colors.onSurfaceVariant,
                                 ),
@@ -620,13 +633,13 @@ class MessageBubble extends StatelessWidget {
                         runSpacing: 2,
                         children: [
                           _ActionButton(
-                            icon: Icons.copy_rounded,
+                            icon: const AlphaIcon(AlphaIcons.copy, size: 17),
                             tooltip: AppLocalizations.of(context).copy,
                             onPressed: () => _copy(context, copyText),
                           ),
                           if (isUser && onRecall != null)
                             _ActionButton(
-                              icon: Icons.replay_rounded,
+                              icon: const AlphaIcon(AlphaIcons.replay, size: 17),
                               tooltip:
                                   Localizations.localeOf(context).languageCode ==
                                       'vi'
@@ -636,19 +649,19 @@ class MessageBubble extends StatelessWidget {
                             ),
                           if (isUser && onEdit != null)
                             _ActionButton(
-                              icon: Icons.edit_outlined,
+                              icon: const AlphaIcon(AlphaIcons.edit, size: 17),
                               tooltip: AppLocalizations.of(context).edit,
                               onPressed: onEdit!,
                             ),
                           if (!isUser && onRegenerate != null)
                             _ActionButton(
-                              icon: Icons.refresh_rounded,
+                              icon: const AlphaIcon(AlphaIcons.refresh, size: 17),
                               tooltip: AppLocalizations.of(context).regenerate,
                               onPressed: onRegenerate!,
                             ),
                           if (onBranch != null)
                             _ActionButton(
-                              icon: Icons.call_split_rounded,
+                              icon: const AlphaSignatureIcon.branch(size: 17),
                               tooltip:
                                   Localizations.localeOf(context).languageCode ==
                                       'vi'
@@ -702,7 +715,7 @@ class _VersionSwitcherPill extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
             padding: EdgeInsets.zero,
-            icon: const Icon(Icons.chevron_left_rounded, size: 16),
+            icon: const AlphaIcon(AlphaIcons.chevronLeft, size: 16),
             onPressed: canPrev && onSelectVersion != null
                 ? () => onSelectVersion!(meta.availableIndices[pos - 1])
                 : null,
@@ -721,7 +734,7 @@ class _VersionSwitcherPill extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
             padding: EdgeInsets.zero,
-            icon: const Icon(Icons.chevron_right_rounded, size: 16),
+            icon: const AlphaIcon(AlphaIcons.chevronRight, size: 16),
             onPressed: canNext && onSelectVersion != null
                 ? () => onSelectVersion!(meta.availableIndices[pos + 1])
                 : null,
@@ -892,22 +905,45 @@ class _ParsedContent {
   const _ParsedContent({required this.thinking, required this.answer});
 }
 
+final RegExp _thinkOpenTagRegex = RegExp(r'<think>', caseSensitive: false);
+final RegExp _thinkCloseTagRegex = RegExp(r'</think>', caseSensitive: false);
+
 _ParsedContent _parseThinkingContent(String raw) {
-  final openIdx = raw.indexOf('<think>');
-  if (openIdx < 0) {
-    return _ParsedContent(thinking: null, answer: raw);
+  final thoughts = <String>[];
+  final answerParts = <String>[];
+  var cursor = 0;
+  var sawThinkTag = false;
+  while (cursor < raw.length) {
+    final openMatch = _thinkOpenTagRegex.firstMatch(raw.substring(cursor));
+    if (openMatch == null) {
+      final tail = raw.substring(cursor).trim();
+      if (tail.isNotEmpty) answerParts.add(tail);
+      break;
+    }
+    sawThinkTag = true;
+    final absOpenStart = cursor + openMatch.start;
+    final absOpenEnd = cursor + openMatch.end;
+    final before = raw.substring(cursor, absOpenStart).trim();
+    if (before.isNotEmpty) answerParts.add(before);
+
+    final closeMatch = _thinkCloseTagRegex.firstMatch(raw.substring(absOpenEnd));
+    if (closeMatch == null) {
+      final unclosed = raw.substring(absOpenEnd).trim();
+      if (unclosed.isNotEmpty) thoughts.add(unclosed);
+      break;
+    }
+    final absCloseStart = absOpenEnd + closeMatch.start;
+    final absCloseEnd = absOpenEnd + closeMatch.end;
+    final block = raw.substring(absOpenEnd, absCloseStart).trim();
+    if (block.isNotEmpty) thoughts.add(block);
+    cursor = absCloseEnd;
   }
-  final closeIdx = raw.indexOf('</think>', openIdx + 7);
-  if (closeIdx < 0) {
-    final thinking = raw.substring(openIdx + 7).trim();
-    final prefix = raw.substring(0, openIdx).trim();
-    return _ParsedContent(thinking: thinking, answer: prefix);
-  }
-  final thinking = raw.substring(openIdx + 7, closeIdx).trim();
-  final before = raw.substring(0, openIdx).trim();
-  final after = raw.substring(closeIdx + 8).trim();
-  final answer = [before, after].where((s) => s.isNotEmpty).join('\n\n');
-  return _ParsedContent(thinking: thinking, answer: answer);
+  return _ParsedContent(
+    thinking: thoughts.isEmpty ? null : thoughts.join('\n\n'),
+    answer: answerParts.isEmpty && thoughts.isEmpty && !sawThinkTag
+        ? raw
+        : answerParts.join('\n\n'),
+  );
 }
 
 class _ErrorResponseCard extends StatelessWidget {
@@ -947,8 +983,8 @@ class _ErrorResponseCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                Icons.error_outline_rounded,
+              AlphaIcon(
+                AlphaIcons.error,
                 size: 20,
                 color: colors.error,
               ),
@@ -986,13 +1022,13 @@ class _ErrorResponseCard extends StatelessWidget {
                 if (onRetry != null)
                   FilledButton.tonalIcon(
                     onPressed: onRetry,
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    icon: const AlphaIcon(AlphaIcons.refresh, size: 16),
                     label: Text(l10n.retry),
                   ),
                 if (onChangeModel != null)
                   OutlinedButton.icon(
                     onPressed: onChangeModel,
-                    icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                    icon: const AlphaIcon(AlphaIcons.swap, size: 16),
                     label: Text(isVi ? 'Đổi model' : 'Change Model'),
                   ),
               ],
@@ -1007,8 +1043,8 @@ class _ErrorResponseCard extends StatelessWidget {
                 dense: true,
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(top: 6),
-                leading: Icon(
-                  Icons.code_rounded,
+                leading: AlphaIcon(
+                  AlphaIcons.code,
                   size: 16,
                   color: colors.onSurfaceVariant,
                 ),
@@ -1066,8 +1102,8 @@ class _ThinkingDisclosure extends StatelessWidget {
         dense: true,
         tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
         childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        leading: Icon(
-          Icons.psychology_outlined,
+        leading: AlphaIcon(
+          AlphaIcons.reasoning,
           size: 18,
           color: colors.primary,
         ),
@@ -1096,7 +1132,7 @@ class _ThinkingDisclosure extends StatelessWidget {
 // ============================================================
 
 class _ActionButton extends StatelessWidget {
-  final IconData icon;
+  final Widget icon;
   final String tooltip;
   final VoidCallback onPressed;
 
@@ -1109,7 +1145,7 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      icon: Icon(icon, size: 17),
+      icon: icon,
       tooltip: tooltip,
       visualDensity: VisualDensity.compact,
       constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
@@ -1195,7 +1231,7 @@ class _CodeBlock extends StatelessWidget {
   }
 
   Color get _backgroundColor {
-    if (codeTheme != null && isDark) {
+    if (codeTheme != null) {
       return codeTheme!.background;
     }
     if (isDark) {
@@ -1275,7 +1311,7 @@ class _CodeBlock extends StatelessWidget {
                 tooltip: AppLocalizations.of(context).copy,
                 visualDensity: VisualDensity.compact,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                icon: Icon(Icons.copy_rounded, size: 16, color: foreground),
+                icon: AlphaIcon(AlphaIcons.copy, size: 16, color: foreground),
                 onPressed: () => _copyCode(context),
               ),
             ],

@@ -8,9 +8,10 @@ enum AppScreenSize { compact, medium, expanded }
 abstract final class AppBreakpoints {
   static const double compactMax = 600;
   static const double mediumMax = 1024;
-  static const double readingMaxWidth = 860;
+  static const double readingMaxWidth = 1080;
   static const double settingsMaxWidth = 820;
   static const double sidebarWidth = 292;
+  static const double sidebarRailWidth = 60;
 
   static AppScreenSize ofWidth(double width) {
     if (width < compactMax) return AppScreenSize.compact;

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../services/typing_smoother.dart';
+
 /// Work mode separating everyday instant chatting from advanced developer controls.
 enum WorkMode { chat, dev }
 
@@ -17,6 +19,7 @@ class AiGenerationConfig {
   final int? contextLimit;
   final bool reasoningMode;
   final bool webSearchMode;
+  final int typingSpeedCps;
 
   const AiGenerationConfig({
     this.preset = AiGenerationPreset.balanced,
@@ -27,6 +30,7 @@ class AiGenerationConfig {
     this.contextLimit,
     this.reasoningMode = false,
     this.webSearchMode = false,
+    this.typingSpeedCps = TypingSmoother.defaultSpeedCps,
   });
 
   /// Default balanced configuration (defers sampling defaults to each provider).
@@ -54,6 +58,7 @@ class AiGenerationConfig {
     bool webSearchMode = false,
     int? contextLimit,
     int? maxOutputTokens,
+    int? typingSpeedCps,
   }) {
     final base = switch (preset) {
       AiGenerationPreset.balanced => balanced,
@@ -68,6 +73,7 @@ class AiGenerationConfig {
       webSearchMode: webSearchMode,
       contextLimit: contextLimit,
       maxOutputTokens: maxOutputTokens,
+      typingSpeedCps: typingSpeedCps,
     );
   }
 
@@ -85,13 +91,18 @@ class AiGenerationConfig {
   AiGenerationConfig normalized() {
     return AiGenerationConfig(
       preset: preset,
-      temperature: temperature?.clamp(0.0, 2.0).toDouble(),
-      topP: topP?.clamp(0.0, 1.0).toDouble(),
+      temperature: temperature != null && temperature!.isFinite
+          ? temperature!.clamp(0.0, 2.0).toDouble()
+          : null,
+      topP: topP != null && topP!.isFinite
+          ? topP!.clamp(0.0, 1.0).toDouble()
+          : null,
       topK: topK?.clamp(1, 200),
       maxOutputTokens: maxOutputTokens?.clamp(64, 131072),
       contextLimit: contextLimit?.clamp(1024, 2000000),
       reasoningMode: reasoningMode,
       webSearchMode: webSearchMode,
+      typingSpeedCps: TypingSmoother.clampSpeedCps(typingSpeedCps),
     );
   }
 
@@ -104,6 +115,7 @@ class AiGenerationConfig {
     int? contextLimit,
     bool? reasoningMode,
     bool? webSearchMode,
+    int? typingSpeedCps,
     bool clearTemperature = false,
     bool clearTopP = false,
     bool clearTopK = false,
@@ -123,6 +135,7 @@ class AiGenerationConfig {
           : (contextLimit ?? this.contextLimit),
       reasoningMode: reasoningMode ?? this.reasoningMode,
       webSearchMode: webSearchMode ?? this.webSearchMode,
+      typingSpeedCps: typingSpeedCps ?? this.typingSpeedCps,
     );
   }
 
@@ -135,6 +148,7 @@ class AiGenerationConfig {
     'contextLimit': contextLimit,
     'reasoningMode': reasoningMode,
     'webSearchMode': webSearchMode,
+    'typingSpeedCps': typingSpeedCps,
   };
 
   factory AiGenerationConfig.fromMap(Map<String, dynamic> map) {
@@ -152,6 +166,9 @@ class AiGenerationConfig {
       contextLimit: (map['contextLimit'] as num?)?.toInt(),
       reasoningMode: map['reasoningMode'] == true,
       webSearchMode: map['webSearchMode'] == true,
+      typingSpeedCps:
+          (map['typingSpeedCps'] as num?)?.toInt() ??
+          TypingSmoother.defaultSpeedCps,
     ).normalized();
   }
 
@@ -166,7 +183,8 @@ class AiGenerationConfig {
         other.maxOutputTokens == maxOutputTokens &&
         other.contextLimit == contextLimit &&
         other.reasoningMode == reasoningMode &&
-        other.webSearchMode == webSearchMode;
+        other.webSearchMode == webSearchMode &&
+        other.typingSpeedCps == typingSpeedCps;
   }
 
   @override
@@ -179,5 +197,6 @@ class AiGenerationConfig {
     contextLimit,
     reasoningMode,
     webSearchMode,
+    typingSpeedCps,
   );
 }

@@ -549,7 +549,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutExport => 'Export – Export JSON';
 
   @override
-  String get shortcutStats => 'Stats – Model Analytics & P/P';
+  String get shortcutStats => 'Stats – Model Analytics';
 
   @override
   String get shortcutSkills => 'Skills – Manage Skills';

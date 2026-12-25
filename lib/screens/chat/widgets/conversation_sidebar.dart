@@ -2,12 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/conversation.dart';
+import '../../../widgets/alpha_icons.dart';
+import '../../../widgets/alpha_signature_icons.dart';
 
 typedef RenameConversationCallback = void Function(String id, String title);
+
+/// Active section rendered in the main pane (inline on Desktop/Web >= 850px).
+enum WorkspaceSection { chat, storage, module, settings }
 
 class ConversationSidebar extends StatefulWidget {
   final List<Conversation> conversations;
   final String? selectedConversationId;
+  final WorkspaceSection activeSection;
 
   final VoidCallback onNewChat;
   final ValueChanged<Conversation> onSelect;
@@ -16,7 +22,9 @@ class ConversationSidebar extends StatefulWidget {
   final ValueChanged<Conversation> onPin;
   final ValueChanged<Conversation> onDelete;
   final VoidCallback? onClose;
-  final VoidCallback? onOpenSkills;
+  final VoidCallback? onOpenCommandPalette;
+  final VoidCallback? onOpenStorage;
+  final VoidCallback? onOpenModule;
   final VoidCallback? onOpenSettings;
   final ValueChanged<Conversation>? onExportConversation;
   final bool isDrawer;
@@ -26,6 +34,7 @@ class ConversationSidebar extends StatefulWidget {
     super.key,
     required this.conversations,
     required this.selectedConversationId,
+    this.activeSection = WorkspaceSection.chat,
     required this.onNewChat,
     required this.onSelect,
     required this.onRename,
@@ -33,7 +42,9 @@ class ConversationSidebar extends StatefulWidget {
     required this.onPin,
     required this.onDelete,
     this.onClose,
-    this.onOpenSkills,
+    this.onOpenCommandPalette,
+    this.onOpenStorage,
+    this.onOpenModule,
     this.onOpenSettings,
     this.onExportConversation,
     this.isDrawer = true,
@@ -81,44 +92,18 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
   Future<void> _renameConversation(Conversation conversation) async {
     final l10n = AppLocalizations.of(context);
-    final controller = TextEditingController(text: conversation.title);
-
     final newTitle = await showDialog<String>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(l10n.renameConversation),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            maxLength: 80,
-            decoration: InputDecoration(
-              hintText: l10n.conversationName,
-              border: const OutlineInputBorder(),
-            ),
-            onSubmitted: (value) {
-              Navigator.pop(dialogContext, value);
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(dialogContext, controller.text);
-              },
-              child: Text(l10n.save),
-            ),
-          ],
-        );
-      },
+      builder: (_) => _RenameConversationDialog(
+        initialTitle: conversation.title,
+        dialogTitle: l10n.renameConversation,
+        hintText: l10n.conversationName,
+        cancelLabel: l10n.cancel,
+        saveLabel: l10n.save,
+      ),
     );
 
-    controller.dispose();
-
-    if (newTitle == null || newTitle.trim().isEmpty) {
+    if (!mounted || newTitle == null || newTitle.trim().isEmpty) {
       return;
     }
 
@@ -142,7 +127,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
+              backgroundColor: Theme.of(dialogContext).colorScheme.error,
             ),
             onPressed: () {
               Navigator.pop(dialogContext, true);
@@ -153,7 +138,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
       ),
     );
 
-    if (confirmed == true) {
+    if (mounted && confirmed == true) {
       widget.onDelete(conversation);
     }
   }
@@ -198,25 +183,28 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
             ),
             child: Row(
               children: [
-                Icon(
-                  isTemp
-                      ? (expiringSoon
-                            ? Icons.hourglass_bottom_rounded
-                            : Icons.hourglass_top_rounded)
-                      : conversation.isPinned
-                      ? Icons.push_pin_outlined
-                      : conversation.isBranch
-                      ? Icons.call_split_rounded
-                      : Icons.chat_bubble_outline,
-                  size: 17,
-                  color: expiringSoon
-                      ? warningAmber
-                      : isTemp
-                      ? colorScheme.primary
-                      : conversation.isBranch
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                ),
+                if (isTemp)
+                  AlphaIcon(
+                    AlphaIcons.hourglass,
+                    size: 17,
+                    color: expiringSoon ? warningAmber : colorScheme.primary,
+                  )
+                else if (conversation.isPinned)
+                  AlphaIcon(
+                    AlphaIcons.pin,
+                    size: 17,
+                    color: colorScheme.onSurfaceVariant,
+                  )
+                else if (conversation.isBranch)
+                  AlphaSignatureIcon.branch(
+                    size: 17,
+                    color: colorScheme.primary,
+                  )
+                else
+                  AlphaSignatureIcon.chatBubble(
+                    size: 17,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -259,7 +247,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   elevation: 8,
-                  icon: const Icon(Icons.more_horiz, size: 20),
+                  icon: const AlphaIcon(AlphaIcons.more, size: 20),
                   onSelected: (action) {
                     switch (action) {
                       case 'rename':
@@ -279,7 +267,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                       value: 'rename',
                       child: ListTile(
                         dense: true,
-                        leading: const Icon(Icons.edit_outlined),
+                        leading: const AlphaIcon(AlphaIcons.edit),
                         title: Text(l10n.rename),
                       ),
                     ),
@@ -287,10 +275,10 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                       value: 'pin',
                       child: ListTile(
                         dense: true,
-                        leading: Icon(
+                        leading: AlphaIcon(
                           conversation.isPinned
-                              ? Icons.push_pin
-                              : Icons.push_pin_outlined,
+                              ? AlphaIcons.pinOff
+                              : AlphaIcons.pin,
                         ),
                         title: Text(
                           conversation.isPinned ? l10n.unpin : l10n.pin,
@@ -301,10 +289,10 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                       value: 'archive',
                       child: ListTile(
                         dense: true,
-                        leading: Icon(
+                        leading: AlphaIcon(
                           conversation.isArchived
-                              ? Icons.unarchive_outlined
-                              : Icons.archive_outlined,
+                              ? AlphaIcons.unarchive
+                              : AlphaIcons.archive,
                         ),
                         title: Text(
                           conversation.isArchived
@@ -318,7 +306,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         value: 'export',
                         child: ListTile(
                           dense: true,
-                          leading: const Icon(Icons.file_download_outlined),
+                          leading: const AlphaIcon(AlphaIcons.fileDownload),
                           title: Text(
                             Localizations.localeOf(context).languageCode == 'vi'
                                 ? 'Xuất JSON'
@@ -331,7 +319,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                       value: 'delete',
                       child: ListTile(
                         dense: true,
-                        leading: const Icon(Icons.delete_outline),
+                        leading: const AlphaIcon(AlphaIcons.delete),
                         title: Text(l10n.delete),
                       ),
                     ),
@@ -352,7 +340,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
     final pinned = conversations.where((item) => item.isPinned).toList();
     final unpinned = conversations.where((item) => !item.isPinned).toList();
 
-    final now = DateTime.now();
+    final now = _now;
     final todayStart = DateTime(now.year, now.month, now.day);
     final weekStart = todayStart.subtract(const Duration(days: 7));
 
@@ -368,6 +356,39 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
         weekItems.add(conv);
       } else {
         olderItems.add(conv);
+      }
+    }
+
+    final listRows = <({String? header, Conversation? conv})>[];
+    if (pinned.isNotEmpty) {
+      listRows.add((header: l10n.pinned, conv: null));
+      for (final c in pinned) {
+        listRows.add((header: null, conv: c));
+      }
+    }
+    if (_activeTab == _SidebarTab.archived && unpinned.isNotEmpty) {
+      listRows.add((header: l10n.archived, conv: null));
+      for (final c in unpinned) {
+        listRows.add((header: null, conv: c));
+      }
+    } else {
+      if (todayItems.isNotEmpty) {
+        listRows.add((header: l10n.today, conv: null));
+        for (final c in todayItems) {
+          listRows.add((header: null, conv: c));
+        }
+      }
+      if (weekItems.isNotEmpty) {
+        listRows.add((header: l10n.last7Days, conv: null));
+        for (final c in weekItems) {
+          listRows.add((header: null, conv: c));
+        }
+      }
+      if (olderItems.isNotEmpty) {
+        listRows.add((header: l10n.older, conv: null));
+        for (final c in olderItems) {
+          listRows.add((header: null, conv: c));
+        }
       }
     }
 
@@ -396,16 +417,35 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                   Expanded(
                     child: Text(
                       'Alpha',
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
                       ),
                     ),
                   ),
+                  if (widget.onOpenCommandPalette != null)
+                    IconButton(
+                      key: const ValueKey('sidebar-search-btn'),
+                      tooltip: isVi ? 'Tìm kiếm (Ctrl + K)' : 'Search (Ctrl + K)',
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 34,
+                        minHeight: 34,
+                      ),
+                      onPressed: widget.onOpenCommandPalette,
+                      icon: const AlphaIcon(AlphaIcons.search, size: 18),
+                    ),
                   IconButton(
+                    key: const ValueKey('sidebar-collapse-btn'),
                     tooltip: l10n.closeSidebar,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 34,
+                      minHeight: 34,
+                    ),
                     onPressed: widget.onClose,
-                    icon: const Icon(Icons.view_sidebar_outlined, size: 20),
+                    icon: const AlphaSignatureIcon.sidebarToggle(size: 20),
                   ),
                 ],
               ),
@@ -414,7 +454,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: FilledButton.icon(
                 onPressed: widget.onNewChat,
-                icon: const Icon(Icons.edit_square, size: 18),
+                icon: const AlphaSignatureIcon.newChat(size: 18),
                 label: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -429,6 +469,45 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 ),
               ),
             ),
+            if (widget.onOpenStorage != null ||
+                widget.onOpenModule != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                child: Column(
+                  children: [
+                    if (widget.onOpenStorage != null)
+                      ListTile(
+                        key: const ValueKey('sidebar-storage-btn'),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        selected:
+                            widget.activeSection == WorkspaceSection.storage,
+                        selectedTileColor: colorScheme.secondaryContainer,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        leading: const AlphaIcon(AlphaIcons.storage, size: 18),
+                        title: Text(isVi ? 'Lưu trữ' : 'Storage'),
+                        onTap: widget.onOpenStorage,
+                      ),
+                    if (widget.onOpenModule != null)
+                      ListTile(
+                        key: const ValueKey('sidebar-module-btn'),
+                        dense: true,
+                        visualDensity: VisualDensity.compact,
+                        selected:
+                            widget.activeSection == WorkspaceSection.module,
+                        selectedTileColor: colorScheme.secondaryContainer,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        leading: const AlphaIcon(AlphaIcons.plugin, size: 18),
+                        title: const Text('Module'),
+                        onTap: widget.onOpenModule,
+                      ),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
               child: TextField(
@@ -438,7 +517,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 },
                 decoration: InputDecoration(
                   hintText: l10n.searchConversations,
-                  prefixIcon: const Icon(Icons.search, size: 19),
+                  prefixIcon: const AlphaIcon(AlphaIcons.search, size: 19),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
@@ -446,7 +525,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                             _searchController.clear();
                             setState(() => _query = '');
                           },
-                          icon: const Icon(Icons.close, size: 18),
+                          icon: const AlphaIcon(AlphaIcons.close, size: 18),
                         ),
                   isDense: true,
                   border: OutlineInputBorder(
@@ -522,64 +601,284 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         ),
                       ),
                     )
-                  : ListView(
+                  : ListView.builder(
                       padding: const EdgeInsets.only(bottom: 16),
-                      children: [
-                        if (pinned.isNotEmpty) ...[
-                          _sectionTitle(l10n.pinned),
-                          ...pinned.map(_conversationTile),
-                        ],
-                        if (_activeTab == _SidebarTab.archived &&
-                            unpinned.isNotEmpty) ...[
-                          _sectionTitle(l10n.archived),
-                          ...unpinned.map(_conversationTile),
-                        ] else ...[
-                          if (todayItems.isNotEmpty) ...[
-                            _sectionTitle(l10n.today),
-                            ...todayItems.map(_conversationTile),
-                          ],
-                          if (weekItems.isNotEmpty) ...[
-                            _sectionTitle(l10n.last7Days),
-                            ...weekItems.map(_conversationTile),
-                          ],
-                          if (olderItems.isNotEmpty) ...[
-                            _sectionTitle(l10n.older),
-                            ...olderItems.map(_conversationTile),
-                          ],
-                        ],
-                      ],
+                      itemCount: listRows.length,
+                      itemBuilder: (_, index) {
+                        final row = listRows[index];
+                        if (row.header != null) {
+                          return _sectionTitle(row.header!);
+                        }
+                        return _conversationTile(row.conv!);
+                      },
                     ),
             ),
-            if (widget.onOpenSkills != null || widget.onOpenSettings != null) ...[
+            if (widget.onOpenSettings != null) ...[
               const Divider(height: 1),
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                child: Column(
-                  children: [
-                    if (widget.onOpenSkills != null)
-                      ListTile(
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        leading: const Icon(Icons.extension_outlined, size: 18),
-                        title: const Text('Skills'),
-                        onTap: widget.onOpenSkills,
+                child: ListTile(
+                  key: const ValueKey('sidebar-settings-btn'),
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
+                  selected: widget.activeSection == WorkspaceSection.settings,
+                  selectedTileColor: colorScheme.secondaryContainer,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  leading: const AlphaIcon(AlphaIcons.settings, size: 18),
+                  title: Text(l10n.settings),
+                  onTap: widget.onOpenSettings,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RenameConversationDialog extends StatefulWidget {
+  final String initialTitle;
+  final String dialogTitle;
+  final String hintText;
+  final String cancelLabel;
+  final String saveLabel;
+
+  const _RenameConversationDialog({
+    required this.initialTitle,
+    required this.dialogTitle,
+    required this.hintText,
+    required this.cancelLabel,
+    required this.saveLabel,
+  });
+
+  @override
+  State<_RenameConversationDialog> createState() =>
+      _RenameConversationDialogState();
+}
+
+class _RenameConversationDialogState extends State<_RenameConversationDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialTitle,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.dialogTitle),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 80,
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          border: const OutlineInputBorder(),
+        ),
+        onSubmitted: (value) => Navigator.pop(context, value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _controller.text),
+          child: Text(widget.saveLabel),
+        ),
+      ],
+    );
+  }
+}
+
+/// Compact ~60px icon-only rail shown when the Desktop/Web sidebar collapses.
+class ConversationSidebarRail extends StatelessWidget {
+  final List<Conversation> conversations;
+  final String? selectedConversationId;
+  final WorkspaceSection activeSection;
+  final VoidCallback onExpand;
+  final VoidCallback onNewChat;
+  final VoidCallback? onOpenCommandPalette;
+  final VoidCallback? onOpenStorage;
+  final VoidCallback? onOpenModule;
+  final VoidCallback? onOpenSettings;
+  final ValueChanged<Conversation> onSelectConversation;
+
+  const ConversationSidebarRail({
+    super.key,
+    required this.conversations,
+    required this.selectedConversationId,
+    this.activeSection = WorkspaceSection.chat,
+    required this.onExpand,
+    required this.onNewChat,
+    this.onOpenCommandPalette,
+    this.onOpenStorage,
+    this.onOpenModule,
+    this.onOpenSettings,
+    required this.onSelectConversation,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final colors = Theme.of(context).colorScheme;
+
+    final visibleRecent = conversations
+        .where((c) => !c.isArchived)
+        .take(5)
+        .toList(growable: false);
+
+    return Material(
+      key: const ValueKey('sidebar-mini-rail'),
+      color: colors.surfaceContainerLow,
+      child: SafeArea(
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Tooltip(
+              message: isVi ? 'Mở rộng thanh bên' : 'Expand sidebar',
+              child: InkWell(
+                key: const ValueKey('rail-expand-logo-btn'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: onExpand,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(9),
+                    child: Image.asset(
+                      'assets/images/alpha_logo.png',
+                      width: 30,
+                      height: 30,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => AlphaSignatureIcon.autoAi(
+                        size: 24,
+                        color: colors.primary,
                       ),
-                    if (widget.onOpenSettings != null)
-                      ListTile(
-                        key: const ValueKey('sidebar-settings-btn'),
-                        dense: true,
-                        visualDensity: VisualDensity.compact,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            IconButton(
+              key: const ValueKey('rail-new-chat-btn'),
+              tooltip: l10n.newConversation,
+              onPressed: onNewChat,
+              icon: AlphaSignatureIcon.newChat(
+                size: 20,
+                color: colors.primary,
+              ),
+            ),
+            if (onOpenCommandPalette != null)
+              IconButton(
+                key: const ValueKey('rail-search-btn'),
+                tooltip: isVi ? 'Tìm kiếm (Ctrl + K)' : 'Search (Ctrl + K)',
+                onPressed: onOpenCommandPalette,
+                icon: const AlphaIcon(AlphaIcons.search, size: 19),
+              ),
+            if (onOpenStorage != null)
+              IconButton(
+                key: const ValueKey('rail-storage-btn'),
+                tooltip: isVi ? 'Lưu trữ' : 'Storage',
+                isSelected: activeSection == WorkspaceSection.storage,
+                style: IconButton.styleFrom(
+                  backgroundColor: activeSection == WorkspaceSection.storage
+                      ? colors.secondaryContainer
+                      : Colors.transparent,
+                ),
+                onPressed: onOpenStorage,
+                icon: const AlphaIcon(AlphaIcons.storage, size: 19),
+              ),
+            if (onOpenModule != null)
+              IconButton(
+                key: const ValueKey('rail-module-btn'),
+                tooltip: 'Module',
+                isSelected: activeSection == WorkspaceSection.module,
+                style: IconButton.styleFrom(
+                  backgroundColor: activeSection == WorkspaceSection.module
+                      ? colors.secondaryContainer
+                      : Colors.transparent,
+                ),
+                onPressed: onOpenModule,
+                icon: const AlphaIcon(AlphaIcons.plugin, size: 19),
+              ),
+            if (visibleRecent.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                child: Divider(height: 1),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  children: [
+                    for (final conv in visibleRecent)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: IconButton(
+                            key: ValueKey('rail-conv-${conv.id}'),
+                            tooltip: conv.title,
+                            isSelected: conv.id == selectedConversationId,
+                            style: IconButton.styleFrom(
+                              backgroundColor: conv.id == selectedConversationId
+                                  ? colors.secondaryContainer
+                                  : Colors.transparent,
+                            ),
+                            onPressed: () => onSelectConversation(conv),
+                            icon: conv.isTemporary
+                                ? AlphaIcon(
+                                    AlphaIcons.hourglass,
+                                    size: 18,
+                                    color: colors.primary,
+                                  )
+                                : conv.isPinned
+                                ? AlphaIcon(
+                                    AlphaIcons.pin,
+                                    size: 18,
+                                    color: colors.onSurfaceVariant,
+                                  )
+                                : conv.isBranch
+                                ? AlphaSignatureIcon.branch(
+                                    size: 18,
+                                    color: colors.primary,
+                                  )
+                                : AlphaSignatureIcon.chatBubble(
+                                    size: 18,
+                                    color: conv.id == selectedConversationId
+                                        ? colors.onSecondaryContainer
+                                        : colors.onSurfaceVariant,
+                                  ),
+                          ),
                         ),
-                        leading: const Icon(Icons.settings_outlined, size: 18),
-                        title: Text(l10n.settings),
-                        onTap: widget.onOpenSettings,
                       ),
                   ],
+                ),
+              ),
+            ] else
+              const Spacer(),
+            if (onOpenSettings != null) ...[
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: IconButton(
+                  key: const ValueKey('rail-settings-btn'),
+                  tooltip: l10n.settings,
+                  isSelected: activeSection == WorkspaceSection.settings,
+                  style: IconButton.styleFrom(
+                    backgroundColor: activeSection == WorkspaceSection.settings
+                        ? colors.secondaryContainer
+                        : Colors.transparent,
+                  ),
+                  onPressed: onOpenSettings,
+                  icon: const AlphaIcon(AlphaIcons.settings, size: 19),
                 ),
               ),
             ],

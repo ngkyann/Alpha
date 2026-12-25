@@ -69,7 +69,7 @@ class KeyboardShortcutsService {
     ),
     ShortcutDefinition('compress', 'Compress – Compress context', 'Ctrl + M'),
     ShortcutDefinition('export', 'Export – Export JSON', 'Ctrl + E'),
-    ShortcutDefinition('stats', 'Stats – Model Analytics & P/P', 'Ctrl + I'),
+    ShortcutDefinition('stats', 'Stats – Model Analytics', 'Ctrl + I'),
     ShortcutDefinition('skills', 'Skills – Skills & Memory', 'Ctrl + G'),
     ShortcutDefinition('sidebar', 'Sidebar – Toggle sidebar', 'Esc'),
     ShortcutDefinition('keymap', 'Keymap – Shortcut list', r'Ctrl + \'),
@@ -99,9 +99,24 @@ class KeyboardShortcutsService {
       return defaults;
     }
 
-    final result = _defaults();
-    final used = <String>{};
+    final result = <String, String>{
+      for (final definition in definitions)
+        definition.id: definition.editable ? '' : definition.defaultKey,
+    };
+    final used = <String>{
+      for (final definition in definitions)
+        if (!definition.editable) definition.defaultKey.toLowerCase(),
+    };
     var changed = false;
+
+    String pickFallback(String preferred) {
+      if (!used.contains(preferred.toLowerCase())) return preferred;
+      for (var i = 1; i <= 9; i++) {
+        final candidate = 'Ctrl + Alt + $i';
+        if (!used.contains(candidate.toLowerCase())) return candidate;
+      }
+      return '';
+    }
 
     for (final definition in definitions) {
       if (!definition.editable) continue;
@@ -119,19 +134,14 @@ class KeyboardShortcutsService {
       final isInvalid =
           !isValidCombination(value) || used.contains(value.toLowerCase());
       if (isInvalid) {
-        value = definition.defaultKey;
+        value = pickFallback(definition.defaultKey);
         changed = true;
-      }
-
-      // Default combinations are unique; a duplicate here means saved data
-      // is inconsistent, so use the first valid assignment and flag cleanup.
-      if (used.contains(value.toLowerCase())) {
-        changed = true;
-        continue;
       }
 
       result[definition.id] = value;
-      used.add(value.toLowerCase());
+      if (value.isNotEmpty) {
+        used.add(value.toLowerCase());
+      }
       if (candidate != value) changed = true;
     }
 
@@ -156,18 +166,34 @@ class KeyboardShortcutsService {
   }
 
   Future<void> save(Map<String, String> shortcuts) async {
-    final normalized = _defaults();
-    final used = <String>{};
+    final normalized = <String, String>{
+      for (final definition in definitions)
+        definition.id: definition.editable ? '' : definition.defaultKey,
+    };
+    final used = <String>{
+      for (final definition in definitions)
+        if (!definition.editable) definition.defaultKey.toLowerCase(),
+    };
+
+    String pickFallback(String preferred) {
+      if (!used.contains(preferred.toLowerCase())) return preferred;
+      for (var i = 1; i <= 9; i++) {
+        final candidate = 'Ctrl + Alt + $i';
+        if (!used.contains(candidate.toLowerCase())) return candidate;
+      }
+      return '';
+    }
 
     for (final definition in definitions) {
       if (!definition.editable) continue;
       var value = shortcuts[definition.id]?.trim() ?? definition.defaultKey;
       if (!isValidCombination(value) || used.contains(value.toLowerCase())) {
-        value = definition.defaultKey;
+        value = pickFallback(definition.defaultKey);
       }
-      if (used.contains(value.toLowerCase())) continue;
       normalized[definition.id] = value;
-      used.add(value.toLowerCase());
+      if (value.isNotEmpty) {
+        used.add(value.toLowerCase());
+      }
     }
 
     final prefs = await SharedPreferences.getInstance();

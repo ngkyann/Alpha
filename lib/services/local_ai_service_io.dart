@@ -18,8 +18,10 @@ class LocalAiService {
 
   LlamaEngine? _engine;
   Future<void>? _initializationFuture;
+  Future<void> _opChain = Future<void>.value();
 
   bool _isReady = false;
+  bool _swapping = false;
   bool _disposeRequested = false;
   String? _initializationError;
   String? _activeModelPath;
@@ -28,11 +30,23 @@ class LocalAiService {
   int _activeGenerations = 0;
   Completer<void>? _generationsIdle;
 
-  bool get isReady => _isReady;
+  bool get isReady => _isReady && !_swapping && !_disposeRequested;
   String? get initializationError => _initializationError;
   String? get activeModelPath => _activeModelPath;
   String get activeModelName => _activeModelName;
   bool get isUsingCustomModel => _isUsingCustomModel;
+
+  Future<T> _runSerialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opChain = _opChain.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
 
   /// Validates `.gguf` extension and the 4-byte `GGUF` magic header without
   /// loading the full file into memory.
@@ -118,19 +132,31 @@ class LocalAiService {
         'Chưa có file model cục bộ (${LocalAiConstants.modelFileName}).',
       );
     }
-    final modelBytes = byteData.buffer.asUint8List(
-      byteData.offsetInBytes,
-      byteData.lengthInBytes,
-    );
 
     final temporaryFile = File('$modelPath.part');
+    final sink = temporaryFile.openWrite(mode: FileMode.writeOnly);
     try {
-      if (await temporaryFile.exists()) {
-        await temporaryFile.delete();
+      // Write in 1 MB chunks to avoid allocating an extra full-size copy.
+      const chunkBytes = 1024 * 1024;
+      var offset = 0;
+      final total = byteData.lengthInBytes;
+      while (offset < total) {
+        final end = (offset + chunkBytes) < total
+            ? offset + chunkBytes
+            : total;
+        sink.add(
+          byteData.buffer.asUint8List(
+            byteData.offsetInBytes + offset,
+            end - offset,
+          ),
+        );
+        offset = end;
       }
-      await temporaryFile.writeAsBytes(modelBytes, flush: true);
+      await sink.flush();
+      await sink.close();
+
       final copiedLength = await temporaryFile.length();
-      if (copiedLength != byteData.lengthInBytes || copiedLength == 0) {
+      if (copiedLength != total || copiedLength == 0) {
         throw StateError('File model được sao chép không đầy đủ.');
       }
 
@@ -139,6 +165,9 @@ class LocalAiService {
       }
       await temporaryFile.rename(modelPath);
     } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
       if (await temporaryFile.exists()) {
         try {
           await temporaryFile.delete();
@@ -155,13 +184,14 @@ class LocalAiService {
     if (_disposeRequested) {
       return Future<void>.error(StateError('LocalAiService đã được dispose.'));
     }
-    if (_isReady) return Future<void>.value();
-    return _initializationFuture ??= _initialize();
+    if (_isReady && !_swapping) return Future<void>.value();
+    return _initializationFuture ??= _runSerialized(_initialize);
   }
 
   Future<void> _initialize() async {
     LlamaEngine? engine;
     try {
+      if (_disposeRequested) return;
       final customPath = await _settings.getCustomLocalModelPath();
       final customName = await _settings.getCustomLocalModelName();
 
@@ -233,163 +263,280 @@ class LocalAiService {
   }
 
   /// Exports the currently active `.gguf` model via streamed file copy.
-  Future<String> exportActiveModelTo(String destinationPath) async {
-    final sourcePath = (_activeModelPath != null &&
-            await File(_activeModelPath!).exists())
-        ? _activeModelPath!
-        : await _ensureBundledModelExtracted();
-    await copyFileStreamed(sourcePath, destinationPath);
-    return destinationPath;
+  Future<String> exportActiveModelTo(String destinationPath) {
+    return _runSerialized(() async {
+      await _waitForIdle();
+      final sourcePath = (_activeModelPath != null &&
+              await File(_activeModelPath!).exists())
+          ? _activeModelPath!
+          : await _ensureBundledModelExtracted();
+      await copyFileStreamed(sourcePath, destinationPath);
+      return destinationPath;
+    });
   }
 
   Future<void> _waitForIdle() async {
-    if (_activeGenerations > 0) {
+    while (_activeGenerations > 0) {
       _generationsIdle ??= Completer<void>();
       await _generationsIdle!.future;
     }
   }
 
-  /// Validates, atomically copies via stream, and hot-swaps a custom `.gguf`
-  /// model. Automatically rolls back to bundled `Alpha AI` on any load error.
+  /// Validates, copies via stream, backs up any existing custom model, and
+  /// hot-swaps a custom `.gguf` model. Restores the previously working custom
+  /// model (or falls back to bundled `Alpha AI`) if loading fails.
   Future<void> importCustomModel(
     String sourcePath, {
     String? displayName,
-  }) async {
-    if (!await validateGgufHeader(sourcePath)) {
-      throw const FormatException(
-        'Tệp không hợp lệ. Vui lòng chọn model đúng định dạng .gguf.',
-      );
-    }
-
-    await _waitForIdle();
-
-    final directory = await getApplicationSupportDirectory();
-    if (!await directory.exists()) {
-      await directory.create(recursive: true);
-    }
-    final targetPath = p.join(directory.path, customModelFileName);
-    final partPath = '$targetPath.part';
-    final srcLength = await File(sourcePath).length();
-
-    try {
-      final copied = await copyFileStreamed(sourcePath, partPath);
-      if (copied != srcLength || copied < 16) {
-        throw StateError('Sao chép file model bị thiếu dữ liệu.');
+  }) {
+    return _runSerialized(() async {
+      if (_disposeRequested) {
+        throw StateError('LocalAiService đã được dispose.');
+      }
+      if (!await validateGgufHeader(sourcePath)) {
+        throw const FormatException(
+          'Tệp không hợp lệ. Vui lòng chọn model đúng định dạng .gguf.',
+        );
       }
 
-      final oldEngine = _engine;
-      _engine = null;
-      _isReady = false;
-      if (oldEngine != null) {
-        await oldEngine.dispose();
+      _swapping = true;
+      await _waitForIdle();
+
+      final directory = await getApplicationSupportDirectory();
+      if (!await directory.exists()) {
+        await directory.create(recursive: true);
       }
+      final targetPath = p.join(directory.path, customModelFileName);
+      final partPath = '$targetPath.part';
+      final backupPath = '$targetPath.bak';
+      final srcLength = await File(sourcePath).length();
+      final prevName = _activeModelName;
+      final prevCustom = _isUsingCustomModel;
+      final prevPath = _activeModelPath;
+      LlamaEngine? nextEngine;
+      var movedOldToBackup = false;
 
-      final targetFile = File(targetPath);
-      if (await targetFile.exists()) {
-        await targetFile.delete();
-      }
-      await File(partPath).rename(targetPath);
+      try {
+        final copied = await copyFileStreamed(sourcePath, partPath);
+        if (copied != srcLength || copied < 16) {
+          throw StateError('Sao chép file model bị thiếu dữ liệu.');
+        }
 
-      final nextEngine = LlamaEngine(LlamaBackend());
-      await nextEngine.setModel(LlamaModel(ModelSource.path(targetPath)));
+        // Validate candidate model load on `partPath` BEFORE touching the
+        // working file, then dispose `nextEngine` before renaming on Windows
+        // so the OS never raises ERROR_SHARING_VIOLATION on an open mmap handle.
+        LlamaEngine? probeEngine = LlamaEngine(LlamaBackend());
+        try {
+          await probeEngine.setModel(LlamaModel(ModelSource.path(partPath)));
+        } finally {
+          await probeEngine.dispose();
+          probeEngine = null;
+        }
 
-      final resolvedName = (displayName != null && displayName.trim().isNotEmpty)
-          ? displayName.trim()
-          : p.basename(sourcePath);
+        if (_disposeRequested) {
+          throw StateError('LocalAiService đã được dispose.');
+        }
 
-      await _settings.saveCustomLocalModelPath(targetPath);
-      await _settings.saveCustomLocalModelName(resolvedName);
+        final oldEngine = _engine;
+        _engine = null;
+        _isReady = false;
+        if (oldEngine != null) {
+          await oldEngine.dispose();
+        }
 
-      _engine = nextEngine;
-      _activeModelPath = targetPath;
-      _activeModelName = resolvedName;
-      _isUsingCustomModel = true;
-      _isReady = true;
-      _initializationError = null;
-    } catch (error) {
-      // Clean up temporary/broken custom file and automatically roll back.
-      for (final pPath in [partPath, targetPath]) {
-        final f = File(pPath);
-        if (await f.exists()) {
+        final targetFile = File(targetPath);
+        final backupFile = File(backupPath);
+        if (await backupFile.exists()) await backupFile.delete();
+        if (await targetFile.exists()) {
+          await targetFile.rename(backupPath);
+          movedOldToBackup = true;
+        }
+        await File(partPath).rename(targetPath);
+
+        nextEngine = LlamaEngine(LlamaBackend());
+        await nextEngine.setModel(LlamaModel(ModelSource.path(targetPath)));
+
+        if (_disposeRequested) {
+          await nextEngine.dispose();
+          nextEngine = null;
+          throw StateError('LocalAiService đã được dispose.');
+        }
+
+        final resolvedName =
+            (displayName != null && displayName.trim().isNotEmpty)
+            ? displayName.trim()
+            : p.basename(sourcePath);
+
+        await _settings.saveCustomLocalModelPath(targetPath);
+        await _settings.saveCustomLocalModelName(resolvedName);
+
+        // Clean up backup after the new model is committed.
+        if (movedOldToBackup && await backupFile.exists()) {
           try {
-            await f.delete();
-          } on FileSystemException {
-            // Best-effort cleanup.
+            await backupFile.delete();
+          } catch (_) {}
+        }
+
+        _engine = nextEngine;
+        nextEngine = null;
+        _activeModelPath = targetPath;
+        _activeModelName = resolvedName;
+        _isUsingCustomModel = true;
+        _isReady = true;
+        _initializationError = null;
+      } catch (error) {
+        if (nextEngine != null) {
+          try {
+            await nextEngine.dispose();
+          } catch (_) {}
+        }
+        final partFile = File(partPath);
+        if (await partFile.exists()) {
+          try {
+            await partFile.delete();
+          } catch (_) {}
+        }
+        // Restore previous custom model if we had already rotated it aside.
+        if (movedOldToBackup) {
+          final backupFile = File(backupPath);
+          if (await backupFile.exists()) {
+            try {
+              final targetFile = File(targetPath);
+              if (await targetFile.exists()) await targetFile.delete();
+              await backupFile.rename(targetPath);
+            } catch (_) {}
           }
         }
+        if (_engine == null && !_disposeRequested) {
+          if (prevCustom && prevPath != null && await File(prevPath).exists()) {
+            try {
+              final restoreEngine = LlamaEngine(LlamaBackend());
+              await restoreEngine.setModel(
+                LlamaModel(ModelSource.path(prevPath)),
+              );
+              _engine = restoreEngine;
+              _activeModelPath = prevPath;
+              _activeModelName = prevName;
+              _isUsingCustomModel = true;
+              _isReady = true;
+            } catch (_) {
+              await _initialize();
+            }
+          } else {
+            await _settings.saveCustomLocalModelPath(null);
+            await _settings.saveCustomLocalModelName(null);
+            _isUsingCustomModel = false;
+            _activeModelName = LocalAiConstants.modelName;
+            _activeModelPath = null;
+            await _initialize();
+          }
+        }
+        throw StateError(
+          'Không nạp được model tùy chỉnh — giữ nguyên/khôi phục model an toàn ($error).',
+        );
+      } finally {
+        _swapping = false;
       }
-      await _settings.saveCustomLocalModelPath(null);
-      await _settings.saveCustomLocalModelName(null);
-      _isUsingCustomModel = false;
-      _activeModelName = LocalAiConstants.modelName;
-      _activeModelPath = null;
-      _initializationFuture = null;
-      await initModelFromAssets();
-      throw StateError(
-        'Không nạp được model tùy chỉnh — đã tự động khôi phục Alpha AI mặc định ($error).',
-      );
-    }
+    });
   }
 
   /// Removes any custom `.gguf` model and reloads bundled `Alpha AI`.
-  Future<void> resetToDefaultModel() async {
-    await _waitForIdle();
-    final oldEngine = _engine;
-    _engine = null;
-    _isReady = false;
-    if (oldEngine != null) {
-      await oldEngine.dispose();
-    }
+  Future<void> resetToDefaultModel() {
+    return _runSerialized(() async {
+      if (_disposeRequested) return;
+      _swapping = true;
+      try {
+        await _waitForIdle();
+        final oldEngine = _engine;
+        _engine = null;
+        _isReady = false;
+        if (oldEngine != null) {
+          await oldEngine.dispose();
+        }
 
-    try {
-      final directory = await getApplicationSupportDirectory();
-      final customFile = File(p.join(directory.path, customModelFileName));
-      if (await customFile.exists()) {
-        await customFile.delete();
+        try {
+          final directory = await getApplicationSupportDirectory();
+          final customFile = File(p.join(directory.path, customModelFileName));
+          if (await customFile.exists()) {
+            await customFile.delete();
+          }
+        } catch (_) {}
+
+        await _settings.saveCustomLocalModelPath(null);
+        await _settings.saveCustomLocalModelName(null);
+        _isUsingCustomModel = false;
+        _activeModelName = LocalAiConstants.modelName;
+        _activeModelPath = null;
+        _initializationFuture = null;
+        await _initialize();
+      } finally {
+        _swapping = false;
       }
-    } catch (_) {}
-
-    await _settings.saveCustomLocalModelPath(null);
-    await _settings.saveCustomLocalModelName(null);
-    _isUsingCustomModel = false;
-    _activeModelName = LocalAiConstants.modelName;
-    _activeModelPath = null;
-    _initializationFuture = null;
-    await initModelFromAssets();
+    });
   }
 
-  /// Compatibility helper for non-streaming callers such as ATL tagging.
+  /// Non-streaming helper used by local orchestration. Rethrows errors instead
+  /// of returning fake error text so callers can fall back cleanly.
   Future<String> generateResponse(
     String prompt, {
     double temperature = 0.0,
+    Duration? timeout,
   }) async {
     final buffer = StringBuffer();
+    final deadline = timeout == null ? null : (Stopwatch()..start());
+    final iterator = StreamIterator<String>(
+      generateResponseStream(prompt, temperature: temperature),
+    );
     try {
-      await for (final chunk in generateResponseStream(
-        prompt,
-        temperature: temperature,
-      )) {
-        buffer.write(chunk);
+      while (true) {
+        final Duration? remaining;
+        if (timeout == null || deadline == null) {
+          remaining = null;
+        } else {
+          remaining = timeout - deadline.elapsed;
+          if (remaining <= Duration.zero) {
+            throw TimeoutException(
+              'Local AI response exceeded ${timeout.inMilliseconds}ms.',
+              timeout,
+            );
+          }
+        }
+        final hasNext = remaining == null
+            ? await iterator.moveNext()
+            : await iterator.moveNext().timeout(remaining);
+        if (!hasNext) break;
+        buffer.write(iterator.current);
       }
       return buffer.toString();
-    } catch (error, stackTrace) {
-      debugPrint('Lỗi AI Local: $error');
-      debugPrintStack(stackTrace: stackTrace);
-      return 'Lỗi AI Local: $error';
+    } finally {
+      await iterator.cancel();
     }
   }
 
-  /// Streams decoded model output so the chat UI can display local responses
-  /// incrementally and cancel generation through normal stream cancellation.
+  /// Streams decoded model output serialized against swaps and concurrent sessions.
   Stream<String> generateResponseStream(
     String prompt, {
     double temperature = 0.0,
   }) async* {
-    final engine = _engine;
-    if (_disposeRequested || !_isReady || engine == null) {
+    if (_disposeRequested || _swapping || !_isReady || _engine == null) {
       throw StateError('AI Local chưa sẵn sàng.');
     }
     if (prompt.trim().isEmpty) return;
+
+    // Wait for any in-progress local generation so a single LlamaEngine is
+    // never driven concurrently by overlapping ChatSessions.
+    while (_activeGenerations > 0) {
+      if (_disposeRequested || _swapping) {
+        throw StateError('AI Local đang bận đổi model.');
+      }
+      _generationsIdle ??= Completer<void>();
+      await _generationsIdle!.future;
+    }
+
+    final engine = _engine;
+    if (_disposeRequested || _swapping || !_isReady || engine == null) {
+      throw StateError('AI Local chưa sẵn sàng.');
+    }
 
     _activeGenerations++;
     try {
@@ -414,19 +561,23 @@ class LocalAiService {
   Future<void> dispose() async {
     if (_disposeRequested) return;
     _disposeRequested = true;
+    _swapping = true;
 
     final initialization = _initializationFuture;
     if (initialization != null) {
-      await initialization;
+      try {
+        await initialization;
+      } catch (_) {}
     }
 
-    await _waitForIdle();
-
-    final engine = _engine;
-    _engine = null;
-    _isReady = false;
-    if (engine != null) {
-      await engine.dispose();
-    }
+    await _runSerialized(() async {
+      await _waitForIdle();
+      final engine = _engine;
+      _engine = null;
+      _isReady = false;
+      if (engine != null) {
+        await engine.dispose();
+      }
+    });
   }
 }

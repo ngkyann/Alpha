@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/responsive.dart';
 import '../services/context_compression_service.dart';
+import 'alpha_signature_icons.dart';
 
 class ContextCompressionChoice {
   final bool compress;
@@ -89,7 +90,7 @@ class _ContextCompressionContentState extends State<_ContextCompressionContent> 
             children: [
               CircleAvatar(
                 backgroundColor: colors.primaryContainer,
-                child: Icon(Icons.compress_rounded, color: colors.primary),
+                child: AlphaSignatureIcon.compress(color: colors.primary),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -221,7 +222,7 @@ class _ContextCompressionContentState extends State<_ContextCompressionContent> 
                     keepLastPrompts: _keepCount,
                   ),
                 ),
-                icon: const Icon(Icons.compress_rounded, size: 18),
+                icon: const AlphaSignatureIcon.compress(size: 18),
                 label: Text(isVi ? 'Nén ngữ cảnh' : 'Compress Now'),
               ),
             ],

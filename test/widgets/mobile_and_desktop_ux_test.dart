@@ -8,6 +8,8 @@ import 'package:alpha/services/api_key_pool_service.dart';
 import 'package:alpha/services/context_compression_service.dart';
 import 'package:alpha/services/database_service.dart';
 import 'package:alpha/services/settings_service.dart';
+import 'package:alpha/widgets/alpha_icons.dart';
+import 'package:alpha/widgets/alpha_signature_icons.dart';
 import 'package:alpha/widgets/context_compression_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -79,7 +81,11 @@ void main() {
     expect(find.text('NVIDIA Slot 1'), findsOneWidget);
     expect(find.text('NVIDIA Slot 2 Paid'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is AlphaIcon && w.glyph == AlphaIcons.back,
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-nav-ai')));
     await tester.pumpAndSettle();
@@ -116,7 +122,11 @@ void main() {
     expect(await SettingsService().getAutoRecallEnabled(), isTrue);
 
     // Verify Theme & Data exposes System theme & Text Size controls cleanly.
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is AlphaIcon && w.glyph == AlphaIcons.back,
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-nav-theme')));
     await tester.pumpAndSettle();
@@ -124,11 +134,15 @@ void main() {
     expect(find.text('Text Size'), findsOneWidget);
 
     // Also verify Shortcuts & Policies sections render without overflow on 360x780.
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is AlphaIcon && w.glyph == AlphaIcons.back,
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-nav-shortcuts')));
     await tester.pumpAndSettle();
-    expect(find.text('ATL'), findsOneWidget);
+    expect(find.text('ATL'), findsNothing);
     expect(find.text('Prompt Shortcuts'), findsOneWidget);
     await tester.ensureVisible(find.text('Keyboard Shortcuts').last);
     await tester.tap(find.text('Keyboard Shortcuts').last);
@@ -136,7 +150,11 @@ void main() {
     expect(tester.takeException(), isNull);
 
     // Opening Add API Key on 360x780 enforces Slot 1 before Slot 2 without overflow.
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is AlphaIcon && w.glyph == AlphaIcons.back,
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-nav-keys')));
     await tester.pumpAndSettle();
@@ -190,7 +208,9 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.byIcon(Icons.settings_outlined),
+          matching: find.byWidgetPredicate(
+            (w) => w is AlphaIcon && w.glyph == AlphaIcons.settings,
+          ),
         ),
         findsNothing,
       );
@@ -199,7 +219,14 @@ void main() {
         // Swipe left inside desktop sidebar collapses it cleanly in sync.
         await tester.dragFrom(const Offset(240, 450), const Offset(-200, 0));
         await tester.pumpAndSettle();
-        expect(find.byIcon(Icons.view_sidebar_outlined), findsWidgets);
+        expect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is AlphaSignatureIcon &&
+                w.glyph == AlphaSignatureGlyph.sidebarToggle,
+          ),
+          findsWidgets,
+        );
 
         // Swipe right from left edge reopens it cleanly.
         await tester.dragFrom(const Offset(8, 450), const Offset(200, 0));
@@ -314,7 +341,9 @@ void main() {
       await tester.pumpAndSettle();
 
       if (viewport.width < 850) {
-        final drawerBtn = find.byIcon(Icons.menu_rounded);
+        final drawerBtn = find.byWidgetPredicate(
+          (w) => w is AlphaIcon && w.glyph == AlphaIcons.menu,
+        );
         if (drawerBtn.evaluate().isNotEmpty) {
           await tester.tap(drawerBtn.first);
           await tester.pumpAndSettle();
@@ -388,7 +417,11 @@ void main() {
       );
       expect(tester.takeException(), isNull);
 
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is AlphaIcon && w.glyph == AlphaIcons.close,
+        ),
+      );
       await tester.pumpAndSettle();
 
       await tester.pumpWidget(const SizedBox());

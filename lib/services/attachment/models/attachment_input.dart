@@ -6,11 +6,20 @@ class AttachmentInput {
   final int? size;
   final Uint8List? bytes;
 
+  /// When true, [path] already points to a managed file in Storage; sending
+  /// reuses that file reference without copying or duplicating disk usage.
+  final bool isExistingReference;
+  final String? existingMimeType;
+  final String? existingInlineData;
+
   const AttachmentInput({
     required this.name,
     required this.path,
     this.size,
     this.bytes,
+    this.isExistingReference = false,
+    this.existingMimeType,
+    this.existingInlineData,
   });
 
   bool get hasBytes => bytes != null && bytes!.isNotEmpty;

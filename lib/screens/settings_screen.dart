@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../core/app_colors.dart';
 import '../core/app_dependencies.dart';
 import '../core/app_policies.dart';
+import '../core/app_season.dart';
 import '../core/app_version.dart';
 import '../core/constants.dart';
 import '../core/locale_manager.dart';
@@ -19,25 +20,38 @@ import '../models/api_key_account.dart';
 import '../models/memory_item.dart';
 import '../services/api_key_pool_service.dart';
 import '../services/app_command_palette.dart';
-import '../services/atl_service.dart';
-import '../services/conversation_json_service.dart';
 import '../services/custom_shortcuts_service.dart';
-import '../services/database_service.dart';
 import '../services/floating_bubble_controller.dart';
+import '../services/internal_plugin_service.dart';
 import '../services/keyboard_shortcuts_service.dart';
 import '../services/memory_service.dart';
 import '../services/model_discovery_service.dart';
 import '../services/settings_service.dart';
+import '../widgets/alpha_icons.dart';
+import '../widgets/alpha_signature_icons.dart';
+import '../widgets/personal_profile_card.dart';
 import '../widgets/api_key_dialogs.dart';
 import '../widgets/api_key_guide_sheet.dart';
 import 'api_bridge_screen.dart';
 import 'model_stats_screen.dart';
+import 'skills_hub_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatefulWidget {
   final int? initialCategoryIndex;
+  final bool embedded;
+  final VoidCallback? onClose;
+  final ValueChanged<int>? onOpenStorage;
+  final VoidCallback? onOpenModulePlugins;
 
-  const SettingsScreen({super.key, this.initialCategoryIndex});
+  const SettingsScreen({
+    super.key,
+    this.initialCategoryIndex,
+    this.embedded = false,
+    this.onClose,
+    this.onOpenStorage,
+    this.onOpenModulePlugins,
+  });
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -47,30 +61,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _service = SettingsService();
   final _poolService = ApiKeyPoolService();
   final _modelDiscovery = ModelDiscoveryService();
-  final _atlService = AtlService();
   final _customShortcutsService = CustomShortcutsService();
-  final _jsonService = ConversationJsonService();
   final _memoryService = MemoryService();
-  final _dbService = DatabaseService();
   final _memoryController = TextEditingController();
   final ThemeManager _themeManager = ThemeManager();
   final LocaleManager _localeManager = LocaleManager();
 
   int _activeCategoryIndex = 0;
-  bool _mobileShowingDetail = false;
+  bool _showingDetail = false;
+  int _loadSeq = 0;
+  final _pluginService = InternalPluginService();
 
   bool _settingsChanged = false;
   bool _loading = true;
-  String? _atlVersion;
-  bool _atlAutoUpdateEnabled = true;
-  bool _isUpdatingAtl = false;
   Map<String, String> _shortcuts = {};
   List<PromptShortcut> _promptShortcuts = [];
 
   List<ApiKeyAccount> _accounts = [];
   List<MemoryItem> _memories = [];
   List<MemoryRelation> _relations = [];
-  int _conversationCount = 0;
   WorkMode _workMode = WorkMode.chat;
   bool _bubbleEnabled = AssistantDefaults.bubbleEnabled;
   int _bubbleAutoTuckSeconds = AssistantDefaults.bubbleAutoTuckSeconds;
@@ -92,12 +101,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     if (widget.initialCategoryIndex != null) {
-      _activeCategoryIndex = widget.initialCategoryIndex!.clamp(0, 7);
-      _mobileShowingDetail = true;
+      _activeCategoryIndex = widget.initialCategoryIndex!.clamp(0, 6);
+      _showingDetail = true;
     }
     AppSettingsEvents.revision.addListener(_onExternalSettingsChanged);
     _load();
-    _loadAtlVersion();
   }
 
   void _onExternalSettingsChanged() {
@@ -106,6 +114,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _load() async {
+    final reqId = ++_loadSeq;
     final values = await Future.wait([
       _poolService.loadAccounts(),
       _poolService.loadRotationStrategy(),
@@ -121,12 +130,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _service.getWakeWordEnabled(),
       _service.getWakeWordPhrase(),
       _service.getWakeWordAutoListenPrompt(),
-      _service.getAtlAutoUpdateEnabled(),
     ]);
 
-    if (!mounted) return;
+    if (!mounted || reqId != _loadSeq) return;
     final wakePhrase = values[12] as String;
-    _wakeWordController.text = wakePhrase;
+    final prevPhrase = _wakeWordPhrase;
+    if (_wakeWordController.text.isEmpty ||
+        _wakeWordController.text.trim() == prevPhrase) {
+      _wakeWordController.text = wakePhrase;
+    }
     setState(() {
       _accounts = values[0] as List<ApiKeyAccount>;
       _rotationStrategy = values[1] as RotationStrategy;
@@ -142,7 +154,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _wakeWordEnabled = values[11] as bool;
       _wakeWordPhrase = wakePhrase;
       _wakeWordAutoListenPrompt = values[13] as bool;
-      _atlAutoUpdateEnabled = values[14] as bool;
       _loading = false;
     });
 
@@ -281,12 +292,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final memories = await _memoryService.loadMemories();
       final relations = await _memoryService.loadRelations();
-      final convs = await _dbService.getConversations();
       if (!mounted) return;
       setState(() {
         _memories = memories;
         _relations = relations;
-        _conversationCount = convs.length;
       });
     } catch (_) {
       // Keep graceful defaults if SQLite is uninitialized in isolated widget tests.
@@ -324,15 +333,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void _selectCategory(int index) {
     setState(() {
       _activeCategoryIndex = index;
-      _mobileShowingDetail = true;
+      _showingDetail = true;
     });
-  }
-
-  Future<void> _loadAtlVersion() async {
-    final atl = await _atlService.getLocalAtl();
-    if (mounted) {
-      setState(() => _atlVersion = atl['version']);
-    }
   }
 
   Future<void> _saveAccounts(List<ApiKeyAccount> updated) async {
@@ -451,49 +453,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _manualUpdateAtl() async {
-    final l10n = AppLocalizations.of(context);
-    if (_isUpdatingAtl) return;
-    setState(() => _isUpdatingAtl = true);
-    try {
-      final hasUpdate = await _atlService.checkAndDownload(
-        onStatus: (status) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(status),
-              duration: const Duration(seconds: 1),
-            ),
-          );
-        },
-      );
-      if (!mounted) return;
-      await _loadAtlVersion();
-      if (!mounted) return;
-      if (!hasUpdate) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.atlUpdateNone)));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(l10n.atlUpdateFailed(e))));
-      }
-    } finally {
-      if (mounted) setState(() => _isUpdatingAtl = false);
-    }
-  }
-
   Future<void> _selectTheme(AppThemeMode mode) => _themeManager.setTheme(mode);
 
-  String _themeName(AppLocalizations l10n, AppThemeMode mode) => switch (mode) {
-    AppThemeMode.system => l10n.systemMode,
-    AppThemeMode.light => l10n.lightMode,
-    AppThemeMode.dark => l10n.darkMode,
-    AppThemeMode.gray => l10n.grayMode,
-  };
+  String _themeName(AppLocalizations l10n, AppThemeMode mode) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    return switch (mode) {
+      AppThemeMode.system => l10n.systemMode,
+      AppThemeMode.light => l10n.lightMode,
+      AppThemeMode.dark => l10n.darkMode,
+      AppThemeMode.gray => l10n.grayMode,
+      AppThemeMode.seasonal =>
+        '${isVi ? "4 mùa" : "Seasonal"} (${_themeManager.activeSeason().label(isVi: isVi)})',
+    };
+  }
 
   AppColorPalette _paletteFor(
     AppThemeMode mode,
@@ -504,6 +476,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     AppThemeMode.light => AppColors.light,
     AppThemeMode.dark => AppColors.dark,
     AppThemeMode.gray => AppColors.gray,
+    AppThemeMode.seasonal => _themeManager.activeSeason().palette,
   };
 
   Future<void> _editShortcut(ShortcutDefinition definition) async {
@@ -625,8 +598,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               Row(
                                 children: [
                                   if (isSystem)
-                                    Icon(
-                                      Icons.brightness_auto_rounded,
+                                    AlphaIcon(
+                                      AlphaIcons.themeSystem,
                                       size: 16,
                                       color: palette.primary,
                                     )
@@ -654,8 +627,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   ],
                                   const Spacer(),
                                   if (selected)
-                                    Icon(
-                                      Icons.check_circle_rounded,
+                                    AlphaIcon(
+                                      AlphaIcons.checkCircle,
                                       size: 18,
                                       color: colors.primary,
                                     ),
@@ -678,6 +651,127 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     );
                   }).toList(),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (context) {
+                final currentSeason = _themeManager.activeSeason();
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    for (final s in AppSeason.values)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: s == currentSeason
+                              ? s.accentColor.withValues(alpha: 0.16)
+                              : colors.surfaceContainerHighest.withValues(
+                                  alpha: 0.5,
+                                ),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: s == currentSeason
+                                ? s.accentColor
+                                : colors.outlineVariant,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AlphaIcon(
+                              s == currentSeason
+                                  ? AlphaIcons.sparkles
+                                  : AlphaIcons.lock,
+                              size: 12,
+                              color: s == currentSeason
+                                  ? s.accentColor
+                                  : colors.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              s.label(isVi: isVi),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: s == currentSeason
+                                    ? s.accentColor
+                                    : colors.onSurfaceVariant,
+                                fontWeight: s == currentSeason
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            ValueListenableBuilder<bool>(
+              valueListenable: _themeManager.seasonalEffectsEnabled,
+              builder: (context, enabled, _) => SwitchListTile(
+                key: const ValueKey('settings-seasonal-effects-switch'),
+                contentPadding: EdgeInsets.zero,
+                secondary: const AlphaIcon(AlphaIcons.sparkles, size: 20),
+                title: Text(
+                  isVi ? 'Hiệu ứng nâng cao' : 'Enhanced seasonal effects',
+                ),
+                subtitle: Text(
+                  isVi
+                      ? 'Hiển thị hiệu ứng theo mùa hiện tại (vd: tuyết rơi vào mùa đông).'
+                      : 'Ambient effects for the current season (e.g. winter snowfall).',
+                  style: theme.textTheme.bodySmall,
+                ),
+                value: enabled,
+                onChanged: _themeManager.setSeasonalEffectsEnabled,
+              ),
+            ),
+            const Divider(height: 20),
+            ValueListenableBuilder<AppIconPack>(
+              valueListenable: _themeManager.iconPack,
+              builder: (context, activePack, _) {
+                final currentSeason = _themeManager.activeSeason();
+                final packs = <(AppIconPack, String)>[
+                  (
+                    AppIconPack.defaultFlutter,
+                    isVi ? 'Mặc định (Flutter)' : 'Flutter Default',
+                  ),
+                  (AppIconPack.alpha, 'Alpha'),
+                  (AppIconPack.minimal, isVi ? 'Tối giản' : 'Minimal'),
+                  (
+                    AppIconPack.seasonal,
+                    '${isVi ? "4 mùa" : "Seasonal"} (${currentSeason.label(isVi: isVi)})',
+                  ),
+                ];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isVi ? 'Bộ biểu tượng' : 'Icon Pack',
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final (pack, label) in packs)
+                          ChoiceChip(
+                            key: ValueKey('settings-icon-pack-${pack.name}'),
+                            label: Text(label),
+                            selected: activePack == pack,
+                            onSelected: (_) => _themeManager.setIconPack(pack),
+                          ),
+                      ],
+                    ),
+                  ],
                 );
               },
             ),
@@ -795,7 +889,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 FilledButton.icon(
                   onPressed: () => _addOrEditKey(),
-                  icon: const Icon(Icons.add_rounded, size: 18),
+                  icon: const AlphaIcon(AlphaIcons.add, size: 18),
                   label: Text(l10n.addApiKey),
                 ),
               ],
@@ -827,8 +921,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 child: Column(
                   children: [
-                    Icon(
-                      Icons.vpn_key_outlined,
+                    AlphaSignatureIcon.freeKey(
                       size: 32,
                       color: colors.primary,
                     ),
@@ -936,7 +1029,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     initialProviderId: providerId,
                     initialSlot: KeyTierSlot.general,
                   ),
-                  icon: const Icon(Icons.add_rounded, size: 16),
+                  icon: const AlphaIcon(AlphaIcons.add, size: 16),
                   label: Text(isVi ? 'Ngăn 1' : 'Slot 1'),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
@@ -978,8 +1071,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                           );
                         },
-                  icon: Icon(
-                    hasSlot1 ? Icons.verified_user_outlined : Icons.lock_outline,
+                  icon: AlphaIcon(
+                    hasSlot1 ? AlphaIcons.shieldCheck : AlphaIcons.lock,
                     size: 15,
                   ),
                   label: Text(isVi ? 'Ngăn 2' : 'Slot 2'),
@@ -1153,8 +1246,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            Icons.hub_outlined,
+                          AlphaIcon(
+                            AlphaIcons.hub,
                             size: 16,
                             color: colors.primary,
                           ),
@@ -1303,7 +1396,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.memory_rounded, size: 19, color: colors.primary),
+                    AlphaSignatureIcon.localAi(size: 19, color: colors.primary),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -1348,7 +1441,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       OutlinedButton.icon(
                         key: const ValueKey('local-model-export-btn'),
                         onPressed: _localModelBusy ? null : _exportLocalModel,
-                        icon: const Icon(Icons.file_download_outlined, size: 17),
+                        icon: const AlphaIcon(AlphaIcons.fileDownload, size: 17),
                         label: Text(
                           isVi ? 'Trích xuất model' : 'Export Model',
                         ),
@@ -1356,7 +1449,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       FilledButton.tonalIcon(
                         key: const ValueKey('local-model-import-btn'),
                         onPressed: _localModelBusy ? null : _importLocalModel,
-                        icon: const Icon(Icons.file_upload_outlined, size: 17),
+                        icon: const AlphaIcon(AlphaIcons.fileUpload, size: 17),
                         label: Text(
                           isVi ? 'Nhập model' : 'Import Model',
                         ),
@@ -1365,7 +1458,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         TextButton.icon(
                           key: const ValueKey('local-model-reset-btn'),
                           onPressed: _localModelBusy ? null : _resetLocalModel,
-                          icon: const Icon(Icons.restore_rounded, size: 17),
+                          icon: const AlphaIcon(AlphaIcons.restore, size: 17),
                           label: Text(
                             isVi ? 'Khôi phục mặc định' : 'Restore Default',
                           ),
@@ -1386,8 +1479,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      Icons.psychology_alt_outlined,
+                    AlphaIcon(
+                      AlphaIcons.reasoning,
                       size: 19,
                       color: colors.primary,
                     ),
@@ -1533,8 +1626,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                           IconButton(
                             tooltip: l10n.delete,
-                            icon: Icon(
-                              Icons.delete_outline_rounded,
+                            icon: AlphaIcon(
+                              AlphaIcons.delete,
                               size: 18,
                               color: colors.error,
                             ),
@@ -1546,10 +1639,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ],
                       ),
                     ),
-                  ],
+                ],
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+        PersonalProfileCard(
+          onSettingsChanged: () {
+            if (mounted) _settingsChanged = true;
+          },
         ),
       ],
     );
@@ -1591,7 +1690,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           children: [
             Row(
               children: [
-                Icon(Icons.explore_outlined, size: 17, color: colors.primary),
+                AlphaIcon(AlphaIcons.explore, size: 17, color: colors.primary),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1625,15 +1724,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            preset.hasFreeTier
-                                ? Icons.vpn_key_outlined
-                                : Icons.payments_outlined,
-                            size: 18,
-                            color: preset.hasFreeTier
-                                ? (statusColors?.success ?? colors.primary)
-                                : colors.tertiary,
-                          ),
+                          if (preset.hasFreeTier)
+                            AlphaSignatureIcon.freeKey(
+                              size: 18,
+                              color: statusColors?.success ?? colors.primary,
+                            )
+                          else
+                            AlphaSignatureIcon.paidKey(
+                              size: 18,
+                              color: colors.tertiary,
+                            ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
@@ -1645,8 +1745,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                             ),
                           ),
-                          Icon(
-                            Icons.chevron_right_rounded,
+                          AlphaIcon(
+                            AlphaIcons.chevronRight,
                             size: 18,
                             color: colors.onSurfaceVariant,
                           ),
@@ -1778,7 +1878,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.verified_outlined, size: 16),
+                    : const AlphaIcon(AlphaIcons.verified, size: 16),
                 label: Text(l10n.validateKey),
                 style: TextButton.styleFrom(
                   visualDensity: VisualDensity.compact,
@@ -1790,7 +1890,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   IconButton(
                     tooltip: l10n.moveUp,
                     onPressed: index > 0 ? () => _moveAccount(index, -1) : null,
-                    icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                    icon: const AlphaIcon(AlphaIcons.arrowUp, size: 18),
                     visualDensity: VisualDensity.compact,
                   ),
                   IconButton(
@@ -1798,20 +1898,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onPressed: index < _accounts.length - 1
                         ? () => _moveAccount(index, 1)
                         : null,
-                    icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+                    icon: const AlphaIcon(AlphaIcons.arrowDown, size: 18),
                     visualDensity: VisualDensity.compact,
                   ),
                   IconButton(
                     tooltip: l10n.editKey,
                     onPressed: () => _addOrEditKey(existing: account),
-                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    icon: const AlphaIcon(AlphaIcons.edit, size: 18),
                     visualDensity: VisualDensity.compact,
                   ),
                   IconButton(
                     tooltip: l10n.deleteKey,
                     onPressed: () => _deleteAccount(account),
-                    icon: Icon(
-                      Icons.delete_outline_rounded,
+                    icon: AlphaIcon(
+                      AlphaIcons.delete,
                       size: 18,
                       color: colors.error,
                     ),
@@ -1845,7 +1945,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'assets/images/alpha_logo.png',
               fit: BoxFit.contain,
               errorBuilder: (context, error, stackTrace) =>
-                  const Icon(Icons.broken_image_outlined, size: 72),
+                  const AlphaIcon(AlphaIcons.brokenImage, size: 72),
             ),
           ),
         ),
@@ -1870,8 +1970,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Row(
                   children: [
-                    Icon(
-                      Icons.verified_user_outlined,
+                    AlphaIcon(
+                      AlphaIcons.shieldCheck,
                       size: 19,
                       color: colors.primary,
                     ),
@@ -1922,82 +2022,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             children: [
               ListTile(
-                leading: const Icon(Icons.rule_outlined),
-                title: Text(l10n.atlVersion),
-                subtitle: Text(_atlVersion ?? l10n.atlNeverLoaded),
-                trailing: _isUpdatingAtl
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : IconButton(
-                        tooltip: l10n.updateAtl,
-                        onPressed: _manualUpdateAtl,
-                        icon: const Icon(Icons.download_rounded),
-                      ),
-              ),
-              SwitchListTile(
-                key: const ValueKey('atl-auto-update-switch'),
-                value: _atlAutoUpdateEnabled,
+                key: const ValueKey('settings-policies-open-atl-tile'),
+                leading: const AlphaIcon(AlphaIcons.plugin),
                 title: Text(
-                  isVi ? 'Tự động cập nhật ATL' : 'Auto-update ATL',
+                  isVi ? 'ATL & plugin nội bộ' : 'ATL & Internal Plugins',
                 ),
                 subtitle: Text(
                   isVi
-                      ? 'Tắt nếu muốn chỉ cập nhật quy tắc ATL thủ công.'
-                      : 'Disable to update ATL rules manually only.',
+                      ? 'Quản lý phiên bản, cập nhật và bật/tắt ATL trong Module → Plugins.'
+                      : 'Manage version, updates, and toggles in Module → Plugins.',
+                  style: theme.textTheme.bodySmall,
                 ),
-                onChanged: (value) async {
-                  await _service.saveAtlAutoUpdateEnabled(value);
-                  if (mounted) {
-                    setState(() => _atlAutoUpdateEnabled = value);
+                trailing: const AlphaIcon(AlphaIcons.chevronRight),
+                onTap: () {
+                  if (widget.onOpenModulePlugins != null) {
+                    widget.onOpenModulePlugins!();
+                    return;
                   }
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SkillsHubScreen(initialTabIndex: 1),
+                    ),
+                  );
                 },
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
-                leading: const Icon(Icons.info_outline),
+                leading: const AlphaIcon(AlphaIcons.info),
                 title: const Text('Alpha'),
                 subtitle: Text(l10n.alphaAiAssistant),
-                trailing: const Icon(Icons.open_in_full_rounded, size: 18),
+                trailing: const AlphaIcon(AlphaIcons.expand, size: 18),
                 onTap: _showAlphaLogo,
               ),
               ListTile(
-                leading: const Icon(Icons.tag),
+                leading: const AlphaIcon(AlphaIcons.tag),
                 title: Text(l10n.appVersion),
                 subtitle: Text(AppVersion.display),
               ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               for (final doc in AppPolicyDocument.values)
                 ListTile(
-                  leading: Icon(switch (doc) {
-                    AppPolicyDocument.privacy => Icons.privacy_tip_outlined,
-                    AppPolicyDocument.terms => Icons.gavel_outlined,
-                    AppPolicyDocument.security => Icons.shield_outlined,
+                  leading: AlphaIcon(switch (doc) {
+                    AppPolicyDocument.privacy => AlphaIcons.privacy,
+                    AppPolicyDocument.terms => AlphaIcons.terms,
+                    AppPolicyDocument.security => AlphaIcons.shield,
                   }),
                   title: Text(AppPolicies.title(doc, isVi: isVi)),
                   subtitle: Text(
                     AppPolicies.summary(doc, isVi: isVi),
                     style: theme.textTheme.bodySmall,
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
+                  trailing: const AlphaIcon(AlphaIcons.chevronRight),
                   onTap: () => AppPolicies.showPolicyDialog(context, doc),
                 ),
               const Divider(height: 1, indent: 16, endIndent: 16),
               ListTile(
                 key: const ValueKey('settings-source-repo-tile'),
-                leading: const Icon(Icons.code_rounded),
+                leading: const AlphaIcon(AlphaIcons.code),
                 title: Text(
                   isVi
                       ? 'Mã nguồn (Source-Available)'
                       : 'Source Code (Source-Available)',
                 ),
                 subtitle: const Text('https://github.com/ngkyann/Alpha'),
-                trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+                trailing: const AlphaIcon(AlphaIcons.openInNew, size: 18),
                 onTap: () async {
-                  final uri = Uri.parse('https://github.com/ngkyann/Alpha');
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  try {
+                    final uri = Uri.parse('https://github.com/ngkyann/Alpha');
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  } catch (e) {
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('$e')),
+                    );
+                  }
                 },
               ),
             ],
@@ -2033,7 +2131,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(width: 8),
                 FilledButton.tonalIcon(
                   onPressed: () => _showPromptShortcutEditor(),
-                  icon: const Icon(Icons.add_rounded, size: 17),
+                  icon: const AlphaIcon(AlphaIcons.add, size: 17),
                   label: Text(isVi ? 'Thêm' : 'Add'),
                 ),
               ],
@@ -2102,7 +2200,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         IconButton(
                           tooltip: l10n.edit,
                           visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          icon: const AlphaIcon(AlphaIcons.edit, size: 18),
                           onPressed: () => _showPromptShortcutEditor(
                             existing: _promptShortcuts[i],
                           ),
@@ -2111,8 +2209,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           IconButton(
                             tooltip: l10n.delete,
                             visualDensity: VisualDensity.compact,
-                            icon: Icon(
-                              Icons.delete_outline,
+                            icon: AlphaIcon(
+                              AlphaIcons.delete,
                               size: 18,
                               color: scheme.error,
                             ),
@@ -2188,7 +2286,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onPressed: definitions[i].editable
                       ? () => _editShortcut(definitions[i])
                       : null,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  icon: const AlphaIcon(AlphaIcons.edit, size: 18),
                 ),
               ],
             ),
@@ -2206,7 +2304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (isCompact)
           _surface(
             child: ExpansionTile(
-              leading: const Icon(Icons.keyboard_alt_outlined),
+              leading: const AlphaIcon(AlphaIcons.keyboard),
               title: Text(l10n.keyboardShortcuts),
               children: [listContent],
             ),
@@ -2330,97 +2428,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Widget _buildJsonDataSection() {
-    final isVi = Localizations.localeOf(context).languageCode == 'vi';
-    final theme = Theme.of(context);
-    return _surface(
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.storage_outlined),
-            title: Text(
-              isVi ? 'Dữ liệu cục bộ trên thiết bị' : 'Local Device Storage',
-            ),
-            subtitle: Text(
-              isVi
-                  ? '$_conversationCount hội thoại · ${_accounts.length} API key · ${_memories.length} ký ức'
-                  : '$_conversationCount conversations · ${_accounts.length} API keys · ${_memories.length} memories',
-              style: theme.textTheme.bodySmall,
-            ),
-          ),
-          const Divider(height: 1, indent: 16, endIndent: 16),
-          ListTile(
-            leading: const Icon(Icons.file_download_outlined),
-            title: Text(
-              isVi
-                  ? 'Xuất toàn bộ hội thoại ra JSON'
-                  : 'Export All Conversations',
-            ),
-            subtitle: Text(
-              isVi
-                  ? 'Sao lưu toàn bộ tin nhắn, nhánh hội thoại và ngữ cảnh đã nén.'
-                  : 'Backup messages, branches, and compressed summaries cleanly.',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              try {
-                final raw = await _jsonService.exportAllJson();
-                await _jsonService.saveExportFile(
-                  jsonContent: raw,
-                  fileName: 'alpha_conversations_backup.json',
-                  dialogTitle: isVi
-                      ? 'Xuất toàn bộ hội thoại JSON'
-                      : 'Export Conversations JSON',
-                );
-              } catch (e) {
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Export failed: $e')),
-                );
-              }
-            },
-          ),
-          const Divider(height: 1, indent: 16, endIndent: 16),
-          ListTile(
-            leading: const Icon(Icons.file_upload_outlined),
-            title: Text(
-              isVi
-                  ? 'Nhập hội thoại từ file JSON'
-                  : 'Import Conversations from JSON',
-            ),
-            subtitle: Text(
-              isVi
-                  ? 'Hỗ trợ file .json xuất từ Alpha trên Android, iOS, Web và máy tính.'
-                  : 'Supports Alpha JSON files across Android, iOS, Web & Desktop.',
-            ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () async {
-              try {
-                final res = await _jsonService.pickAndImportJsonFile();
-                if (res == null || !mounted) return;
-                setState(() => _settingsChanged = true);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      isVi
-                          ? 'Đã nhập ${res.importedCount} cuộc hội thoại!'
-                          : 'Imported ${res.importedCount} conversation(s)!',
-                    ),
-                  ),
-                );
-              } catch (e) {
-                if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Import failed: $e')),
-                );
-              }
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildLanguage(Locale locale) {
     final l10n = AppLocalizations.of(context);
     String languageName(String code) =>
@@ -2442,8 +2449,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: [
                     Expanded(child: Text(languageName(item.languageCode))),
                     if (item.languageCode == locale.languageCode)
-                      Icon(
-                        Icons.check_rounded,
+                      AlphaIcon(
+                        AlphaIcons.check,
                         size: 18,
                         color: Theme.of(context).colorScheme.primary,
                       ),
@@ -2453,10 +2460,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             )
             .toList(),
         child: ListTile(
-          leading: const Icon(Icons.language_rounded),
+          leading: const AlphaIcon(AlphaIcons.language),
           title: Text(l10n.language),
           subtitle: Text(languageName(locale.languageCode)),
-          trailing: const Icon(Icons.expand_more_rounded),
+          trailing: const AlphaIcon(AlphaIcons.expandMore),
         ),
       ),
     );
@@ -2467,7 +2474,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     AppSettingsEvents.revision.removeListener(_onExternalSettingsChanged);
     _memoryController.dispose();
     _wakeWordController.dispose();
-    _atlService.dispose();
     super.dispose();
   }
 
@@ -2529,18 +2535,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
                 Slider(
-                  value: _bubbleAutoTuckSeconds.toDouble().clamp(2, 15),
-                  min: 2,
-                  max: 15,
-                  divisions: 13,
+                  value: _bubbleAutoTuckSeconds.toDouble().clamp(
+                    FloatingBubbleController.minAutoTuckSeconds.toDouble(),
+                    FloatingBubbleController.maxAutoTuckSeconds.toDouble(),
+                  ),
+                  min: FloatingBubbleController.minAutoTuckSeconds.toDouble(),
+                  max: FloatingBubbleController.maxAutoTuckSeconds.toDouble(),
+                  divisions:
+                      FloatingBubbleController.maxAutoTuckSeconds -
+                      FloatingBubbleController.minAutoTuckSeconds,
                   label: '${_bubbleAutoTuckSeconds}s',
-                  onChanged: (v) async {
+                  onChanged: (v) {
+                    setState(() => _bubbleAutoTuckSeconds = v.round());
+                  },
+                  onChangeEnd: (v) async {
                     final sec = v.round();
-                    setState(() => _bubbleAutoTuckSeconds = sec);
                     await _service.saveBubbleAutoTuckSeconds(sec);
                     FloatingBubbleController.instance.configure(
                       autoTuckSeconds: sec,
                     );
+                    if (mounted) _settingsChanged = true;
                   },
                 ),
               ],
@@ -2571,6 +2585,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                   onChanged: (value) async {
                     await _service.saveWakeWordEnabled(value);
+                    await _pluginService.setEnabled(
+                      InternalPluginService.wakeWordId,
+                      value,
+                    );
+                    AppSettingsEvents.notifyChanged();
                     if (!mounted) return;
                     setState(() {
                       _wakeWordEnabled = value;
@@ -2667,12 +2686,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               segments: const [
                 ButtonSegment(
                   value: WorkMode.chat,
-                  icon: Icon(Icons.chat_bubble_outline_rounded, size: 17),
+                  icon: AlphaSignatureIcon.chatBubble(size: 17),
                   label: Text('Chat Mode'),
                 ),
                 ButtonSegment(
                   value: WorkMode.dev,
-                  icon: Icon(Icons.developer_mode_rounded, size: 17),
+                  icon: AlphaIcon(AlphaIcons.developerMode, size: 17),
                   label: Text('Dev Mode'),
                 ),
               ],
@@ -2686,8 +2705,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? 'Chat Mode: ưu tiên gọn gàng, dùng ngay — ẩn công cụ chuyên sâu như Thống kê model, Cổng API cục bộ, ATL, JSON và thông số nâng cao.'
                         : 'Chat Mode: streamlined everyday chat — hides advanced tools such as Model Analytics, Local API Gateway, ATL, JSON, and raw tuning.')
                   : (isVi
-                        ? 'Dev Mode: mở khóa toàn bộ công cụ nâng cao (Thống kê model & P/P, Cổng API cục bộ, ATL, 2 ngăn key, Chiến lược xoay, JSON Backup, chi tiết lỗi API).'
-                        : 'Dev Mode: unlocks all advanced controls (Model Analytics & P/P, Local API Gateway, ATL, 2-slot key routing, rotation strategy, JSON backup, raw error details).'),
+                        ? 'Dev Mode: mở khóa toàn bộ công cụ nâng cao (Thống kê model, Cổng API cục bộ, ATL, 2 ngăn key, Chiến lược xoay, JSON Backup, chi tiết lỗi API).'
+                        : 'Dev Mode: unlocks all advanced controls (Model Analytics, Local API Gateway, ATL, 2-slot key routing, rotation strategy, JSON backup, raw error details).'),
               style: theme.textTheme.bodySmall,
             ),
           ],
@@ -2726,25 +2745,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _sectionHeader(
-            isVi ? 'Lệnh tắt & ATL' : 'Shortcuts & ATL',
+            isVi ? 'Lệnh tắt' : 'Shortcuts',
           ),
-          _surface(
-            child: ListTile(
-              leading: const Icon(Icons.label_outline_rounded),
-              title: const Text('ATL'),
-              subtitle: Text(
-                _workMode == WorkMode.dev
-                    ? (isVi
-                          ? 'Gõ [ trong ô nhập để chèn nhanh thẻ ATL (phiên bản ${_atlVersion ?? l10n.atlNeverLoaded}).'
-                          : 'Type [ in the composer for ATL tag suggestions (version ${_atlVersion ?? l10n.atlNeverLoaded}).')
-                    : (isVi
-                          ? 'Bật Dev Mode để dùng gợi ý thẻ ATL trong ô nhập.'
-                          : 'Enable Dev Mode to unlock ATL tag suggestions in the composer.'),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
           _buildShortcuts(),
         ],
       ),
@@ -2753,15 +2755,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _sectionHeader(
-            isVi ? 'Giao diện & dữ liệu' : 'Theme & Data',
+            isVi ? 'Giao diện' : 'Theme',
           ),
           _buildAppearance(mode),
           const SizedBox(height: 12),
           _buildLanguage(Localizations.localeOf(context)),
-          if (_workMode == WorkMode.dev) ...[
-            const SizedBox(height: 12),
-            _buildJsonDataSection(),
-          ],
         ],
       ),
       5 => Column(
@@ -2806,7 +2804,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     Widget navTile({
       required Key key,
-      required IconData icon,
+      required AlphaGlyph icon,
       required String title,
       String? subtitle,
       bool selected = false,
@@ -2824,7 +2822,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             borderRadius: BorderRadius.circular(12),
           ),
           selectedTileColor: colors.primaryContainer.withValues(alpha: 0.72),
-          leading: Icon(
+          leading: AlphaIcon(
             icon,
             size: 20,
             color: (isWide && selected)
@@ -2845,7 +2843,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : null,
           trailing: trailing ??
               (!isWide && onTap != null
-                  ? const Icon(Icons.chevron_right_rounded, size: 20)
+                  ? const AlphaIcon(AlphaIcons.chevronRight, size: 20)
                   : null),
           onTap: onTap,
         ),
@@ -2859,8 +2857,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         navTile(
           key: const ValueKey('settings-nav-workmode'),
           icon: isDev
-              ? Icons.developer_mode_rounded
-              : Icons.chat_bubble_outline_rounded,
+              ? AlphaIcons.developerMode
+              : AlphaIcons.chatBubble,
           title: isVi ? 'Chế độ làm việc' : 'Work Mode',
           subtitle: isDev ? 'Dev Mode' : 'Chat Mode',
           selected: _activeCategoryIndex == 6,
@@ -2869,7 +2867,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // 2. Account placeholder
         navTile(
           key: const ValueKey('settings-nav-account'),
-          icon: Icons.account_circle_outlined,
+          icon: AlphaIcons.account,
           title: isVi ? 'Tài khoản (Sắp ra mắt)' : 'Account (Coming Soon)',
           subtitle: isVi
               ? 'Đồng bộ Zero-Knowledge E2EE ở bản sau.'
@@ -2880,7 +2878,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // 3. API Keys
         navTile(
           key: const ValueKey('settings-nav-keys'),
-          icon: Icons.vpn_key_outlined,
+          icon: AlphaIcons.key,
           title: isVi ? 'API Keys' : 'API Keys',
           selected: _activeCategoryIndex == 0,
           onTap: () => _selectCategory(0),
@@ -2888,7 +2886,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // 4. AI & Memory
         navTile(
           key: const ValueKey('settings-nav-ai'),
-          icon: Icons.auto_awesome_outlined,
+          icon: AlphaIcons.sparkles,
           title: isVi ? 'AI & Memory' : 'AI & Memory',
           selected: _activeCategoryIndex == 1,
           onTap: () => _selectCategory(1),
@@ -2897,9 +2895,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (isDev)
           navTile(
             key: const ValueKey('settings-nav-stats'),
-            icon: Icons.analytics_outlined,
-            title: isVi ? 'Thống kê model & P/P' : 'Model Analytics & P/P',
-            trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+            icon: AlphaIcons.analytics,
+            title: isVi ? 'Thống kê model' : 'Model Analytics',
+            trailing: const AlphaIcon(AlphaIcons.chevronRight, size: 18),
             onTap: () => Navigator.push<void>(
               context,
               MaterialPageRoute(builder: (_) => const ModelStatsScreen()),
@@ -2909,26 +2907,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (isDev)
           navTile(
             key: const ValueKey('settings-nav-api-bridge'),
-            icon: Icons.api_rounded,
+            icon: AlphaIcons.api,
             title: isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
-            trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+            trailing: const AlphaIcon(AlphaIcons.chevronRight, size: 18),
             onTap: () => Navigator.push<void>(
               context,
               MaterialPageRoute(builder: (_) => const ApiBridgeScreen()),
             ),
           ),
-        // 7. Shortcuts & ATL
+        // 7. Shortcuts
         navTile(
           key: const ValueKey('settings-nav-shortcuts'),
-          icon: Icons.bolt_outlined,
-          title: isVi ? 'Lệnh tắt & ATL' : 'Shortcuts & ATL',
+          icon: AlphaIcons.bolt,
+          title: isVi ? 'Lệnh tắt' : 'Shortcuts',
           selected: _activeCategoryIndex == 2,
           onTap: () => _selectCategory(2),
         ),
         // 8. Bubble & Wake Word
         navTile(
           key: const ValueKey('settings-nav-assistant'),
-          icon: Icons.record_voice_over_outlined,
+          icon: AlphaIcons.voice,
           title: isVi
               ? 'Bong bóng chat & gọi trợ lý'
               : 'Bubble & Wake Word',
@@ -2936,18 +2934,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           selected: _activeCategoryIndex == 5,
           onTap: () => _selectCategory(5),
         ),
-        // 9. Theme & Data
+        // 9. Theme
         navTile(
           key: const ValueKey('settings-nav-theme'),
-          icon: Icons.palette_outlined,
-          title: isVi ? 'Theme & Data' : 'Theme & Data',
+          icon: AlphaIcons.palette,
+          title: isVi ? 'Giao diện' : 'Theme',
           selected: _activeCategoryIndex == 3,
           onTap: () => _selectCategory(3),
         ),
         // 10. Policies & Source Code
         navTile(
           key: const ValueKey('settings-nav-policies'),
-          icon: Icons.policy_outlined,
+          icon: AlphaIcons.policy,
           title: isVi ? 'Chính sách & mã nguồn' : 'Policies & Source Code',
           selected: _activeCategoryIndex == 4,
           onTap: () => _selectCategory(4),
@@ -2956,12 +2954,188 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _buildGroupedHubMenu({
+    required bool isVi,
+    required ColorScheme colors,
+  }) {
+    final isDev = _workMode == WorkMode.dev;
+
+    Widget groupCard(List<Widget> tiles) {
+      return _surface(
+        child: Column(
+          children: [
+            for (var i = 0; i < tiles.length; i++) ...[
+              tiles[i],
+              if (i < tiles.length - 1)
+                const Divider(height: 1, indent: 56, endIndent: 16),
+            ],
+          ],
+        ),
+      );
+    }
+
+    Widget hubTile({
+      required Key key,
+      required AlphaGlyph icon,
+      required String title,
+      String? subtitle,
+      VoidCallback? onTap,
+    }) {
+      return ListTile(
+        key: key,
+        enabled: onTap != null,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+        leading: AlphaIcon(
+          icon,
+          size: 21,
+          color: onTap == null ? colors.onSurfaceVariant : colors.primary,
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+        ),
+        subtitle: subtitle != null
+            ? Text(
+                subtitle,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              )
+            : null,
+        trailing: onTap != null
+            ? AlphaIcon(
+                AlphaIcons.chevronRight,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              )
+            : null,
+        onTap: onTap,
+      );
+    }
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: ListView(
+          key: const ValueKey('settings-hub-menu'),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          children: [
+            groupCard([
+              hubTile(
+                key: const ValueKey('settings-nav-workmode'),
+                icon: isDev ? AlphaIcons.developerMode : AlphaIcons.chatBubble,
+                title: isVi ? 'Chế độ làm việc' : 'Work Mode',
+                subtitle: isDev ? 'Dev Mode' : 'Chat Mode',
+                onTap: () => _selectCategory(6),
+              ),
+              hubTile(
+                key: const ValueKey('settings-nav-account'),
+                icon: AlphaIcons.account,
+                title: isVi ? 'Tài khoản (Sắp ra mắt)' : 'Account (Coming Soon)',
+                subtitle: isVi
+                    ? 'Đồng bộ Zero-Knowledge E2EE ở bản sau.'
+                    : 'Zero-Knowledge E2EE sync planned.',
+                onTap: null,
+              ),
+            ]),
+            const SizedBox(height: 14),
+            groupCard([
+              hubTile(
+                key: const ValueKey('settings-nav-keys'),
+                icon: AlphaIcons.key,
+                title: 'API Keys',
+                subtitle: isVi
+                    ? 'Quản lý nhà cung cấp và 2 ngăn key'
+                    : 'Manage providers and 2-slot keys',
+                onTap: () => _selectCategory(0),
+              ),
+              hubTile(
+                key: const ValueKey('settings-nav-ai'),
+                icon: AlphaIcons.sparkles,
+                title: 'AI & Memory',
+                subtitle: isVi
+                    ? 'Auto-Recall, Auto-Branch và Alpha AI'
+                    : 'Auto-Recall, Auto-Branch, and Alpha AI',
+                onTap: () => _selectCategory(1),
+              ),
+              if (isDev)
+                hubTile(
+                  key: const ValueKey('settings-nav-stats'),
+                  icon: AlphaIcons.analytics,
+                  title: isVi ? 'Thống kê model' : 'Model Analytics',
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ModelStatsScreen()),
+                  ),
+                ),
+              if (isDev)
+                hubTile(
+                  key: const ValueKey('settings-nav-api-bridge'),
+                  icon: AlphaIcons.api,
+                  title: isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ApiBridgeScreen()),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 14),
+            groupCard([
+              hubTile(
+                key: const ValueKey('settings-nav-shortcuts'),
+                icon: AlphaIcons.bolt,
+                title: isVi ? 'Lệnh tắt' : 'Shortcuts',
+                subtitle: isVi
+                    ? 'Tùy chỉnh lệnh /prompt và phím tắt'
+                    : 'Customize /prompt commands and hotkeys',
+                onTap: () => _selectCategory(2),
+              ),
+              hubTile(
+                key: const ValueKey('settings-nav-assistant'),
+                icon: AlphaIcons.voice,
+                title: isVi
+                    ? 'Bong bóng chat & gọi trợ lý'
+                    : 'Bubble & Wake Word',
+                subtitle: _wakeWordPhrase,
+                onTap: () => _selectCategory(5),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            groupCard([
+              hubTile(
+                key: const ValueKey('settings-nav-theme'),
+                icon: AlphaIcons.palette,
+                title: isVi ? 'Giao diện' : 'Theme',
+                subtitle: isVi
+                    ? 'Màu sắc, 4 mùa, bộ icon, cỡ chữ và ngôn ngữ'
+                    : 'Colors, seasonal, icons, text size, and language',
+                onTap: () => _selectCategory(3),
+              ),
+              hubTile(
+                key: const ValueKey('settings-nav-policies'),
+                icon: AlphaIcons.policy,
+                title: isVi
+                    ? 'Chính sách & mã nguồn'
+                    : 'Policies & Source Code',
+                subtitle: isVi
+                    ? 'Quyền riêng tư, điều khoản và giấy phép'
+                    : 'Privacy, terms, and license',
+                onTap: () => _selectCategory(4),
+              ),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
+
   String _detailTitle(AppLocalizations l10n, bool isVi) =>
       switch (_activeCategoryIndex) {
         0 => l10n.apiKeysAndProviders,
         1 => isVi ? 'AI & bộ nhớ' : 'AI & Memory',
-        2 => isVi ? 'Lệnh tắt & ATL' : 'Shortcuts & ATL',
-        3 => isVi ? 'Giao diện & dữ liệu' : 'Theme & Data',
+        2 => isVi ? 'Lệnh tắt' : 'Shortcuts',
+        3 => isVi ? 'Giao diện' : 'Theme',
         5 => isVi ? 'Bong bóng chat & gọi trợ lý' : 'Bubble & Wake Word',
         6 => isVi ? 'Chế độ làm việc' : 'Work Mode',
         _ => isVi ? 'Chính sách & mã nguồn' : 'Policies & Source Code',
@@ -2975,11 +3149,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final colors = Theme.of(context).colorScheme;
 
     return PopScope(
-      canPop: false,
+      canPop: widget.embedded,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        if (!isWide && _mobileShowingDetail) {
-          setState(() => _mobileShowingDetail = false);
+        if (_showingDetail && widget.initialCategoryIndex == null) {
+          setState(() => _showingDetail = false);
           return;
         }
         Navigator.of(context).pop(_settingsChanged);
@@ -3006,17 +3180,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           );
 
+          final showBack = _showingDetail || widget.embedded;
+
           return Scaffold(
+            key: widget.embedded ? const ValueKey('embedded-settings-pane') : null,
             appBar: AppBar(
-              leading: (!isWide && _mobileShowingDetail)
+              leading: showBack
                   ? IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      onPressed: () =>
-                          setState(() => _mobileShowingDetail = false),
+                      key: const ValueKey('settings-back-btn'),
+                      tooltip: _showingDetail
+                          ? (isVi ? 'Danh sách cài đặt' : 'All Settings')
+                          : (isVi ? 'Quay lại trò chuyện' : 'Back to Chat'),
+                      icon: const AlphaIcon(AlphaIcons.back),
+                      onPressed: () {
+                        if (_showingDetail &&
+                            widget.initialCategoryIndex == null) {
+                          setState(() => _showingDetail = false);
+                        } else if (widget.onClose != null) {
+                          widget.onClose!();
+                        } else {
+                          Navigator.of(context).pop(_settingsChanged);
+                        }
+                      },
                     )
                   : null,
               title: Text(
-                (!isWide && _mobileShowingDetail)
+                (_showingDetail && !isWide)
                     ? _detailTitle(l10n, isVi)
                     : l10n.settings,
               ),
@@ -3024,48 +3213,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
             body: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : SafeArea(
-                    child: isWide
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Material(
-                                color: colors.surfaceContainerLow,
-                                child: Container(
-                                  width: 272,
-                                  decoration: BoxDecoration(
-                                    border: Border(
-                                      right: BorderSide(
-                                        color: Theme.of(context).dividerColor,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      switchInCurve: Curves.easeOutCubic,
+                      child: !_showingDetail
+                          ? _buildGroupedHubMenu(isVi: isVi, colors: colors)
+                          : (isWide
+                                ? Row(
+                                    key: const ValueKey('settings-split-detail'),
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Material(
+                                        color: colors.surfaceContainerLow,
+                                        child: Container(
+                                          width: 264,
+                                          decoration: BoxDecoration(
+                                            border: Border(
+                                              right: BorderSide(
+                                                color: Theme.of(context)
+                                                    .dividerColor,
+                                              ),
+                                            ),
+                                          ),
+                                          child: _buildVerticalMenuList(
+                                            isVi: isVi,
+                                            isWide: true,
+                                            colors: colors,
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ),
-                                  child: _buildVerticalMenuList(
-                                    isVi: isVi,
-                                    isWide: true,
-                                    colors: colors,
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Align(
-                                  alignment: Alignment.topCenter,
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: AppBreakpoints.settingsMaxWidth,
-                                    ),
+                                      Expanded(
+                                        child: Align(
+                                          alignment: Alignment.topCenter,
+                                          child: ConstrainedBox(
+                                            constraints: const BoxConstraints(
+                                              maxWidth:
+                                                  AppBreakpoints.settingsMaxWidth,
+                                            ),
+                                            child: detailPane,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : KeyedSubtree(
+                                    key: const ValueKey('settings-mobile-detail'),
                                     child: detailPane,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          )
-                        : (_mobileShowingDetail
-                              ? detailPane
-                              : _buildVerticalMenuList(
-                                  isVi: isVi,
-                                  isWide: false,
-                                  colors: colors,
-                                )),
+                                  )),
+                    ),
                   ),
           );
         },

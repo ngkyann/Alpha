@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
 import '../utils/archive_utils.dart';
@@ -47,6 +48,7 @@ class PptxExtractor {
         if (target == null) continue;
 
         final slidePath = _resolveSlidePath(target);
+        if (slidePath.isEmpty) continue;
 
         final slideXml = ArchiveUtils.readText(archive, slidePath);
 
@@ -102,19 +104,19 @@ class PptxExtractor {
     return result;
   }
 
-  /// Chuẩn hóa đường dẫn slide.
+  /// Chuẩn hóa đường dẫn slide, ngăn traversal `..`.
   String _resolveSlidePath(String target) {
     final normalized = target.replaceAll('\\', '/');
-
-    if (normalized.startsWith('/')) {
-      return normalized.substring(1);
+    final joined = normalized.startsWith('/')
+        ? normalized.substring(1)
+        : (normalized.startsWith('ppt/') ? normalized : 'ppt/$normalized');
+    final resolved = p.posix.normalize(joined);
+    if (resolved.startsWith('/') ||
+        resolved.startsWith('..') ||
+        !resolved.startsWith('ppt/')) {
+      return '';
     }
-
-    if (normalized.startsWith('ppt/')) {
-      return normalized;
-    }
-
-    return 'ppt/$normalized';
+    return resolved;
   }
 
   /// Trích xuất nội dung của một slide.

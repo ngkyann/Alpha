@@ -93,8 +93,14 @@ void main() {
     await tester.tap(find.text('Manual'));
     await tester.pumpAndSettle();
 
-    expect(find.text('DeepSeek R1 Free'), findsOneWidget);
     final selectorList = find.byType(ListView).first;
+    await tester.dragUntilVisible(
+      find.text('DeepSeek R1 Free'),
+      selectorList,
+      const Offset(0, -180),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('DeepSeek R1 Free'), findsOneWidget);
     await tester.dragUntilVisible(
       find.text('GPT-4o'),
       selectorList,
@@ -103,13 +109,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('GPT-4o'), findsOneWidget);
 
-    await tester.tap(find.text('Free'));
+    await tester.dragUntilVisible(
+      find.widgetWithText(FilterChip, 'Free'),
+      selectorList,
+      const Offset(0, 180),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'Free'));
     await tester.pumpAndSettle();
 
+    await tester.dragUntilVisible(
+      find.text('DeepSeek R1 Free'),
+      selectorList,
+      const Offset(0, -180),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('DeepSeek R1 Free'), findsOneWidget);
     expect(find.text('GPT-4o'), findsNothing);
 
     await tester.tap(find.text('DeepSeek R1 Free'));
+    await tester.dragUntilVisible(
+      find.text('Round-Robin'),
+      selectorList,
+      const Offset(0, 220),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Round-Robin'));
     await tester.pumpAndSettle();
 

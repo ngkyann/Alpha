@@ -217,11 +217,14 @@ class ModelDiscoveryService {
     'transcribe',
     'speech',
     'audio',
-    'live',
     'native-audio',
     'realtime',
     'music',
   ];
+
+  static final RegExp _liveAudioPattern = RegExp(
+    r'(^|[-_/])live($|[-_/])|live-audio|live-preview',
+  );
 
   static const List<String> _embeddingKeywords = [
     'embedding',
@@ -248,6 +251,7 @@ class ModelDiscoveryService {
 
   final http.Client? _injectedHttpClient;
   final Map<String, Future<List<AvailableAiModel>>> _inFlight = {};
+  Future<void> _healthWriteQueue = Future<void>.value();
 
   ModelDiscoveryService({http.Client? httpClient})
     : _injectedHttpClient = httpClient;
@@ -357,18 +361,16 @@ class ModelDiscoveryService {
         _inFlight[requestKey] ?? (!forceRefresh ? _inFlight[forceKey] : null);
     if (activeRequest != null) {
       final res = await activeRequest;
-      return res
-          .map((m) => m.copyWith(keyIds: [account.id]))
-          .toList(growable: false);
+      final health = await _readRuntimeHealth(fp);
+      return _applyRuntimeHealthAndCustom(res, account, health);
     }
 
     final future = _getModelsInternal(account, forceRefresh: forceRefresh);
     _inFlight[requestKey] = future;
     try {
       final res = await future;
-      return res
-          .map((m) => m.copyWith(keyIds: [account.id]))
-          .toList(growable: false);
+      final health = await _readRuntimeHealth(fp);
+      return _applyRuntimeHealthAndCustom(res, account, health);
     } finally {
       if (identical(_inFlight[requestKey], future)) {
         _inFlight.remove(requestKey);
@@ -436,6 +438,10 @@ class ModelDiscoveryService {
         return status;
       }
 
+      final lowerModel = modelName.toLowerCase();
+      final usesCompletionTokens = RegExp(
+        r'(?:^|[/_:-])(o1|o3|o4|gpt-5)(?:$|[._:/-])',
+      ).hasMatch(lowerModel);
       final uri = Uri.parse('${account.effectiveBaseUrl}/chat/completions');
       final response = await client
           .post(
@@ -449,7 +455,10 @@ class ModelDiscoveryService {
               'messages': [
                 {'role': 'user', 'content': 'OK'},
               ],
-              'max_tokens': 1,
+              if (usesCompletionTokens)
+                'max_completion_tokens': 16
+              else
+                'max_tokens': 1,
             }),
           )
           .timeout(AiConstants.modelTestRequestTimeout);
@@ -482,23 +491,38 @@ class ModelDiscoveryService {
     ApiKeyAccount account,
     String modelName,
     ModelStatus status,
-  ) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final healthKey = '$_runtimeHealthPrefix${account.fingerprint}';
-      final raw = prefs.getString(healthKey);
-      final Map<String, dynamic> map = raw != null && raw.isNotEmpty
-          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
-          : <String, dynamic>{};
+  ) {
+    final op = _healthWriteQueue.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final healthKey = '$_runtimeHealthPrefix${account.fingerprint}';
+        final raw = prefs.getString(healthKey);
+        final Map<String, dynamic> map = raw != null && raw.isNotEmpty
+            ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+            : <String, dynamic>{};
 
-      map[modelName] = {
-        'status': status.name,
-        'updatedAt': DateTime.now().toUtc().millisecondsSinceEpoch,
-      };
-      await prefs.setString(healthKey, jsonEncode(map));
-    } catch (_) {
-      // Cache write errors must never interrupt chat flow.
-    }
+        final now = DateTime.now().toUtc();
+        map.removeWhere((_, val) {
+          if (val is! Map) return true;
+          final ts = (val['updatedAt'] as num?)?.toInt();
+          if (ts == null) return true;
+          final age = now.difference(
+            DateTime.fromMillisecondsSinceEpoch(ts, isUtc: true),
+          );
+          return age.isNegative || age >= _cacheDuration;
+        });
+
+        map[modelName] = {
+          'status': status.name,
+          'updatedAt': now.millisecondsSinceEpoch,
+        };
+        await prefs.setString(healthKey, jsonEncode(map));
+      } catch (_) {
+        // Cache write errors must never interrupt chat flow.
+      }
+    });
+    _healthWriteQueue = op;
+    return op;
   }
 
   Future<Map<String, ModelStatus>> _readRuntimeHealth(String fingerprint) async {
@@ -518,7 +542,7 @@ class ModelDiscoveryService {
         final age = now.difference(
           DateTime.fromMillisecondsSinceEpoch(updatedAtMs, isUtc: true),
         );
-        if (age >= _cacheDuration) continue;
+        if (age.isNegative || age >= _cacheDuration) continue;
         final statusName = map['status']?.toString();
         result[entry.key.toString()] = ModelStatus.values.firstWhere(
           (s) => s.name == statusName,
@@ -535,13 +559,9 @@ class ModelDiscoveryService {
     ApiKeyAccount account, {
     required bool forceRefresh,
   }) async {
-    final runtimeHealth = await _readRuntimeHealth(account.fingerprint);
-
     if (!forceRefresh) {
       final cached = await _readFreshCache(account.fingerprint);
-      if (cached != null) {
-        return _applyRuntimeHealthAndCustom(cached, account, runtimeHealth);
-      }
+      if (cached != null) return cached;
     }
 
     final List<AvailableAiModel> discovered;
@@ -551,14 +571,15 @@ class ModelDiscoveryService {
       discovered = await _fetchOpenAiModels(account);
     }
 
-    final merged = _applyRuntimeHealthAndCustom(
-      discovered,
-      account,
-      runtimeHealth,
-    );
-    _sortModels(merged);
-    await _saveCache(account.fingerprint, merged);
-    return merged;
+    _sortModels(discovered);
+    final hasOnlyFallbacks = discovered.isNotEmpty &&
+        discovered.every(
+          (m) => m.verificationSource == ModelVerificationSource.fallbackList,
+        );
+    if (!hasOnlyFallbacks) {
+      await _saveCache(account.fingerprint, discovered);
+    }
+    return discovered;
   }
 
   List<AvailableAiModel> _applyRuntimeHealthAndCustom(
@@ -576,12 +597,13 @@ class ModelDiscoveryService {
       if (learned != null) {
         result.add(
           model.copyWith(
+            keyIds: [account.id],
             status: learned,
             verificationSource: ModelVerificationSource.runtimeVerified,
           ),
         );
       } else {
-        result.add(model);
+        result.add(model.copyWith(keyIds: [account.id]));
       }
     }
 
@@ -606,6 +628,7 @@ class ModelDiscoveryService {
       );
     }
 
+    _sortModels(result);
     return result;
   }
 
@@ -629,22 +652,11 @@ class ModelDiscoveryService {
             .timeout(AiConstants.modelListRequestTimeout);
 
         if (response.statusCode != 200) {
-          final isVertexStyleKey = account.apiKey.trim().startsWith('AQ.');
-          if (isVertexStyleKey ||
-              response.statusCode == 400 ||
-              response.statusCode == 404 ||
-              response.statusCode >= 500) {
-            for (final fallback in _buildGoogleFallbackModels(account)) {
-              if (seen.add(fallback.name.toLowerCase())) {
-                models.add(fallback);
-              }
-            }
-            return models;
-          }
+          final safeBody = AiErrorClassifier.redactSecrets(response.body);
           throw AiErrorClassifier.fromHttpStatus(
             statusCode: response.statusCode,
             bodyMessage:
-                'Không thể tải danh sách model (${response.statusCode}): ${response.body}',
+                'Không thể tải danh sách model (${response.statusCode}): $safeBody',
             providerId: account.providerId,
             keyId: account.id,
           );
@@ -692,10 +704,9 @@ class ModelDiscoveryService {
                   category == ModelCategory.textOut &&
                   _inferGoogleVisionSupport(normalizedName),
               supportsReasoning:
-                  normalizedName.contains('thinking') ||
-                  normalizedName.contains('2.5') ||
-                  normalizedName.contains('3') ||
-                  normalizedName.contains('4'),
+                  _inferReasoningSupport(normalizedName) ||
+                  (normalizedName.contains('gemini') &&
+                      RegExp(r'gemini-(2\.5|3|4)').hasMatch(normalizedName)),
               verificationSource: ModelVerificationSource.metadata,
             ),
           );
@@ -738,9 +749,9 @@ class ModelDiscoveryService {
             isFree: lower.contains('flash') || lower.contains('lite'),
             supportsVision: _inferGoogleVisionSupport(lower),
             supportsReasoning:
-                lower.contains('2.5') ||
-                lower.contains('3') ||
-                lower.contains('4'),
+                _inferReasoningSupport(lower) ||
+                (lower.contains('gemini') &&
+                    RegExp(r'gemini-(2\.5|3|4)').hasMatch(lower)),
             verificationSource: account.customModelIds.isNotEmpty
                 ? ModelVerificationSource.customConfigured
                 : ModelVerificationSource.fallbackList,
@@ -766,26 +777,22 @@ class ModelDiscoveryService {
       if (response.statusCode == 401 ||
           response.statusCode == 402 ||
           response.statusCode == 403) {
+        final safeBody = AiErrorClassifier.redactSecrets(response.body);
         throw AiErrorClassifier.fromHttpStatus(
           statusCode: response.statusCode,
           bodyMessage:
-              'Xác thực API Key thất bại (${response.statusCode}): ${response.body}',
+              'Xác thực API Key thất bại (${response.statusCode}): $safeBody',
           providerId: account.providerId,
           keyId: account.id,
         );
       }
 
       if (response.statusCode != 200) {
-        // Custom/proxy servers sometimes disable GET /models. Fall back gracefully
-        // to custom configured models or curated defaults without throwing.
-        if (account.customModelIds.isNotEmpty ||
-            account.preset.fallbackModels.isNotEmpty) {
-          return _buildFallbackModels(account);
-        }
+        final safeBody = AiErrorClassifier.redactSecrets(response.body);
         throw AiErrorClassifier.fromHttpStatus(
           statusCode: response.statusCode,
           bodyMessage:
-              'Không thể tải danh sách model (${response.statusCode}): ${response.body}',
+              'Không thể tải danh sách model (${response.statusCode}): $safeBody',
           providerId: account.providerId,
           keyId: account.id,
         );
@@ -813,9 +820,10 @@ class ModelDiscoveryService {
 
         final displayName = (item['name'] ?? id).toString().trim();
         final description = (item['description'] ?? '').toString();
-        final contextLength =
-            (item['context_length'] ?? item['context_window'] as num?)
-                ?.toInt();
+        final rawContext = item['context_length'] ?? item['context_window'];
+        final contextLength = rawContext is num
+            ? rawContext.toInt()
+            : num.tryParse(rawContext?.toString().trim() ?? '')?.toInt();
 
         final arch = item['architecture'] is Map
             ? Map<String, dynamic>.from(item['architecture'] as Map)
@@ -963,7 +971,8 @@ class ModelDiscoveryService {
     }
     if ((methods.contains('bidiGenerateContent') &&
             !methods.contains('generateContent')) ||
-        containsKeyword(_audioKeywords)) {
+        containsKeyword(_audioKeywords) ||
+        _liveAudioPattern.hasMatch(normalizedName)) {
       return ModelCategory.audio;
     }
     if (methods.contains('embedContent') ||
@@ -996,7 +1005,10 @@ class ModelDiscoveryService {
     if (_embeddingKeywords.any(value.contains)) return ModelCategory.embedding;
     if (_videoKeywords.any(value.contains)) return ModelCategory.video;
     if (_imageKeywords.any(value.contains)) return ModelCategory.image;
-    if (_audioKeywords.any(value.contains)) return ModelCategory.audio;
+    if (_audioKeywords.any(value.contains) ||
+        _liveAudioPattern.hasMatch(id.toLowerCase())) {
+      return ModelCategory.audio;
+    }
     if (_nonChatSpecializedKeywords.any(value.contains)) {
       return ModelCategory.other;
     }
@@ -1013,7 +1025,7 @@ class ModelDiscoveryService {
     }
     return lowerName.contains('vision') ||
         lowerName.contains('-vl') ||
-        RegExp(r'gemini-(1\.5|2\.0|2\.5|3)').hasMatch(lowerName);
+        RegExp(r'gemini-(1\.5|2\.0|2\.5|3|4)').hasMatch(lowerName);
   }
 
   bool _inferVisionSupport(String id) {
@@ -1034,7 +1046,7 @@ class ModelDiscoveryService {
         lower.contains('pixtral') ||
         lower.contains('grok-2-vision') ||
         lower.contains('llama-4') ||
-        RegExp(r'gemini-(1\.5|2\.0|2\.5|3)').hasMatch(lower);
+        RegExp(r'gemini-(1\.5|2\.0|2\.5|3|4)').hasMatch(lower);
   }
 
   bool _inferReasoningSupport(String id) {

@@ -13,6 +13,9 @@ import '../services/ai_rotation_manager.dart';
 import '../services/api_key_pool_service.dart';
 import '../services/floating_bubble_controller.dart';
 import '../services/settings_service.dart';
+import 'alpha_icons.dart';
+import 'alpha_motion.dart';
+import 'alpha_signature_icons.dart';
 
 /// Floating AI chat bubble overlay implementing the 3-step state machine:
 /// `tucked` (after 5s idle, dimmed ~45% and half-tucked to edge) ->
@@ -40,10 +43,14 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
   double? _dragTop;
   bool _sending = false;
   StreamSubscription<String>? _sub;
+  Completer<void>? _activeCompleter;
 
   @override
   void dispose() {
     unawaited(_sub?.cancel());
+    _sub = null;
+    final c = _activeCompleter;
+    if (c != null && !c.isCompleted) c.complete();
     _inputController.dispose();
     super.dispose();
   }
@@ -70,6 +77,7 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
       final manualModel = await _settings.getManualModel();
       final manualProvider = await _settings.getManualProviderId();
       final strategy = await _poolService.loadRotationStrategy();
+      if (!mounted) return;
       final useOffline = !kIsWeb && modeStr == AiConstants.offlineMode;
       final isManual =
           !useOffline &&
@@ -84,6 +92,7 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
           : ApiKeyPoolService.hasAutoEligibleApiKey(accounts);
 
       if (!hasKey) {
+        if (!mounted) return;
         setState(() {
           _miniMessages[idx] = _miniMessages[idx].copyWith(
             content: isVi
@@ -115,32 +124,39 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
       );
 
       final completer = Completer<void>();
-      _sub = manager
-          .sendStream(_miniMessages.sublist(0, idx))
-          .listen(
-            (chunk) {
-              if (!mounted) return;
-              setState(() {
-                _miniMessages[idx] = _miniMessages[idx].copyWith(
-                  content: _miniMessages[idx].content + chunk,
-                );
-              });
-            },
-            onError: (Object err) {
-              if (!mounted) return;
-              final safeErr = AiErrorClassifier.redactSecrets(err.toString());
-              setState(() {
-                _miniMessages[idx] = _miniMessages[idx].copyWith(
-                  content: isVi ? 'Lỗi: $safeErr' : 'Error: $safeErr',
-                );
-              });
-              if (!completer.isCompleted) completer.complete();
-            },
-            onDone: () {
-              if (!completer.isCompleted) completer.complete();
-            },
-          );
-      await completer.future;
+      _activeCompleter = completer;
+      try {
+        _sub = manager
+            .sendStream(_miniMessages.sublist(0, idx))
+            .listen(
+              (chunk) {
+                if (!mounted) return;
+                setState(() {
+                  _miniMessages[idx] = _miniMessages[idx].copyWith(
+                    content: _miniMessages[idx].content + chunk,
+                  );
+                });
+              },
+              onError: (Object err) {
+                if (mounted) {
+                  final safeErr = AiErrorClassifier.redactSecrets(err.toString());
+                  setState(() {
+                    _miniMessages[idx] = _miniMessages[idx].copyWith(
+                      content: isVi ? 'Lỗi: $safeErr' : 'Error: $safeErr',
+                    );
+                  });
+                }
+                if (!completer.isCompleted) completer.complete();
+              },
+              onDone: () {
+                if (!completer.isCompleted) completer.complete();
+              },
+            );
+        await completer.future;
+      } finally {
+        manager.activeRoute.dispose();
+        if (identical(_activeCompleter, completer)) _activeCompleter = null;
+      }
     } catch (e) {
       if (mounted && idx < _miniMessages.length) {
         final safeErr = AiErrorClassifier.redactSecrets(e.toString());
@@ -193,8 +209,27 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
             ? _dragTop!
             : defaultTop;
 
-        final miniWidth = (size.width - 28).clamp(240.0, 340.0);
-        final miniHeight = (size.height * 0.52).clamp(260.0, 420.0);
+        final viewInsetsBottom = MediaQuery.viewInsetsOf(context).bottom;
+        final maxAvailable = (size.height - viewInsetsBottom - 48.0).clamp(
+          0.0,
+          size.height,
+        );
+        final miniWidth = (size.width - 28).clamp(
+          size.width < 268 ? size.width : 240.0,
+          size.width < 340 ? size.width : 340.0,
+        );
+        final miniHeight = (maxAvailable * 0.65).clamp(
+          maxAvailable < 180.0 ? maxAvailable : 180.0,
+          maxAvailable.clamp(0.0, 420.0),
+        );
+        final miniBottom = (24.0 + viewInsetsBottom).clamp(
+          0.0,
+          (size.height - miniHeight - 16.0).clamp(0.0, size.height),
+        );
+        final animDuration = AlphaMotion.effective(
+          context,
+          const Duration(milliseconds: 220),
+        );
 
         return Stack(
           children: [
@@ -207,7 +242,10 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                 child: Center(
                   child: AnimatedContainer(
                     key: const ValueKey('bubble-dismiss-zone'),
-                    duration: const Duration(milliseconds: 140),
+                    duration: AlphaMotion.effective(
+                      context,
+                      const Duration(milliseconds: 140),
+                    ),
                     width: ctrl.overDismissZone ? 64 : 52,
                     height: ctrl.overDismissZone ? 64 : 52,
                     decoration: BoxDecoration(
@@ -223,8 +261,8 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                             : colors.outline,
                       ),
                     ),
-                    child: Icon(
-                      Icons.close_rounded,
+                    child: AlphaIcon(
+                      AlphaIcons.close,
                       color: ctrl.overDismissZone
                           ? colors.onError
                           : colors.onSurface,
@@ -237,10 +275,14 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
             if (isExpanded)
               Positioned(
                 right: 14,
-                bottom: 24,
+                bottom: miniBottom,
                 width: miniWidth,
                 height: miniHeight,
-                child: Material(
+                child: AlphaReveal(
+                  duration: AlphaMotion.normal,
+                  beginOffset: const Offset(0, 0.05),
+                  beginScale: 0.94,
+                  child: Material(
                   key: const ValueKey('bubble-mini-chat'),
                   elevation: 12,
                   color: colors.surface,
@@ -256,8 +298,7 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                         color: colors.primaryContainer,
                         child: Row(
                           children: [
-                            Icon(
-                              Icons.auto_awesome_rounded,
+                            AlphaSignatureIcon.autoAi(
                               size: 18,
                               color: colors.primary,
                             ),
@@ -274,8 +315,8 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                               tooltip: isVi ? 'Thu gọn' : 'Collapse',
                               visualDensity: VisualDensity.compact,
                               onPressed: ctrl.collapse,
-                              icon: const Icon(
-                                Icons.keyboard_arrow_down_rounded,
+                              icon: const AlphaIcon(
+                                AlphaIcons.chevronDown,
                                 size: 20,
                               ),
                             ),
@@ -286,7 +327,7 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                                 ctrl.dismiss();
                                 unawaited(_settings.saveBubbleEnabled(false));
                               },
-                              icon: const Icon(Icons.close_rounded, size: 18),
+                              icon: const AlphaIcon(AlphaIcons.close, size: 18),
                             ),
                           ],
                         ),
@@ -377,7 +418,7 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                             IconButton.filled(
                               key: const ValueKey('bubble-mini-send'),
                               onPressed: _sending ? null : _sendMiniPrompt,
-                              icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+                              icon: const AlphaSignatureIcon.send(size: 18),
                             ),
                           ],
                         ),
@@ -386,36 +427,52 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                   ),
                 ),
               ),
+              ),
 
             // Floating draggable bubble (hidden while expanded so it stays clean).
             if (!isExpanded)
               AnimatedPositioned(
-                duration: ctrl.isDragging
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
+                duration: ctrl.isDragging ? Duration.zero : animDuration,
                 curve: Curves.easeOutCubic,
                 left: bubbleLeft,
                 top: bubbleTop,
                 child: AnimatedOpacity(
                   key: const ValueKey('floating-bubble-opacity'),
-                  duration: const Duration(milliseconds: 220),
+                  duration: animDuration,
                   opacity: isTucked ? 0.45 : 1.0,
                   child: GestureDetector(
                     key: const ValueKey('floating-bubble-head'),
                     onTap: ctrl.handleTap,
+                    onPanCancel: () {
+                      if (!ctrl.isDragging) return;
+                      final curLeft = _dragLeft ?? defaultLeft;
+                      final snapped =
+                          curLeft + bubbleSize / 2 < size.width / 2
+                          ? BubbleEdge.left
+                          : BubbleEdge.right;
+                      _dragLeft = null;
+                      _dragTop = null;
+                      ctrl.endDrag(snappedEdge: snapped, shouldDismiss: false);
+                    },
                     onPanStart: (_) {
                       _dragLeft = defaultLeft;
                       _dragTop = defaultTop;
                       ctrl.startDrag();
                     },
                     onPanUpdate: (details) {
+                      final maxLeft = (size.width - bubbleSize)
+                          .clamp(0.0, double.infinity)
+                          .toDouble();
+                      final maxTop = (size.height - bubbleSize - 16)
+                          .clamp(24.0, double.infinity)
+                          .toDouble();
                       final nextLeft = ((_dragLeft ?? defaultLeft) +
                               details.delta.dx)
-                          .clamp(0.0, size.width - bubbleSize)
+                          .clamp(0.0, maxLeft)
                           .toDouble();
                       final nextTop = ((_dragTop ?? defaultTop) +
                               details.delta.dy)
-                          .clamp(24.0, size.height - bubbleSize - 16)
+                          .clamp(24.0, maxTop)
                           .toDouble();
                       _dragLeft = nextLeft;
                       _dragTop = nextTop;
@@ -447,20 +504,25 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                     child: Material(
                       elevation: isTucked ? 3 : 8,
                       shape: const CircleBorder(),
-                      color: colors.primary,
+                      color: const Color(0xFF0A0A14),
                       clipBehavior: Clip.antiAlias,
                       child: SizedBox(
                         width: bubbleSize,
                         height: bubbleSize,
-                        child: Center(
-                          child: Image.asset(
-                            'assets/images/alpha_logo.png',
-                            width: 34,
-                            height: 34,
-                            errorBuilder: (_, _, _) => Icon(
-                              Icons.auto_awesome_rounded,
-                              color: colors.onPrimary,
-                              size: 26,
+                        child: ClipOval(
+                          child: Transform.scale(
+                            scale: 1.24,
+                            child: Image.asset(
+                              'assets/images/alpha_logo.png',
+                              width: bubbleSize,
+                              height: bubbleSize,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const Center(
+                                child: AlphaSignatureIcon.chatBubble(
+                                  color: Colors.white,
+                                  size: 26,
+                                ),
+                              ),
                             ),
                           ),
                         ),

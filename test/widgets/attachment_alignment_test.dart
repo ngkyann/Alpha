@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:alpha/core/responsive.dart';
 import 'package:alpha/models/attachment.dart';
 import 'package:alpha/models/chat_message.dart';
 import 'package:alpha/screens/chat/widgets/chat_message_list.dart';
@@ -85,9 +86,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Reading column maxWidth = 860 centered in 1280 -> right edge = (1280 + 860) / 2 = 1070,
-      // minus horizontalMargin (16) = 1054.
-      const expectedRight = 1054.0;
+      // Reading column maxWidth centered in 1280 -> right edge = (1280 + maxWidth) / 2,
+      // minus horizontalMargin (16).
+      const expectedRight = (1280 + AppBreakpoints.readingMaxWidth) / 2 - 16.0;
       final previews = find.byType(MessageAttachmentPreview);
       expect(previews, findsNWidgets(2));
 

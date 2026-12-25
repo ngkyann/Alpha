@@ -3,7 +3,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
 import '../models/ai_generation_config.dart';
+import 'floating_bubble_controller.dart';
 import 'keyboard_shortcuts_service.dart';
+import 'typing_smoother.dart';
 
 class SettingsService {
   final KeyboardShortcutsService _shortcutsService = KeyboardShortcutsService();
@@ -35,7 +37,12 @@ class SettingsService {
 
   Future<void> saveManualModel(String model) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(PreferenceKeys.manualModel, model.trim());
+    final trimmed = model.trim();
+    if (trimmed.isEmpty) {
+      await prefs.remove(PreferenceKeys.manualModel);
+    } else {
+      await prefs.setString(PreferenceKeys.manualModel, trimmed);
+    }
   }
 
   Future<String?> getManualProviderId() async {
@@ -188,14 +195,20 @@ class SettingsService {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getInt(PreferenceKeys.bubbleAutoTuckSeconds);
     final value = raw ?? AssistantDefaults.bubbleAutoTuckSeconds;
-    return value.clamp(1, 60);
+    return value.clamp(
+      FloatingBubbleController.minAutoTuckSeconds,
+      FloatingBubbleController.maxAutoTuckSeconds,
+    );
   }
 
   Future<void> saveBubbleAutoTuckSeconds(int seconds) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(
       PreferenceKeys.bubbleAutoTuckSeconds,
-      seconds.clamp(1, 60),
+      seconds.clamp(
+        FloatingBubbleController.minAutoTuckSeconds,
+        FloatingBubbleController.maxAutoTuckSeconds,
+      ),
     );
   }
 
@@ -260,5 +273,65 @@ class SettingsService {
   Future<void> saveAtlAutoUpdateEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(PreferenceKeys.atlAutoUpdateEnabled, enabled);
+  }
+
+  /// Returns the configured storage quota in GB, clamped strictly to platform
+  /// limits (Web: 1–5 GB default 1 GB; Native: 5–50 GB default 10 GB).
+  Future<int> getStorageQuotaGb({bool? isWebOverride}) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getInt(PreferenceKeys.storageQuotaGb);
+    if (raw == null) {
+      return StorageConstants.defaultQuotaGb(isWebOverride: isWebOverride);
+    }
+    return StorageConstants.clampQuotaGb(raw, isWebOverride: isWebOverride);
+  }
+
+  Future<void> saveStorageQuotaGb(int gb, {bool? isWebOverride}) async {
+    final clamped = StorageConstants.clampQuotaGb(
+      gb,
+      isWebOverride: isWebOverride,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(PreferenceKeys.storageQuotaGb, clamped);
+  }
+
+  /// Returns the persisted typewriter streaming speed in chars/sec,
+  /// strictly clamped within `[TypingSmoother.minSpeedCps, TypingSmoother.maxSpeedCps]`.
+  Future<int> getTypingSpeedCps() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getInt(PreferenceKeys.typingSpeedCps);
+    if (raw == null) return TypingSmoother.defaultSpeedCps;
+    return TypingSmoother.clampSpeedCps(raw);
+  }
+
+  Future<void> saveTypingSpeedCps(int cps) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(
+      PreferenceKeys.typingSpeedCps,
+      TypingSmoother.clampSpeedCps(cps),
+    );
+  }
+
+  /// Dynamic real-time greeting toggle on the empty lobby screen (default on).
+  Future<bool> getPersonalGreetingEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(PreferenceKeys.personalGreetingEnabled) ?? true;
+  }
+
+  Future<void> savePersonalGreetingEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.personalGreetingEnabled, enabled);
+  }
+
+  /// Privacy-first opt-in controlling whether `Memory Summary` is allowed to
+  /// influence chat responses (default **OFF**).
+  Future<bool> getUsePersonalProfileInChat() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(PreferenceKeys.usePersonalProfileInChat) ?? false;
+  }
+
+  Future<void> saveUsePersonalProfileInChat(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.usePersonalProfileInChat, enabled);
   }
 }

@@ -38,6 +38,12 @@ class TextExtractor {
     if (stat == null) {
       throw TextExtractionException('Không tìm thấy file: $filePath');
     }
+    if (stat.size > maxFileSizeBytes) {
+      throw TextExtractionException(
+        'File vượt quá giới hạn '
+        '${(maxFileSizeBytes / (1024 * 1024)).round()} MB.',
+      );
+    }
 
     final bytes = await FileBridge.readBytes(filePath);
     if (bytes == null) {

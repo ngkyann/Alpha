@@ -88,6 +88,7 @@ void main() {
       discoveredModels: models,
       mode: AiMode.auto,
       strategy: RotationStrategy.smartFallback,
+      enableParallelFreeRace: false,
       clock: () => now,
       clientBuilder: (account, modelId, {firstChunkTimeout, supportsVision = true}) {
         attempts.add('${account.id}:$modelId');
@@ -162,6 +163,7 @@ void main() {
       discoveredModels: [models.first],
       mode: AiMode.auto,
       strategy: RotationStrategy.roundRobin,
+      enableParallelFreeRace: false,
       clientBuilder: (account, modelId, {firstChunkTimeout, supportsVision = true}) {
         roundRobinHits.add(account.id);
         return _ScriptedClient(() async => ['ok']);

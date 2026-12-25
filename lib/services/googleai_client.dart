@@ -1,15 +1,13 @@
 import 'dart:async';
-import 'dart:collection';
 
 import 'package:googleai_dart/googleai_dart.dart' hide File;
 
 import '../core/constants.dart';
 import '../models/ai_generation_config.dart';
-import '../models/attachment.dart';
+import '../models/ai_provider_preset.dart';
 import '../models/chat_message.dart';
-import '../platform/file_bridge.dart';
+import '../services/attachment/attachment_payload_cache.dart';
 import '../services/attachment/file_extractor.dart';
-import '../services/attachment/models/extracted_file.dart';
 import 'ai_client.dart';
 import 'ai_exceptions.dart';
 
@@ -22,79 +20,12 @@ class GoogleAiClient implements AiClient {
   final FileExtractor _fileExtractor;
   static const Duration idleTimeout = AiConstants.idleTimeout;
 
-  // Repeatedly sending a long conversation should not re-parse every small
-  // attachment on every turn. Keep a bounded process-wide cache for small files.
-  static const int _maxCachedFileBytes = 8 * 1024 * 1024;
-  static const int _maxCacheBytes = 32 * 1024 * 1024;
-  static final LinkedHashMap<String, _AttachmentCacheEntry> _attachmentCache =
-      LinkedHashMap<String, _AttachmentCacheEntry>();
-  static int _attachmentCacheBytes = 0;
-
-  late final GoogleAIClient _client;
-
   GoogleAiClient({
     required this.apiKey,
     this.model = AiConstants.defaultGeminiModel,
     this.firstChunkTimeout,
     FileExtractor? fileExtractor,
-  }) : _fileExtractor = fileExtractor ?? FileExtractor() {
-    _client = GoogleAIClient(
-      config: GoogleAIConfig(authProvider: ApiKeyProvider(apiKey)),
-    );
-  }
-
-  Future<ExtractedFile> _extractAttachment(Attachment attachment) async {
-    final filePath = attachment.path;
-    final stat = await FileBridge.stat(
-      filePath,
-      inlineBase64: attachment.inlineData,
-    );
-    final cacheKey =
-        '$filePath|${attachment.id}|${stat?.size ?? 0}|${stat?.modifiedMicros ?? 0}';
-
-    final cached = _attachmentCache.remove(cacheKey);
-    if (cached != null) {
-      // Reinsert to move this entry to the most-recently-used end.
-      _attachmentCache[cacheKey] = cached;
-      return cached.file;
-    }
-
-    final extracted = await _fileExtractor.extract(
-      filePath,
-      inlineBase64: attachment.inlineData,
-      fallbackFileName: attachment.name,
-    );
-    final int statSize = stat?.size ?? extracted.size;
-    final int byteCount = extracted.bytes?.length ?? 0;
-    final int textLength = (extracted.text?.length ?? 0) * 2;
-    final int estimatedWeight = statSize >= byteCount
-        ? (statSize >= textLength ? statSize : textLength)
-        : (byteCount >= textLength ? byteCount : textLength);
-    if (estimatedWeight <= _maxCachedFileBytes &&
-        estimatedWeight <= _maxCacheBytes) {
-      // Remove older versions of the same path so edits do not retain stale
-      // text/bytes until the entire cache is evicted.
-      final staleKeys = _attachmentCache.keys
-          .where((key) => key.startsWith('$filePath|'))
-          .toList(growable: false);
-      for (final key in staleKeys) {
-        _attachmentCacheBytes -= _attachmentCache.remove(key)!.weight;
-      }
-
-      while (_attachmentCache.isNotEmpty &&
-          _attachmentCacheBytes + estimatedWeight > _maxCacheBytes) {
-        final oldestKey = _attachmentCache.keys.first;
-        _attachmentCacheBytes -= _attachmentCache.remove(oldestKey)!.weight;
-      }
-
-      _attachmentCache[cacheKey] = _AttachmentCacheEntry(
-        file: extracted,
-        weight: estimatedWeight.toInt(),
-      );
-      _attachmentCacheBytes += estimatedWeight.toInt();
-    }
-    return extracted;
-  }
+  }) : _fileExtractor = fileExtractor ?? FileExtractor();
 
   Future<Content?> _buildContent(ChatMessage message) async {
     final parts = <Part>[];
@@ -104,7 +35,10 @@ class GoogleAiClient implements AiClient {
         throw Exception('Không có đường dẫn của tệp "${attachment.name}".');
       }
 
-      final extracted = await _extractAttachment(attachment);
+      final extracted = await AttachmentPayloadCache.extract(
+        attachment,
+        _fileExtractor,
+      );
 
       if (extracted.isImage || extracted.isPdf) {
         if (!extracted.hasBytes) {
@@ -145,6 +79,31 @@ class GoogleAiClient implements AiClient {
     );
   }
 
+  bool _looksLikeUnsupportedSearchError(Object error) {
+    final msg = error.toString().toLowerCase();
+    // Never treat auth, quota, rate-limit, server, or timeout errors as unsupported search tools.
+    if (msg.contains('api_key_invalid') ||
+        msg.contains('api key not valid') ||
+        msg.contains('unauthorized') ||
+        msg.contains('permission_denied') ||
+        msg.contains('unauthenticated') ||
+        msg.contains('429') ||
+        msg.contains('resource_exhausted') ||
+        msg.contains('quota') ||
+        msg.contains('rate limit') ||
+        msg.contains('500') ||
+        msg.contains('503') ||
+        msg.contains('timeout') ||
+        msg.contains('timed out')) {
+      return false;
+    }
+    return msg.contains('google_search') ||
+        msg.contains('googlesearch') ||
+        msg.contains('grounding') ||
+        msg.contains('search tool') ||
+        (msg.contains('tool') && msg.contains('not supported'));
+  }
+
   @override
   Stream<String> sendStream(
     List<ChatMessage> messages, {
@@ -155,10 +114,7 @@ class GoogleAiClient implements AiClient {
     final contents = <Content>[];
     for (final message in messages) {
       final content = await _buildContent(message);
-
-      if (content != null) {
-        contents.add(content);
-      }
+      if (content != null) contents.add(content);
     }
 
     if (contents.isEmpty) {
@@ -172,8 +128,14 @@ class GoogleAiClient implements AiClient {
 
     final useGoogleSearch = cfg?.webSearchMode == true;
 
+    // Own the HTTP client strictly for the lifetime of this stream so sockets
+    // are always closed on completion, error, fallback, or race cancellation.
+    final client = GoogleAIClient(
+      config: GoogleAIConfig(authProvider: ApiKeyProvider(apiKey)),
+    );
+
     Stream<GenerateContentResponse> openStream({required bool withSearch}) {
-      return _client.models.streamGenerateContent(
+      return client.models.streamGenerateContent(
         model: model,
         request: GenerateContentRequest(
           contents: contents,
@@ -199,12 +161,19 @@ class GoogleAiClient implements AiClient {
     );
 
     var receivedFirstChunk = false;
+    final deadline = Stopwatch()..start();
+
+    Duration? remainingFirstChunk() {
+      if (firstChunkTimeout == null) return null;
+      final rem = firstChunkTimeout! - deadline.elapsed;
+      return rem > Duration.zero ? rem : const Duration(milliseconds: 1);
+    }
 
     try {
       while (true) {
         final Duration? timeout = receivedFirstChunk
             ? idleTimeout
-            : firstChunkTimeout;
+            : remainingFirstChunk();
 
         bool hasNext;
         try {
@@ -213,7 +182,6 @@ class GoogleAiClient implements AiClient {
               timeout,
               onTimeout: () {
                 final isFirstChunk = !receivedFirstChunk;
-
                 throw AiRequestTimeoutException(
                   message: isFirstChunk
                       ? 'Model $model không phản hồi trong '
@@ -221,6 +189,8 @@ class GoogleAiClient implements AiClient {
                       : 'Model $model không gửi dữ liệu mới trong '
                             '${timeout.inSeconds} giây.',
                   timeout: timeout,
+                  providerId: ProviderRegistry.googleId,
+                  modelId: model,
                 );
               },
             );
@@ -228,18 +198,12 @@ class GoogleAiClient implements AiClient {
             hasNext = await iterator.moveNext();
           }
         } catch (error) {
-          final msg = error.toString().toLowerCase();
-          final looksUnsupportedTool =
-              useGoogleSearch &&
-              !receivedFirstChunk &&
-              !searchFallbackUsed &&
-              (msg.contains('400') ||
-                  msg.contains('tool') ||
-                  msg.contains('search') ||
-                  msg.contains('grounding') ||
-                  msg.contains('unsupported') ||
-                  msg.contains('invalid'));
-          if (!looksUnsupportedTool) rethrow;
+          if (!useGoogleSearch ||
+              receivedFirstChunk ||
+              searchFallbackUsed ||
+              !_looksLikeUnsupportedSearchError(error)) {
+            rethrow;
+          }
           searchFallbackUsed = true;
           await iterator.cancel();
           responseStream = openStream(withSearch: false);
@@ -253,20 +217,15 @@ class GoogleAiClient implements AiClient {
         }
 
         if (!hasNext) break;
-
         receivedFirstChunk = true;
-
         yield iterator.current;
       }
     } finally {
-      await iterator.cancel();
+      try {
+        await iterator.cancel();
+      } finally {
+        client.close();
+      }
     }
   }
-}
-
-class _AttachmentCacheEntry {
-  final ExtractedFile file;
-  final int weight;
-
-  const _AttachmentCacheEntry({required this.file, required this.weight});
 }

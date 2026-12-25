@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:alpha/screens/chat/chat_screen.dart';
 import 'package:alpha/screens/settings_screen.dart';
 import 'package:alpha/services/database_service.dart';
+import 'package:alpha/widgets/alpha_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -53,23 +54,31 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.byIcon(Icons.settings_outlined),
+          matching: find.byWidgetPredicate(
+            (w) => w is AlphaIcon && w.glyph == AlphaIcons.settings,
+          ),
         ),
         findsNothing,
       );
       expect(
         find.descendant(
           of: find.byType(AppBar),
-          matching: find.byIcon(Icons.brightness_auto_rounded),
+          matching: find.byWidgetPredicate(
+            (w) => w is AlphaIcon && w.glyph == AlphaIcons.themeSystem,
+          ),
         ),
         findsNothing,
       );
 
       // Open drawer -> Settings at bottom; Stats & Local API Gateway removed.
-      await tester.tap(find.byIcon(Icons.menu_rounded));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is AlphaIcon && w.glyph == AlphaIcons.menu,
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('sidebar-settings-btn')), findsOneWidget);
-      expect(find.text('Model Analytics & P/P'), findsNothing);
+      expect(find.text('Model Analytics'), findsNothing);
       expect(find.text('Local API Gateway'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -90,7 +99,7 @@ void main() {
       expect(find.byKey(const ValueKey('settings-nav-workmode')), findsOneWidget);
       expect(find.byKey(const ValueKey('settings-nav-account')), findsOneWidget);
       expect(find.byKey(const ValueKey('settings-nav-shortcuts')), findsOneWidget);
-      expect(find.text('Shortcuts & ATL'), findsOneWidget);
+      expect(find.text('Shortcuts'), findsOneWidget);
       expect(find.byKey(const ValueKey('settings-nav-stats')), findsNothing);
       expect(find.byKey(const ValueKey('settings-nav-api-bridge')), findsNothing);
 

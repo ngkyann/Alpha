@@ -9,6 +9,8 @@ import '../core/constants.dart';
 import '../models/chat_message.dart';
 import '../models/attachment.dart';
 import '../models/conversation.dart';
+import '../platform/file_bridge.dart';
+import 'attachment/attachment_payload_cache.dart';
 
 class DatabaseService {
   static Database? _db;
@@ -39,13 +41,24 @@ class DatabaseService {
   static const Uuid _uuid = Uuid();
 
   Future<Database> get database async {
-    if (_db != null) return _db!;
+    final existing = _db;
+    if (existing != null && existing.isOpen) return existing;
+    if (existing != null && !existing.isOpen) {
+      _db = null;
+      _dbFuture = null;
+    }
 
     _dbFuture ??= _initDb();
 
     try {
-      _db = await _dbFuture!;
-      return _db!;
+      final opened = await _dbFuture!;
+      if (!opened.isOpen) {
+        _db = null;
+        _dbFuture = null;
+        throw StateError('Database closed immediately after opening.');
+      }
+      _db = opened;
+      return opened;
     } catch (_) {
       _dbFuture = null;
       rethrow;
@@ -453,20 +466,30 @@ class DatabaseService {
 
   /// Creates an independent conversation branch carrying only a compressed
   /// [contextSummary] of earlier turns plus the single [selectedMessage].
+  /// Inherits temporary-chat TTL metadata from [source] so 24h chats never
+  /// leak into permanent storage via branching.
   Future<Conversation> createCompressedConversationBranch({
     required Conversation source,
     required ChatMessage selectedMessage,
     required String contextSummary,
     required String branchTitle,
   }) async {
+    final db = await database;
+    final now = DateTime.now().millisecondsSinceEpoch;
     final newMessageId = _uuid.v4();
     final cleanSummary = contextSummary.trim();
-    final branch = await createConversation(
+    final branch = Conversation(
+      id: _uuid.v4(),
       title: branchTitle,
+      createdAt: now,
+      updatedAt: now,
       parentConversationId: source.id,
       branchedFromMessageId: newMessageId,
       contextSummary: cleanSummary.isEmpty ? null : cleanSummary,
       compressedUpToMessageId: null,
+      expiresAt: source.expiresAt,
+      extendedDayCount: source.extendedDayCount,
+      lastExtendedAt: source.lastExtendedAt,
     );
     final cloned = ChatMessage(
       id: newMessageId,
@@ -476,7 +499,33 @@ class DatabaseService {
       attachments: selectedMessage.attachments,
       modelLabel: selectedMessage.modelLabel,
     );
-    await saveMessage(cloned, conversationId: branch.id);
+    await db.transaction((txn) async {
+      await txn.insert(
+        conversationsTable,
+        branch.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.insert(
+        DatabaseConstants.messagesTable,
+        {
+          'id': cloned.id,
+          'conversationId': branch.id,
+          'parentId': cloned.parentId,
+          'role': cloned.role.name,
+          'content': cloned.content,
+          'attachments': jsonEncode(
+            cloned.attachments.map((a) => a.toMap()).toList(),
+          ),
+          'timestamp': now,
+          'modelLabel': cloned.modelLabel,
+          'versionGroupId': cloned.versionGroupId,
+          'versionIndex': cloned.versionIndex,
+          'isActiveVersion': cloned.isActiveVersion ? 1 : 0,
+          'branchParentVersionId': cloned.branchParentVersionId,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
     return branch;
   }
 
@@ -488,35 +537,44 @@ class DatabaseService {
     DateTime? now,
   }) async {
     final currentNow = now ?? DateTime.now();
-    final conv = await getConversation(id);
-    if (conv == null || !conv.canExtendOn(currentNow)) return null;
-
-    final existingExpiry = conv.expiresDate!;
-    final base = existingExpiry.isAfter(currentNow)
-        ? existingExpiry
-        : currentNow;
-    final newExpiresAt = base
-        .add(Conversation.temporaryLifetime)
-        .millisecondsSinceEpoch;
-    final updated = conv.copyWith(
-      expiresAt: newExpiresAt,
-      extendedDayCount: conv.extendedDayCount + 1,
-      lastExtendedAt: currentNow.millisecondsSinceEpoch,
-      updatedAt: currentNow.millisecondsSinceEpoch,
-    );
     final db = await database;
-    await db.update(
-      conversationsTable,
-      {
-        'expiresAt': updated.expiresAt,
-        'extendedDayCount': updated.extendedDayCount,
-        'lastExtendedAt': updated.lastExtendedAt,
-        'updatedAt': updated.updatedAt,
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    return updated;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        conversationsTable,
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      final conv = Conversation.fromMap(rows.first);
+      if (!conv.canExtendOn(currentNow)) return null;
+
+      final existingExpiry = conv.expiresDate!;
+      final base = existingExpiry.isAfter(currentNow)
+          ? existingExpiry
+          : currentNow;
+      final newExpiresAt = base
+          .add(Conversation.temporaryLifetime)
+          .millisecondsSinceEpoch;
+      final updated = conv.copyWith(
+        expiresAt: newExpiresAt,
+        extendedDayCount: conv.extendedDayCount + 1,
+        lastExtendedAt: currentNow.millisecondsSinceEpoch,
+        updatedAt: currentNow.millisecondsSinceEpoch,
+      );
+      await txn.update(
+        conversationsTable,
+        {
+          'expiresAt': updated.expiresAt,
+          'extendedDayCount': updated.extendedDayCount,
+          'lastExtendedAt': updated.lastExtendedAt,
+          'updatedAt': updated.updatedAt,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      return updated;
+    });
   }
 
   /// Converts a temporary conversation into a permanent one by clearing expiry.
@@ -546,7 +604,8 @@ class DatabaseService {
     return updated;
   }
 
-  /// Permanently removes all expired temporary conversations and their messages.
+  /// Permanently removes all expired temporary conversations, their messages,
+  /// and any managed attachment files no longer referenced by other threads.
   /// Returns the deleted conversation IDs.
   Future<List<String>> deleteExpiredConversations({DateTime? now}) async {
     final db = await database;
@@ -559,23 +618,84 @@ class DatabaseService {
     );
     if (rows.isEmpty) return const [];
     final ids = rows.map((r) => r['id'] as String).toList(growable: false);
+    final candidatePaths = <String>{};
+
     await db.transaction((txn) async {
-      final placeholders = List.filled(ids.length, '?').join(',');
-      await txn.delete(
-        DatabaseConstants.messagesTable,
-        where: 'conversationId IN ($placeholders)',
-        whereArgs: ids,
-      );
-      await txn.delete(
-        conversationsTable,
-        where: 'id IN ($placeholders)',
-        whereArgs: ids,
-      );
+      const chunkSize = 500;
+      for (var i = 0; i < ids.length; i += chunkSize) {
+        final chunk = ids.sublist(
+          i,
+          i + chunkSize > ids.length ? ids.length : i + chunkSize,
+        );
+        final placeholders = List.filled(chunk.length, '?').join(',');
+        final msgAttRows = await txn.query(
+          DatabaseConstants.messagesTable,
+          columns: ['attachments'],
+          where:
+              "conversationId IN ($placeholders) AND attachments IS NOT NULL AND attachments != '' AND attachments != '[]'",
+          whereArgs: chunk,
+        );
+        for (final row in msgAttRows) {
+          final raw = row['attachments'] as String?;
+          if (raw == null || raw.isEmpty) continue;
+          try {
+            final decoded = jsonDecode(raw) as List<dynamic>;
+            for (final item in decoded) {
+              if (item is Map) {
+                final path = (item['path'] ?? '').toString().trim();
+                if (path.isNotEmpty) candidatePaths.add(path);
+              }
+            }
+          } catch (_) {}
+        }
+        await txn.delete(
+          DatabaseConstants.messagesTable,
+          where: 'conversationId IN ($placeholders)',
+          whereArgs: chunk,
+        );
+        await txn.delete(
+          conversationsTable,
+          where: 'id IN ($placeholders)',
+          whereArgs: chunk,
+        );
+      }
     });
+
+    if (candidatePaths.isNotEmpty) {
+      final stillReferenced = <String>{};
+      final remainingRows = await db.query(
+        DatabaseConstants.messagesTable,
+        columns: ['attachments'],
+        where:
+            "attachments IS NOT NULL AND attachments != '' AND attachments != '[]'",
+      );
+      for (final row in remainingRows) {
+        final raw = row['attachments'] as String?;
+        if (raw == null || raw.isEmpty) continue;
+        try {
+          final decoded = jsonDecode(raw) as List<dynamic>;
+          for (final item in decoded) {
+            if (item is Map) {
+              final path = (item['path'] ?? '').toString().trim();
+              if (path.isNotEmpty) stillReferenced.add(path);
+            }
+          }
+        } catch (_) {}
+      }
+      for (final path in candidatePaths) {
+        if (!stillReferenced.contains(path)) {
+          try {
+            await FileBridge.deleteManagedFile(path);
+          } catch (_) {}
+        }
+      }
+      AttachmentPayloadCache.clear();
+    }
     return ids;
   }
 
   /// Creates a DeepSeek-style conversation branch duplicating messages [0..upToMessageId].
+  /// Inherits temporary-chat TTL metadata from [source] atomically.
   Future<Conversation> createConversationBranch({
     required Conversation source,
     required String upToMessageId,
@@ -598,14 +718,24 @@ class DatabaseService {
     if (source.compressedUpToMessageId != null) {
       mappedCompressedId = idMap[source.compressedUpToMessageId!];
     }
-    final keepSummary = mappedCompressedId != null ? source.contextSummary : null;
+    final keepSummary =
+        source.compressedUpToMessageId == null || mappedCompressedId != null
+        ? source.contextSummary
+        : null;
+    final now = DateTime.now().millisecondsSinceEpoch;
 
-    final branch = await createConversation(
+    final branch = Conversation(
+      id: _uuid.v4(),
       title: branchTitle,
+      createdAt: now,
+      updatedAt: now,
       parentConversationId: parentConversationIdOverride ?? source.id,
       branchedFromMessageId: idMap[upToMessageId] ?? upToMessageId,
       contextSummary: keepSummary,
       compressedUpToMessageId: mappedCompressedId,
+      expiresAt: source.expiresAt,
+      extendedDayCount: source.extendedDayCount,
+      lastExtendedAt: source.lastExtendedAt,
     );
 
     final clonedMessages = <ChatMessage>[];
@@ -629,9 +759,41 @@ class DatabaseService {
       );
     }
 
-    if (clonedMessages.isNotEmpty) {
-      await saveMessages(clonedMessages, conversationId: branch.id);
-    }
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.insert(
+        conversationsTable,
+        branch.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      if (clonedMessages.isNotEmpty) {
+        final batch = txn.batch();
+        for (var i = 0; i < clonedMessages.length; i++) {
+          final msg = clonedMessages[i];
+          batch.insert(
+            DatabaseConstants.messagesTable,
+            {
+              'id': msg.id,
+              'conversationId': branch.id,
+              'parentId': msg.parentId,
+              'role': msg.role.name,
+              'content': msg.content,
+              'attachments': jsonEncode(
+                msg.attachments.map((a) => a.toMap()).toList(),
+              ),
+              'timestamp': now + i,
+              'modelLabel': msg.modelLabel,
+              'versionGroupId': msg.versionGroupId,
+              'versionIndex': msg.versionIndex,
+              'isActiveVersion': msg.isActiveVersion ? 1 : 0,
+              'branchParentVersionId': msg.branchParentVersionId,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        await batch.commit(noResult: true);
+      }
+    });
 
     return branch;
   }
@@ -645,6 +807,13 @@ class DatabaseService {
     );
     final all = rows.map(Conversation.fromMap).toList(growable: false);
     final byId = {for (final c in all) c.id: c};
+    final childrenByParent = <String, List<String>>{};
+    for (final c in all) {
+      final pid = c.parentConversationId;
+      if (pid != null && pid.isNotEmpty) {
+        childrenByParent.putIfAbsent(pid, () => <String>[]).add(c.id);
+      }
+    }
 
     var root = current;
     final visitedAncestors = <String>{root.id};
@@ -655,15 +824,15 @@ class DatabaseService {
     }
 
     final familyIds = <String>{root.id};
-    var added = true;
-    while (added) {
-      added = false;
-      for (final c in all) {
-        if (!familyIds.contains(c.id) &&
-            c.parentConversationId != null &&
-            familyIds.contains(c.parentConversationId)) {
-          familyIds.add(c.id);
-          added = true;
+    final queue = <String>[root.id];
+    var head = 0;
+    while (head < queue.length) {
+      final pid = queue[head++];
+      final children = childrenByParent[pid];
+      if (children == null) continue;
+      for (final childId in children) {
+        if (familyIds.add(childId)) {
+          queue.add(childId);
         }
       }
     }
@@ -864,6 +1033,7 @@ class DatabaseService {
   Future<void> saveMessages(
     List<ChatMessage> messages, {
     String conversationId = legacyConversationId,
+    bool preserveUpdatedAt = false,
   }) async {
     if (messages.isEmpty) return;
     final db = await database;
@@ -886,7 +1056,7 @@ class DatabaseService {
           'isArchived': 0,
           'isPinned': 0,
         });
-      } else {
+      } else if (!preserveUpdatedAt) {
         await txn.update(
           conversationsTable,
           {'updatedAt': now},
@@ -947,8 +1117,8 @@ class DatabaseService {
     });
   }
 
-  /// Atomically upserts all messages (including v9 version metadata) and
-  /// preserves exact list ordering in SQLite for prompt-level Auto-Branch.
+  /// Atomically upserts all messages (including v9 version metadata) without
+  /// replacing existing rowids, preserving exact list ordering in SQLite.
   Future<void> persistConversationVersions(
     String conversationId,
     List<ChatMessage> allMessages,
@@ -957,29 +1127,48 @@ class DatabaseService {
     final db = await database;
     final baseTs = DateTime.now().millisecondsSinceEpoch;
     await db.transaction((txn) async {
+      final existingRows = await txn.query(
+        DatabaseConstants.messagesTable,
+        columns: ['id'],
+        where: 'conversationId = ?',
+        whereArgs: [conversationId],
+      );
+      final existingIds = existingRows.map((r) => r['id'] as String).toSet();
       final batch = txn.batch();
       for (var i = 0; i < allMessages.length; i++) {
         final msg = allMessages[i];
-        batch.insert(
-          DatabaseConstants.messagesTable,
-          {
-            'id': msg.id,
-            'conversationId': conversationId,
-            'parentId': msg.parentId,
-            'role': msg.role.name,
-            'content': msg.content,
-            'attachments': jsonEncode(
-              msg.attachments.map((a) => a.toMap()).toList(),
-            ),
-            'timestamp': baseTs + i,
-            'modelLabel': msg.modelLabel,
-            'versionGroupId': msg.versionGroupId,
-            'versionIndex': msg.versionIndex,
-            'isActiveVersion': msg.isActiveVersion ? 1 : 0,
-            'branchParentVersionId': msg.branchParentVersionId,
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        final values = <String, Object?>{
+          'parentId': msg.parentId,
+          'role': msg.role.name,
+          'content': msg.content,
+          'attachments': jsonEncode(
+            msg.attachments.map((a) => a.toMap()).toList(),
+          ),
+          'timestamp': baseTs + i,
+          'modelLabel': msg.modelLabel,
+          'versionGroupId': msg.versionGroupId,
+          'versionIndex': msg.versionIndex,
+          'isActiveVersion': msg.isActiveVersion ? 1 : 0,
+          'branchParentVersionId': msg.branchParentVersionId,
+        };
+        if (existingIds.contains(msg.id)) {
+          batch.update(
+            DatabaseConstants.messagesTable,
+            values,
+            where: 'id = ? AND conversationId = ?',
+            whereArgs: [msg.id, conversationId],
+          );
+        } else {
+          batch.insert(
+            DatabaseConstants.messagesTable,
+            {
+              'id': msg.id,
+              'conversationId': conversationId,
+              ...values,
+            },
+            conflictAlgorithm: ConflictAlgorithm.abort,
+          );
+        }
       }
       batch.update(
         conversationsTable,
@@ -1142,28 +1331,50 @@ class DatabaseService {
     });
   }
 
-  /// Removes stale assistant responses after an edited user message while
-  /// preserving later user prompts that will be regenerated in sequence.
+  /// Removes stale active assistant responses after an edited user message
+  /// using normalized message ordering (never relying on mutable SQLite rowid),
+  /// while preserving later user prompts and inactive historical versions.
   Future<void> deleteAssistantMessagesAfter(
     String conversationId,
     String messageId,
   ) async {
     final db = await database;
-    final rows = await db.rawQuery(
-      'SELECT rowid FROM ${DatabaseConstants.messagesTable} '
-      'WHERE conversationId = ? AND id = ? LIMIT 1',
-      [conversationId, messageId],
-    );
-    if (rows.isEmpty) return;
+    await db.transaction((txn) async {
+      final maps = await txn.query(
+        DatabaseConstants.messagesTable,
+        where: 'conversationId = ?',
+        whereArgs: [conversationId],
+        orderBy: 'timestamp ASC, rowid ASC',
+      );
+      final ordered = normalizeMessageOrder(
+        maps.map(_messageFromMap).toList(),
+      );
+      final targetIdx = ordered.indexWhere((m) => m.id == messageId);
+      if (targetIdx < 0) return;
 
-    final rowId = rows.first['rowid'] as int?;
-    if (rowId == null) return;
+      final deleteIds = <String>[];
+      for (var i = targetIdx + 1; i < ordered.length; i++) {
+        final msg = ordered[i];
+        if (msg.role == ChatRole.assistant && msg.isActiveVersion) {
+          deleteIds.add(msg.id);
+        }
+      }
+      if (deleteIds.isEmpty) return;
 
-    await db.delete(
-      DatabaseConstants.messagesTable,
-      where: 'conversationId = ? AND role = ? AND rowid > ?',
-      whereArgs: [conversationId, ChatRole.assistant.name, rowId],
-    );
+      const chunkSize = 500;
+      for (var i = 0; i < deleteIds.length; i += chunkSize) {
+        final chunk = deleteIds.sublist(
+          i,
+          i + chunkSize > deleteIds.length ? deleteIds.length : i + chunkSize,
+        );
+        final placeholders = List.filled(chunk.length, '?').join(',');
+        await txn.delete(
+          DatabaseConstants.messagesTable,
+          where: 'conversationId = ? AND id IN ($placeholders)',
+          whereArgs: [conversationId, ...chunk],
+        );
+      }
+    });
   }
 
   /// Lấy tin nhắn của một cuộc trò chuyện.
@@ -1236,6 +1447,66 @@ class DatabaseService {
   // ============================================================
   // CLEAR DATA
   // ============================================================
+
+  /// Removes references to an attachment across all messages atomically.
+  /// Matches by [storagePath] when non-empty, otherwise by [attachmentId].
+  Future<int> removeAttachmentReferences({
+    required String storagePath,
+    String? attachmentId,
+  }) async {
+    final targetPath = storagePath.trim();
+    final targetId = (attachmentId ?? '').trim();
+    if (targetPath.isEmpty && targetId.isEmpty) return 0;
+
+    final db = await database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        DatabaseConstants.messagesTable,
+        columns: ['id', 'attachments'],
+        where: "attachments IS NOT NULL AND attachments != '' AND attachments != '[]'",
+      );
+
+      var updatedMessages = 0;
+      for (final row in rows) {
+        final raw = row['attachments'] as String?;
+        if (raw == null || raw.isEmpty) continue;
+        List<dynamic> decoded;
+        try {
+          decoded = jsonDecode(raw) as List<dynamic>;
+        } catch (_) {
+          continue;
+        }
+        var changed = false;
+        final retained = <dynamic>[];
+        for (final item in decoded) {
+          if (item is! Map) {
+            retained.add(item);
+            continue;
+          }
+          final map = Map<String, dynamic>.from(item);
+          final itemPath = (map['path'] ?? '').toString().trim();
+          final itemId = (map['id'] ?? '').toString().trim();
+          final matches = targetPath.isNotEmpty
+              ? itemPath == targetPath
+              : itemId == targetId;
+          if (matches) {
+            changed = true;
+          } else {
+            retained.add(item);
+          }
+        }
+        if (!changed) continue;
+        await txn.update(
+          DatabaseConstants.messagesTable,
+          {'attachments': jsonEncode(retained)},
+          where: 'id = ?',
+          whereArgs: [row['id']],
+        );
+        updatedMessages++;
+      }
+      return updatedMessages;
+    });
+  }
 
   /// Xóa toàn bộ tin nhắn và cuộc trò chuyện.
   Future<void> clearAll() async {

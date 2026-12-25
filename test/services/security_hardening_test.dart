@@ -191,11 +191,12 @@ void main() {
     );
   });
 
-  test('AtlService sanitizes control chars, checks SHA-256, and rejects mismatched digest', () async {
+  test('AtlService sanitizes control chars, checks raw SHA-256, and rejects mismatched digest', () async {
     SharedPreferences.setMockInitialValues({});
     const rules = '# ATL\x00\x07\n[TAG] Rule body\n';
     const sanitized = '# ATL\n[TAG] Rule body\n';
-    final expectedHash = sha256.convert(utf8.encode(sanitized)).toString();
+    final rawHash = sha256.convert(utf8.encode(rules)).toString();
+    final sanitizedOnlyHash = sha256.convert(utf8.encode(sanitized)).toString();
 
     final client = MockClient((req) async {
       if (req.url == Uri.parse(AtlConstants.versionUrl)) {
@@ -209,8 +210,13 @@ void main() {
       await service.checkAndDownload(expectedSha256: 'deadbeef'),
       isFalse,
     );
+    // Rejects digest computed only on sanitized text when raw payload contains control chars.
     expect(
-      await service.checkAndDownload(expectedSha256: expectedHash),
+      await service.checkAndDownload(expectedSha256: sanitizedOnlyHash),
+      isFalse,
+    );
+    expect(
+      await service.checkAndDownload(expectedSha256: rawHash),
       isTrue,
     );
     final local = await service.getLocalAtl();

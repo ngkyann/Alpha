@@ -33,8 +33,11 @@ When this skill is active and Alpha's tool loop is available:
 4. When drafting a custom skill manually, output valid `---` YAML frontmatter (`name`, `description`, `triggers`, `tags`) followed by concise numbered rules.''',
   ];
 
+  static Database? _ensuredForDb;
+
   Future<void> ensureBuiltInSkills() async {
     final db = await _databaseService.database;
+    if (identical(_ensuredForDb, db)) return;
     final existing = await db.query(
       DatabaseConstants.skillsTable,
       columns: ['slug'],
@@ -51,6 +54,7 @@ When this skill is active and Alpha's tool loop is available:
         );
       }
     }
+    _ensuredForDb = db;
   }
 
   Future<List<AiSkill>> loadSkills() async {
@@ -83,13 +87,29 @@ When this skill is active and Alpha's tool loop is available:
     String? sourceUrl,
     bool isBuiltIn = false,
   }) async {
-    final skill = AiSkill.parseSkillMarkdown(
+    final db = await _databaseService.database;
+    final preliminary = AiSkill.parseSkillMarkdown(
       rawMarkdown,
       fallbackSlug: fallbackSlug,
       sourceUrl: sourceUrl,
       isBuiltIn: isBuiltIn,
     );
-    final db = await _databaseService.database;
+    var effectiveBuiltIn = isBuiltIn;
+    if (!effectiveBuiltIn) {
+      final existing = await db.query(
+        DatabaseConstants.skillsTable,
+        columns: ['isBuiltIn'],
+        where: 'slug = ?',
+        whereArgs: [preliminary.slug],
+        limit: 1,
+      );
+      if (existing.isNotEmpty && (existing.first['isBuiltIn'] as num?) == 1) {
+        effectiveBuiltIn = true;
+      }
+    }
+    final skill = effectiveBuiltIn == preliminary.isBuiltIn
+        ? preliminary
+        : preliminary.copyWith(isBuiltIn: effectiveBuiltIn);
     await db.insert(
       DatabaseConstants.skillsTable,
       skill.toMap(),
@@ -137,17 +157,24 @@ When this skill is active and Alpha's tool loop is available:
     final trimmed = content.trim();
     if (trimmed.isEmpty) return const [];
 
-    final isJsonFile = (fileName ?? '').toLowerCase().endsWith('.json') ||
-        trimmed.startsWith('{') ||
-        trimmed.startsWith('[');
+    final explicitJsonExt = (fileName ?? '').toLowerCase().endsWith('.json');
+    Object? decodedJson;
+    if (explicitJsonExt || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        decodedJson = jsonDecode(trimmed);
+      } on FormatException {
+        if (explicitJsonExt) rethrow;
+        // Markdown starting with '[' (e.g. a badge or link) falls through safely.
+        decodedJson = null;
+      }
+    }
 
-    if (isJsonFile) {
-      final decoded = jsonDecode(trimmed);
+    if (decodedJson != null) {
       final List<dynamic> items;
-      if (decoded is Map<String, dynamic> && decoded['skills'] is List) {
-        items = decoded['skills'] as List<dynamic>;
-      } else if (decoded is List) {
-        items = decoded;
+      if (decodedJson is Map && decodedJson['skills'] is List) {
+        items = decodedJson['skills'] as List<dynamic>;
+      } else if (decodedJson is List) {
+        items = decodedJson;
       } else {
         throw const FormatException('Invalid skills JSON bundle.');
       }
@@ -160,16 +187,20 @@ When this skill is active and Alpha's tool loop is available:
           final map = Map<String, dynamic>.from(item);
           final rawMd = (map['rawMarkdown'] ?? map['markdown'] ?? '').toString();
           if (rawMd.trim().isEmpty) continue;
-          final skill = await installFromMarkdown(
+          var skill = await installFromMarkdown(
             rawMd,
             fallbackSlug: map['slug']?.toString(),
             sourceUrl: map['sourceUrl']?.toString(),
           );
           if (map['enabled'] is bool) {
-            await setSkillEnabled(skill.slug, map['enabled'] as bool);
+            final enabled = map['enabled'] as bool;
+            await setSkillEnabled(skill.slug, enabled);
+            skill = skill.copyWith(enabled: enabled);
           }
           if (map['autoActivate'] is bool) {
-            await setSkillAutoActivate(skill.slug, map['autoActivate'] as bool);
+            final autoAct = map['autoActivate'] as bool;
+            await setSkillAutoActivate(skill.slug, autoAct);
+            skill = skill.copyWith(autoActivate: autoAct);
           }
           imported.add(skill);
         }

@@ -4,6 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../models/attachment.dart';
 import '../platform/file_bridge.dart';
 import '../services/attachment/models/attachment_input.dart';
+import 'alpha_icons.dart';
 
 /// Shared formatting and icon helpers for attachments across composer and chat.
 class AttachmentUiUtils {
@@ -21,18 +22,14 @@ class AttachmentUiUtils {
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
-  static IconData iconForName(String name, {bool filled = false}) {
+  static AlphaGlyph iconForName(String name, {bool filled = false}) {
     final dot = name.lastIndexOf('.');
     final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
     return switch (ext) {
-      'pdf' =>
-        filled ? Icons.picture_as_pdf_rounded : Icons.picture_as_pdf_outlined,
-      'doc' || 'docx' || 'txt' || 'md' =>
-        filled ? Icons.description_rounded : Icons.description_outlined,
-      'xls' || 'xlsx' || 'csv' =>
-        filled ? Icons.table_chart_rounded : Icons.table_chart_outlined,
-      'ppt' || 'pptx' =>
-        filled ? Icons.slideshow_rounded : Icons.slideshow_outlined,
+      'pdf' => AlphaIcons.filePdf,
+      'doc' || 'docx' || 'txt' || 'md' => AlphaIcons.fileText,
+      'xls' || 'xlsx' || 'csv' => AlphaIcons.fileSheet,
+      'ppt' || 'pptx' => AlphaIcons.fileSlides,
       'png' ||
       'jpg' ||
       'jpeg' ||
@@ -42,11 +39,8 @@ class AttachmentUiUtils {
       'tif' ||
       'tiff' ||
       'heic' ||
-      'heif' => filled ? Icons.image_rounded : Icons.image_outlined,
-      _ =>
-        filled
-            ? Icons.insert_drive_file_rounded
-            : Icons.insert_drive_file_outlined,
+      'heif' => AlphaIcons.image,
+      _ => AlphaIcons.file,
     };
   }
 }
@@ -88,15 +82,15 @@ class ComposerAttachmentPreview extends StatelessWidget {
                 height: 42,
                 fit: BoxFit.cover,
                 cacheWidth: 84,
-                errorBuilder: (_, _, _) => Icon(
-                  Icons.image_outlined,
+                errorBuilder: (_, _, _) => AlphaIcon(
+                  AlphaIcons.image,
                   color: colors.primary,
                   size: 25,
                 ),
               ),
             )
           else
-            Icon(
+            AlphaIcon(
               AttachmentUiUtils.iconForName(file.name, filled: true),
               color: colors.primary,
               size: 25,
@@ -128,7 +122,7 @@ class ComposerAttachmentPreview extends StatelessWidget {
           IconButton(
             tooltip: l10n.removeAttachment,
             onPressed: onRemove,
-            icon: const Icon(Icons.close_rounded, size: 17),
+            icon: const AlphaIcon(AlphaIcons.close, size: 17),
             visualDensity: VisualDensity.compact,
           ),
         ],
@@ -224,8 +218,8 @@ class MessageAttachmentPreview extends StatelessWidget {
                         fit: BoxFit.contain,
                         cacheWidth: 1800,
                         errorBuilder: (context, error, stackTrace) =>
-                            const Icon(
-                              Icons.broken_image_outlined,
+                            const AlphaIcon(
+                              AlphaIcons.brokenImage,
                               color: Colors.white70,
                               size: 56,
                             ),
@@ -239,7 +233,7 @@ class MessageAttachmentPreview extends StatelessWidget {
                   child: IconButton.filledTonal(
                     tooltip: AppLocalizations.of(dialogContext).close,
                     onPressed: () => Navigator.of(dialogContext).pop(),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const AlphaIcon(AlphaIcons.close),
                   ),
                 ),
               ],
@@ -269,9 +263,9 @@ class MessageAttachmentPreview extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          AlphaIcon(
             attachment.isImage
-                ? Icons.image_outlined
+                ? AlphaIcons.image
                 : AttachmentUiUtils.iconForName(attachment.name),
             size: 30,
             color: theme.colorScheme.primary,
@@ -304,7 +298,7 @@ class MessageAttachmentPreview extends StatelessWidget {
   Widget _downloadButton(BuildContext context) {
     return TextButton.icon(
       onPressed: onDownload == null ? null : () => onDownload!(attachment),
-      icon: const Icon(Icons.download_outlined, size: 16),
+      icon: const AlphaIcon(AlphaIcons.download, size: 16),
       label: Text(AppLocalizations.of(context).download),
       style: TextButton.styleFrom(
         visualDensity: VisualDensity.compact,

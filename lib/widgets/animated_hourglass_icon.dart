@@ -28,6 +28,8 @@ class _AnimatedHourglassIconState extends State<AnimatedHourglassIcon>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
+  bool _disableAnimations = false;
+
   @override
   void initState() {
     super.initState();
@@ -35,17 +37,25 @@ class _AnimatedHourglassIconState extends State<AnimatedHourglassIcon>
       vsync: this,
       duration: const Duration(milliseconds: 2000),
     );
-    if (widget.active) {
-      _controller.repeat();
-    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _syncController();
   }
 
   @override
   void didUpdateWidget(covariant AnimatedHourglassIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active == oldWidget.active) return;
-    if (widget.active) {
-      _controller.repeat();
+    _syncController();
+  }
+
+  void _syncController() {
+    if (widget.active && !_disableAnimations) {
+      if (!_controller.isAnimating) _controller.repeat();
     } else {
       _controller
         ..stop()

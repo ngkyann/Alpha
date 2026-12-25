@@ -69,13 +69,14 @@ class PromptVersionEngine {
     return counts.values.any((set) => set.length > 1);
   }
 
-  /// Lists all distinct versioned group IDs with >= 2 versions, ordered by appearance.
+  /// Lists all distinct versioned prompt group IDs with >= 2 user versions,
+  /// ordered by appearance.
   static List<String> listVersionedGroupIds(List<ChatMessage> allMessages) {
     final indicesByGroup = <String, Set<int>>{};
     final order = <String>[];
     for (final m in allMessages) {
       final gid = m.versionGroupId;
-      if (gid == null || gid.isEmpty) continue;
+      if (gid == null || gid.isEmpty || m.role != ChatRole.user) continue;
       if (!indicesByGroup.containsKey(gid)) {
         indicesByGroup[gid] = <int>{};
         order.add(gid);
@@ -154,9 +155,12 @@ class PromptVersionEngine {
 
     final target = allMessages[targetIdx];
     final existingGroupId = target.versionGroupId;
-    final groupId = (existingGroupId != null && existingGroupId.isNotEmpty)
-        ? existingGroupId
-        : 'vg_${target.id}';
+    final isRootInGroup =
+        existingGroupId != null &&
+        existingGroupId.isNotEmpty &&
+        (target.branchParentVersionId == null ||
+            target.branchParentVersionId == existingGroupId);
+    final groupId = isRootInGroup ? existingGroupId : 'vg_${target.id}';
 
     // Find current max versionIndex inside this group.
     var maxVersion = 1;
@@ -169,7 +173,7 @@ class PromptVersionEngine {
 
     // Identify the original assistant response immediately attached to [target].
     final updated = List<ChatMessage>.from(allMessages);
-    final oldActiveVersion = target.versionIndex;
+    final oldActiveVersion = isRootInGroup ? target.versionIndex : 1;
 
     // If this is the first split on [target], tag [target] and its reply as v1.
     // Mark all previously active messages in this group as inactive.
@@ -209,17 +213,24 @@ class PromptVersionEngine {
     final downstreamToRegen = <String>[];
 
     if (autoRecall) {
-      // Tag all currently-visible trailing turns (after the target turn) as
+      // Tag currently-visible trailing turns belonging to this branch flow as
       // belonging to the old version, then clone their user prompts for v[new].
+      // Preserve child prompts that already own a separate nested groupId so
+      // we never corrupt another group's version ownership.
       var prevIdInNewBranch = newPromptId;
       for (var i = downstreamSourceStart; i < updated.length; i++) {
         final m = updated[i];
-        // Skip messages belonging strictly to an inactive sibling branch.
-        if (m.versionGroupId == groupId && !m.isActiveVersion) {
+        // Skip messages belonging strictly to any inactive sibling branch.
+        if (!m.isActiveVersion) {
           continue;
         }
-        // Only capture turns belonging to the previously active flow.
-        if (m.versionGroupId == null) {
+        final belongsToUnversionedFlow = m.versionGroupId == null;
+        final belongsToThisFlow = m.versionGroupId == groupId;
+        if (!belongsToUnversionedFlow && !belongsToThisFlow) {
+          // Stop pulling in messages owned by an unrelated parent/sibling group.
+          continue;
+        }
+        if (belongsToUnversionedFlow) {
           updated[i] = m.copyWith(
             versionGroupId: groupId,
             versionIndex: oldActiveVersion,
@@ -228,6 +239,8 @@ class PromptVersionEngine {
                 ? target.id
                 : m.parentId,
           );
+        } else if (m.versionIndex == oldActiveVersion) {
+          updated[i] = m.copyWith(isActiveVersion: false);
         }
         final cur = updated[i];
         if (cur.role == ChatRole.user &&
@@ -417,22 +430,73 @@ class PromptVersionEngine {
   ) {
     final lLines = left.split('\n');
     final rLines = right.split('\n');
-    final rSet = rLines.toSet();
-    final lSet = lLines.toSet();
+    final n = lLines.length;
+    final m = rLines.length;
+    if (n * m <= 62500) {
+      final dp = List.generate(n + 1, (_) => List<int>.filled(m + 1, 0));
+      for (var i = n - 1; i >= 0; i--) {
+        for (var j = m - 1; j >= 0; j--) {
+          if (lLines[i] == rLines[j]) {
+            dp[i][j] = dp[i + 1][j + 1] + 1;
+          } else {
+            dp[i][j] = dp[i + 1][j] >= dp[i][j + 1]
+                ? dp[i + 1][j]
+                : dp[i][j + 1];
+          }
+        }
+      }
+      final outLeft = <DiffToken>[];
+      final outRight = <DiffToken>[];
+      var i = 0;
+      var j = 0;
+      while (i < n && j < m) {
+        if (lLines[i] == rLines[j]) {
+          outLeft.add(DiffToken('${lLines[i]}\n', DiffTokenKind.equal));
+          outRight.add(DiffToken('${rLines[j]}\n', DiffTokenKind.equal));
+          i++;
+          j++;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+          outLeft.add(DiffToken('${lLines[i++]}\n', DiffTokenKind.removed));
+        } else {
+          outRight.add(DiffToken('${rLines[j++]}\n', DiffTokenKind.added));
+        }
+      }
+      while (i < n) {
+        outLeft.add(DiffToken('${lLines[i++]}\n', DiffTokenKind.removed));
+      }
+      while (j < m) {
+        outRight.add(DiffToken('${rLines[j++]}\n', DiffTokenKind.added));
+      }
+      return (left: outLeft, right: outRight);
+    }
+
+    // Extreme fallback for massive documents: prefix/suffix common trim.
+    var prefix = 0;
+    while (prefix < n && prefix < m && lLines[prefix] == rLines[prefix]) {
+      prefix++;
+    }
+    var suffix = 0;
+    while (suffix < n - prefix &&
+        suffix < m - prefix &&
+        lLines[n - 1 - suffix] == rLines[m - 1 - suffix]) {
+      suffix++;
+    }
     return (
       left: [
-        for (final line in lLines)
-          DiffToken(
-            '$line\n',
-            rSet.contains(line) ? DiffTokenKind.equal : DiffTokenKind.removed,
-          ),
+        for (var i = 0; i < prefix; i++)
+          DiffToken('${lLines[i]}\n', DiffTokenKind.equal),
+        for (var i = prefix; i < n - suffix; i++)
+          DiffToken('${lLines[i]}\n', DiffTokenKind.removed),
+        for (var i = n - suffix; i < n; i++)
+          DiffToken('${lLines[i]}\n', DiffTokenKind.equal),
       ],
       right: [
-        for (final line in rLines)
-          DiffToken(
-            '$line\n',
-            lSet.contains(line) ? DiffTokenKind.equal : DiffTokenKind.added,
-          ),
+        for (var i = 0; i < prefix; i++)
+          DiffToken('${rLines[i]}\n', DiffTokenKind.equal),
+        for (var i = prefix; i < m - suffix; i++)
+          DiffToken('${rLines[i]}\n', DiffTokenKind.added),
+        for (var i = m - suffix; i < m; i++)
+          DiffToken('${rLines[i]}\n', DiffTokenKind.equal),
       ],
     );
   }

@@ -40,7 +40,14 @@ void main() {
       ctrl.endDrag(snappedEdge: BubbleEdge.left, shouldDismiss: false);
       expect(ctrl.edge, BubbleEdge.left);
 
-      // Dismiss hides bubble cleanly.
+      // Calling endDrag when not dragging is ignored (prevents onPanCancel from disturbing state).
+      ctrl.forceTuckForTimer();
+      expect(ctrl.state, BubbleVisualState.tucked);
+      ctrl.endDrag(snappedEdge: BubbleEdge.right, shouldDismiss: false);
+      expect(ctrl.state, BubbleVisualState.tucked);
+
+      // Dismiss hides bubble cleanly when dragged onto dismiss zone.
+      ctrl.startDrag();
       ctrl.endDrag(snappedEdge: BubbleEdge.left, shouldDismiss: true);
       expect(ctrl.enabled, isFalse);
 

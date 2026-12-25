@@ -33,10 +33,6 @@ class ApiKeyPoolService {
               )
               .toList();
           accounts.sort((a, b) => a.priority.compareTo(b.priority));
-          // Clean up any leftover plaintext legacy Google key once pool is loaded.
-          if (prefs.containsKey(PreferenceKeys.apiKey)) {
-            await prefs.remove(PreferenceKeys.apiKey);
-          }
           return accounts;
         }
       } catch (_) {
@@ -70,14 +66,16 @@ class ApiKeyPoolService {
       normalized.add(accounts[i].copyWith(priority: i));
     }
 
-    await SecureSecretStore.write(
+    final persisted = await SecureSecretStore.write(
       PreferenceKeys.apiKeyPool,
       jsonEncode(normalized.map((item) => item.toJson()).toList()),
     );
 
-    // Ensure no plaintext API keys remain in SharedPreferences.
-    await prefs.remove(PreferenceKeys.apiKeyPool);
-    await prefs.remove(PreferenceKeys.apiKey);
+    // Only delete legacy plaintext entries once secure persistence succeeded.
+    if (persisted) {
+      await prefs.remove(PreferenceKeys.apiKeyPool);
+      await prefs.remove(PreferenceKeys.apiKey);
+    }
   }
 
   Future<RotationStrategy> loadRotationStrategy() async {
@@ -212,10 +210,19 @@ class ApiKeyPoolService {
           (perProviderCount[account.providerId] ?? 0) + 1;
     }
 
-    final tokens = rawText
-        .split(RegExp(r'[\r\n,;]+'))
-        .map((line) => line.trim())
-        .where((line) => line.isNotEmpty && !line.startsWith('#'));
+    final tokens = <String>[];
+    for (final rawLine in rawText.split(RegExp(r'[\r\n;]+'))) {
+      final trimmedLine = rawLine.trim();
+      if (trimmedLine.isEmpty || trimmedLine.startsWith('#')) continue;
+      if (!trimmedLine.contains('|') && trimmedLine.contains(',')) {
+        for (final piece in trimmedLine.split(',')) {
+          final p = piece.trim();
+          if (p.isNotEmpty) tokens.add(p);
+        }
+      } else {
+        tokens.add(trimmedLine);
+      }
+    }
 
     final candidates = <BatchKeyCandidate>[];
 
@@ -244,13 +251,24 @@ class ApiKeyPoolService {
           }
         }
         if (parts.isEmpty) continue;
-        if (parts.length >= 3) {
+        if (parts.length >= 4) {
           explicitProvider = _matchProviderId(parts[0]);
-          explicitLabel = explicitProvider != null ? parts[1] : parts[0];
-          apiKey = parts.last;
-          if (parts.length >= 4 && parts[2].startsWith('http')) {
+          explicitLabel = parts[1];
+          if (parts[2].startsWith('http://') || parts[2].startsWith('https://')) {
             explicitUrl = parts[2];
           }
+          apiKey = parts.last;
+        } else if (parts.length == 3) {
+          final maybeProvider = _matchProviderId(parts[0]);
+          if (parts[1].startsWith('http://') || parts[1].startsWith('https://')) {
+            explicitProvider = maybeProvider;
+            explicitLabel = maybeProvider != null ? null : parts[0];
+            explicitUrl = parts[1];
+          } else {
+            explicitProvider = maybeProvider;
+            explicitLabel = maybeProvider != null ? parts[1] : parts[0];
+          }
+          apiKey = parts.last;
         } else if (parts.length == 2) {
           final maybeProvider = _matchProviderId(parts[0]);
           if (maybeProvider != null) {
@@ -266,8 +284,17 @@ class ApiKeyPoolService {
         final idx = line.indexOf(':');
         final prefix = line.substring(0, idx).trim();
         final rest = line.substring(idx + 1).trim();
-        if (rest.length >= 8) {
-          final maybeProvider = _matchProviderId(prefix);
+        final maybeProvider = _matchProviderId(prefix);
+        final looksLikePrefix =
+            maybeProvider != null ||
+            (prefix.isNotEmpty &&
+                !prefix.startsWith('sk-') &&
+                !prefix.startsWith('AIza') &&
+                !prefix.startsWith('gsk_') &&
+                !prefix.startsWith('csk-') &&
+                !prefix.startsWith('nvapi-') &&
+                RegExp(r'^[A-Za-z0-9 _-]+$').hasMatch(prefix));
+        if (rest.length >= 8 && looksLikePrefix) {
           if (maybeProvider != null) {
             explicitProvider = maybeProvider;
           } else {

@@ -1,10 +1,15 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'constants.dart';
 import 'app_colors.dart';
+import 'app_season.dart';
+import 'constants.dart';
 
-enum AppThemeMode { system, light, dark, gray }
+enum AppThemeMode { system, light, dark, gray, seasonal }
+
+/// Selectable app-wide icon pack styles.
+enum AppIconPack { defaultFlutter, alpha, minimal, seasonal }
 
 class ThemeManager {
   static final ThemeManager _instance = ThemeManager._internal();
@@ -17,14 +22,28 @@ class ThemeManager {
     AppThemeMode.system,
   );
   final ValueNotifier<double> fontScale = ValueNotifier<double>(1.0);
+  final ValueNotifier<AppIconPack> iconPack = ValueNotifier<AppIconPack>(
+    AppIconPack.alpha,
+  );
+  final ValueNotifier<bool> seasonalEffectsEnabled = ValueNotifier<bool>(false);
 
   late final ThemeData lightTheme = _buildTheme(AppColors.light);
   late final ThemeData darkTheme = _buildTheme(AppColors.dark);
   late final ThemeData grayTheme = _buildTheme(AppColors.gray);
+  late final Map<AppSeason, ThemeData> _seasonalThemes = {
+    for (final s in AppSeason.values) s: _buildTheme(s.palette),
+  };
 
-  Future<void> init() async {
+  /// Active real-world season (users may only use the current season's theme/icons).
+  AppSeason activeSeason([DateTime? now]) => AppSeason.current(now);
+
+  Future<void>? _initFuture;
+
+  Future<void> init() => _initFuture ??= _initInternal();
+
+  Future<void> _initInternal() async {
+    final prefs = await SharedPreferences.getInstance();
     try {
-      final prefs = await SharedPreferences.getInstance();
       final savedTheme = prefs.getString(PreferenceKeys.appThemeMode);
       if (savedTheme != null) {
         themeMode.value = AppThemeMode.values.firstWhere(
@@ -32,16 +51,50 @@ class ThemeManager {
           orElse: () => AppThemeMode.system,
         );
       }
+    } catch (error, stackTrace) {
+      debugPrint('Failed to load saved theme: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      themeMode.value = AppThemeMode.system;
+    }
+    try {
       final savedScale = prefs.getDouble(PreferenceKeys.appFontScale);
       if (savedScale != null && savedScale >= 0.85 && savedScale <= 1.25) {
         fontScale.value = savedScale;
       }
-    } catch (error, stackTrace) {
-      debugPrint('Failed to load saved theme: $error');
-      debugPrintStack(stackTrace: stackTrace);
-
-      themeMode.value = AppThemeMode.system;
+    } catch (error) {
+      debugPrint('Failed to load saved font scale: $error');
     }
+    try {
+      final savedPack = prefs.getString(PreferenceKeys.appIconPack);
+      if (savedPack != null) {
+        iconPack.value = AppIconPack.values.firstWhere(
+          (pack) => pack.name == savedPack,
+          orElse: () => AppIconPack.alpha,
+        );
+      }
+    } catch (error) {
+      debugPrint('Failed to load saved icon pack: $error');
+    }
+    try {
+      seasonalEffectsEnabled.value =
+          prefs.getBool(PreferenceKeys.seasonalEffectsEnabled) ?? false;
+    } catch (error) {
+      debugPrint('Failed to load seasonal effects flag: $error');
+    }
+  }
+
+  Future<void> setIconPack(AppIconPack pack) async {
+    if (iconPack.value == pack) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(PreferenceKeys.appIconPack, pack.name);
+    iconPack.value = pack;
+  }
+
+  Future<void> setSeasonalEffectsEnabled(bool enabled) async {
+    if (seasonalEffectsEnabled.value == enabled) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.seasonalEffectsEnabled, enabled);
+    seasonalEffectsEnabled.value = enabled;
   }
 
   Future<void> setTheme(AppThemeMode mode) async {
@@ -56,6 +109,7 @@ class ThemeManager {
   }
 
   Future<void> setFontScale(double scale) async {
+    if (!scale.isFinite) return;
     final clamped = scale.clamp(0.85, 1.25);
     if ((fontScale.value - clamped).abs() < 0.001) return;
     final prefs = await SharedPreferences.getInstance();
@@ -115,6 +169,16 @@ class ThemeManager {
       canvasColor: surface,
       dividerColor: outline,
       splashFactory: InkSparkle.splashFactory,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: CupertinoPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: AppBarTheme(
         backgroundColor: background,
         foregroundColor: foreground,
@@ -214,9 +278,18 @@ class ThemeManager {
         ),
       ),
       dividerTheme: DividerThemeData(color: outline, thickness: 1),
-      textTheme: Typography.material2021().black
-          .apply(bodyColor: foreground, displayColor: foreground)
-          .copyWith(bodySmall: TextStyle(color: muted, fontSize: 12)),
+      textTheme: (() {
+        final t = Typography.material2021().black.apply(
+          bodyColor: foreground,
+          displayColor: foreground,
+        );
+        return t.copyWith(
+          bodySmall: (t.bodySmall ?? const TextStyle()).copyWith(
+            color: muted,
+            fontSize: 12,
+          ),
+        );
+      })(),
       extensions: <ThemeExtension<dynamic>>[
         CodeBlockTheme(background: codeBackground, foreground: foreground),
         AppStatusColors(
@@ -233,12 +306,17 @@ class ThemeManager {
       AppThemeMode.system => ThemeMode.system,
       AppThemeMode.light => ThemeMode.light,
       AppThemeMode.dark || AppThemeMode.gray => ThemeMode.dark,
+      AppThemeMode.seasonal =>
+        activeSeason().palette.brightness == Brightness.light
+            ? ThemeMode.light
+            : ThemeMode.dark,
     };
   }
 
   ThemeData getTheme(
     AppThemeMode mode, {
     Brightness platformBrightness = Brightness.dark,
+    DateTime? nowOverride,
   }) {
     switch (mode) {
       case AppThemeMode.system:
@@ -249,6 +327,8 @@ class ThemeManager {
         return darkTheme;
       case AppThemeMode.gray:
         return grayTheme;
+      case AppThemeMode.seasonal:
+        return _seasonalThemes[activeSeason(nowOverride)]!;
     }
   }
 }

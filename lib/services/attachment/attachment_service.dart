@@ -14,10 +14,12 @@ import 'models/extracted_file.dart';
 class ProcessedAttachment {
   final Attachment attachment;
   final ExtractedFile extractedFile;
+  final bool isExistingReference;
 
   const ProcessedAttachment({
     required this.attachment,
     required this.extractedFile,
+    this.isExistingReference = false,
   });
 
   bool get isImage => extractedFile.isImage;
@@ -62,10 +64,12 @@ class AttachmentService {
   }
 
   /// Removes managed copies that have not yet been committed to chat history.
+  /// Never deletes files reused by reference from global Storage.
   Future<void> deleteProcessedFiles(
     List<ProcessedAttachment> processedFiles,
   ) async {
     for (final item in processedFiles) {
+      if (item.isExistingReference) continue;
       try {
         await _storageService.deleteManagedFile(item.attachment.path);
       } catch (_) {
@@ -87,6 +91,27 @@ class AttachmentService {
 
     final extracted = await _fileExtractor.extractInput(file);
     final attachmentId = _uuid.v4();
+
+    // Reuse managed files picked from Storage without duplicating disk bytes.
+    if (file.isExistingReference && filePath.isNotEmpty) {
+      final attachment = Attachment(
+        id: attachmentId,
+        name: extracted.fileName,
+        path: filePath,
+        type: _getAttachmentType(extracted),
+        mimeType: file.existingMimeType ?? extracted.mimeType,
+        size: file.size ?? extracted.size,
+        inlineData: file.existingInlineData,
+      );
+      final resultFile = !retainBinaryData && extracted.hasBytes
+          ? extracted.copyWith(clearBytes: true)
+          : extracted;
+      return ProcessedAttachment(
+        attachment: attachment,
+        extractedFile: resultFile,
+        isExistingReference: true,
+      );
+    }
 
     final Uint8List? sourceBytes =
         file.bytes ??

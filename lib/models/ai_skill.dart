@@ -104,18 +104,20 @@ class AiSkill {
       }
     }
 
+    final fallback = (fallbackSlug ?? '').trim();
     final resolvedName = (name != null && name.isNotEmpty)
         ? name
-        : (fallbackSlug ?? 'custom-skill');
-    final resolvedSlug = slugify(fallbackSlug ?? resolvedName);
+        : (fallback.isNotEmpty ? fallback : 'custom-skill');
+    final resolvedSlug = slugify(fallback.isNotEmpty ? fallback : resolvedName);
 
     if (description.isEmpty && body.isNotEmpty) {
       final firstLine = body
           .split('\n')
           .map((l) => l.replaceAll(RegExp(r'^[#>*-\s]+'), '').trim())
           .firstWhere((l) => l.isNotEmpty, orElse: () => resolvedName);
-      description = firstLine.length > 140
-          ? '${firstLine.substring(0, 140)}...'
+      final descRunes = firstLine.runes.toList(growable: false);
+      description = descRunes.length > 140
+          ? '${String.fromCharCodes(descRunes.take(140))}...'
           : firstLine;
     }
 
@@ -150,7 +152,7 @@ class AiSkill {
   }) {
     final buffer = StringBuffer()
       ..writeln('---')
-      ..writeln('name: $name')
+      ..writeln('name: ${_yamlEscape(name)}')
       ..writeln('description: ${_yamlEscape(description)}');
     if (triggers.isNotEmpty) {
       buffer.writeln('triggers: [${triggers.map(_yamlEscape).join(', ')}]');
@@ -166,7 +168,14 @@ class AiSkill {
   }
 
   static String _yamlEscape(String value) {
-    final clean = value.replaceAll('\n', ' ').replaceAll('"', r'\"').trim();
+    final clean = value
+        .replaceAll(r'\', r'\\')
+        .replaceAll('\r', ' ')
+        .replaceAll('\n', ' ')
+        .replaceAll('\t', ' ')
+        .replaceAll(RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]'), '')
+        .replaceAll('"', r'\"')
+        .trim();
     return '"$clean"';
   }
 
@@ -188,12 +197,23 @@ class AiSkill {
   }
 
   static String slugify(String raw) {
-    final normalized = raw
+    final trimmed = raw.trim();
+    final normalized = trimmed
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9_-]+'), '-')
         .replaceAll(RegExp(r'-{2,}'), '-')
         .replaceAll(RegExp(r'^-|-$'), '');
-    return normalized.isEmpty ? 'skill' : normalized;
+    if (normalized.isNotEmpty) return normalized;
+    if (trimmed.isEmpty) return 'skill';
+    // Deterministic ASCII fallback so distinct non-Latin names do not collide.
+    var hash = 0x811C9DC5 & 0x7FFFFFFF;
+    for (final unit in trimmed.codeUnits) {
+      final aLo = (hash ^ unit) & 0xFFFF;
+      final aHi = ((hash ^ unit) >> 16) & 0x7FFF;
+      final mid = (aLo * 0x0193 + aHi * 0x0100) & 0x7FFF;
+      hash = (aLo * 0x0193 + (mid << 16)) & 0x7FFFFFFF;
+    }
+    return 'skill-${hash.toRadixString(16).padLeft(8, '0')}';
   }
 
   Map<String, dynamic> toMap() => {

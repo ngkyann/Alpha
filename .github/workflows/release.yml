@@ -197,7 +197,7 @@ jobs:
             Set-Content "pubspec.yaml" -Value $content -NoNewline
           }
 
-      - name: Build Windows release
+      - name: Build Windows release (ZIP + MSI)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -209,11 +209,26 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "alpha-windows-${{ needs.check-version.outputs.tag }}.zip" -Force
 
-      - name: Upload Windows artifact
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          $sourceDir = (Resolve-Path "build/windows/x64/runner/Release").Path
+          $iconPath = (Resolve-Path "windows/runner/resources/app_icon.ico").Path
+          wix build "windows/installer/Alpha.wxs" `
+            -arch x64 `
+            -d "SourceDir=$sourceDir" `
+            -d "AppVersion=${{ needs.check-version.outputs.version }}" `
+            -d "IconPath=$iconPath" `
+            -o "alpha-windows-${{ needs.check-version.outputs.tag }}.msi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: alpha-windows
-          path: alpha-windows-${{ needs.check-version.outputs.tag }}.zip
+          path: |
+            alpha-windows-${{ needs.check-version.outputs.tag }}.zip
+            alpha-windows-${{ needs.check-version.outputs.tag }}.msi
 
   build-linux:
     needs: check-version
@@ -308,5 +323,6 @@ jobs:
           files: |
             dist/alpha-web/*.zip
             dist/alpha-windows/*.zip
+            dist/alpha-windows/*.msi
             dist/alpha-linux/*.tar.gz
             dist/alpha-android/*.apk

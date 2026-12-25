@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/ai_provider_preset.dart';
+import 'alpha_icons.dart';
 
 /// Opens a simple, beginner-friendly 3-step API Key setup guide with direct portal link.
 Future<void> showProviderQuickGuideDialog(
@@ -17,7 +18,8 @@ Future<void> showProviderQuickGuideDialog(
   Future<void> openPortal() async {
     final url = preset.apiKeyPortalUrl;
     if (url == null || url.isEmpty) return;
-    final uri = Uri.parse(url);
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme.toLowerCase() != 'https') return;
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -62,39 +64,41 @@ Future<void> showProviderQuickGuideDialog(
       ),
       content: SizedBox(
         width: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final step in steps) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(step, style: theme.textTheme.bodyMedium),
-              ),
-            ],
-            if (!preset.requiresBaseUrl)
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(10),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final step in steps) ...[
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text(step, style: theme.textTheme.bodyMedium),
                 ),
-                child: Row(
-                  children: [
-                    Icon(Icons.link_off_rounded, size: 16, color: colors.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        isVi
-                            ? 'Không cần nhập URL — Alpha tự cấu hình endpoint chuẩn.'
-                            : 'No URL required — Alpha configures the endpoint automatically.',
-                        style: theme.textTheme.bodySmall,
+              ],
+              if (!preset.requiresBaseUrl)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      AlphaIcon(AlphaIcons.linkOff, size: 16, color: colors.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isVi
+                              ? 'Không cần nhập URL — Alpha tự cấu hình endpoint chuẩn.'
+                              : 'No URL required — Alpha configures the endpoint automatically.',
+                          style: theme.textTheme.bodySmall,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [
@@ -105,7 +109,7 @@ Future<void> showProviderQuickGuideDialog(
         if (preset.hasOnlinePortal)
           OutlinedButton.icon(
             onPressed: openPortal,
-            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+            icon: const AlphaIcon(AlphaIcons.openInNew, size: 16),
             label: Text(isVi ? 'Mở trang lấy key' : 'Open Key Page'),
           ),
         if (onAddKeyNow != null)

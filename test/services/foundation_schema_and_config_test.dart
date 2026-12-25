@@ -158,13 +158,13 @@ void main() {
     expect(await settings.getCustomLocalModelPath(), isNull);
     expect(await settings.getCustomLocalModelName(), isNull);
 
-    // Bubble auto-tuck clamping
+    // Bubble auto-tuck clamping (aligned with FloatingBubbleController 2..30s)
     await settings.saveBubbleEnabled(true);
     await settings.saveBubbleAutoTuckSeconds(0);
     expect(await settings.getBubbleEnabled(), isTrue);
-    expect(await settings.getBubbleAutoTuckSeconds(), 1);
+    expect(await settings.getBubbleAutoTuckSeconds(), 2);
     await settings.saveBubbleAutoTuckSeconds(999);
-    expect(await settings.getBubbleAutoTuckSeconds(), 60);
+    expect(await settings.getBubbleAutoTuckSeconds(), 30);
 
     // Wake word validation (English ASCII >= 2 words)
     await settings.saveWakeWordEnabled(true);

@@ -14,24 +14,26 @@ class WebAttachmentStore {
       LinkedHashMap<String, Uint8List>();
   static int _totalBytes = 0;
 
-  static void put(String virtualPath, Uint8List bytes) {
-    if (virtualPath.isEmpty || bytes.isEmpty) return;
+  /// Returns `true` if [bytes] were stored; returns `false` without deleting
+  /// any existing entry when empty or larger than the 64 MB store ceiling.
+  static bool put(String virtualPath, Uint8List bytes) {
+    if (virtualPath.isEmpty || bytes.isEmpty) return false;
+    if (bytes.length > _maxTotalBytes) return false;
 
     final existing = _entries.remove(virtualPath);
     if (existing != null) {
       _totalBytes -= existing.length;
     }
 
-    if (bytes.length <= _maxTotalBytes) {
-      while (_entries.isNotEmpty &&
-          (_entries.length >= _maxEntries ||
-              _totalBytes + bytes.length > _maxTotalBytes)) {
-        final oldestKey = _entries.keys.first;
-        _totalBytes -= _entries.remove(oldestKey)!.length;
-      }
-      _entries[virtualPath] = bytes;
-      _totalBytes += bytes.length;
+    while (_entries.isNotEmpty &&
+        (_entries.length >= _maxEntries ||
+            _totalBytes + bytes.length > _maxTotalBytes)) {
+      final oldestKey = _entries.keys.first;
+      _totalBytes -= _entries.remove(oldestKey)!.length;
     }
+    _entries[virtualPath] = bytes;
+    _totalBytes += bytes.length;
+    return true;
   }
 
   static Uint8List? get(String virtualPath, {String? inlineBase64}) {
@@ -54,8 +56,8 @@ class WebAttachmentStore {
   }
 
   static bool contains(String virtualPath, {String? inlineBase64}) {
-    return _entries.containsKey(virtualPath) ||
-        (inlineBase64 != null && inlineBase64.isNotEmpty);
+    if (_entries.containsKey(virtualPath)) return true;
+    return inlineBase64 != null && inlineBase64.trim().isNotEmpty;
   }
 
   static bool remove(String virtualPath) {

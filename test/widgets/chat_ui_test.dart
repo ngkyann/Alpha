@@ -1,5 +1,6 @@
 import 'package:alpha/models/chat_message.dart';
 import 'package:alpha/screens/chat/widgets/chat_message_list.dart';
+import 'package:alpha/widgets/alpha_icons.dart';
 import 'package:alpha/widgets/message_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,9 +66,12 @@ void main() {
     expect(find.text('OpenRouter • deepseek-r1:free'), findsOneWidget);
     expect(find.text('Reasoning Process'), findsOneWidget);
     expect(find.text('Final answer here.'), findsOneWidget);
-    expect(find.byIcon(Icons.arrow_downward_rounded), findsOneWidget);
+    final downBtn = find.byWidgetPredicate(
+      (w) => w is AlphaIcon && w.glyph == AlphaIcons.arrowDown,
+    );
+    expect(downBtn, findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.arrow_downward_rounded));
+    await tester.tap(downBtn);
     expect(scrolledTapped, isTrue);
 
     // Expand thinking disclosure

@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../models/ai_provider_preset.dart';
 import '../models/api_key_account.dart';
 import '../services/api_key_pool_service.dart';
+import 'alpha_icons.dart';
 import 'api_key_guide_sheet.dart';
 
 /// Opens a responsive dialog to add or edit a single API key / provider entry.
@@ -185,7 +186,7 @@ class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
                   ? 'Hướng dẫn lấy API Key'
                   : 'How to get API Key',
               onPressed: () => showProviderQuickGuideDialog(context, preset),
-              icon: const Icon(Icons.help_outline_rounded, size: 20),
+              icon: const AlphaIcon(AlphaIcons.help, size: 20),
             ),
         ],
       ),
@@ -227,8 +228,8 @@ class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
                   errorText: _errorText,
                   suffixIcon: IconButton(
                     tooltip: _obscure ? l10n.showApiKey : l10n.hideApiKey,
-                    icon: Icon(
-                      _obscure ? Icons.visibility : Icons.visibility_off,
+                    icon: AlphaIcon(
+                      _obscure ? AlphaIcons.eye : AlphaIcons.eyeOff,
                     ),
                     onPressed: () => setState(() => _obscure = !_obscure),
                   ),
@@ -238,17 +239,21 @@ class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    Icon(
-                      Icons.auto_fix_high_rounded,
+                    AlphaIcon(
+                      AlphaIcons.wand,
                       size: 15,
                       color: statusColors?.success ?? colors.primary,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      l10n.autoDetectedProvider(_detectedHintProvider!),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: statusColors?.success ?? colors.primary,
-                        fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: Text(
+                        l10n.autoDetectedProvider(_detectedHintProvider!),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: statusColors?.success ?? colors.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ],
@@ -327,8 +332,8 @@ class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
               ] else ...[
                 Row(
                   children: [
-                    Icon(
-                      Icons.check_circle_outline_rounded,
+                    AlphaIcon(
+                      AlphaIcons.checkCircle,
                       size: 16,
                       color: colors.primary,
                     ),

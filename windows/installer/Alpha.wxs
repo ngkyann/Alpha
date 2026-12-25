@@ -1,0 +1,73 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Alpha"
+    Manufacturer="ngkyann"
+    Version="$(var.AppVersion)"
+    UpgradeCode="e8f17c6a-9c3d-4b2e-8a51-6d4f0a2b7c9e"
+    Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip" />
+
+    <Icon Id="AlphaAppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AlphaAppIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://alpha-bet.pages.dev" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/ngkyann/Alpha/releases" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Alpha" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Alpha" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="ApplicationFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.SourceDir)\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="ApplicationShortcuts">
+      <Component Id="StartMenuShortcutComponent" Directory="ApplicationProgramsFolder">
+        <Shortcut
+          Id="AlphaStartMenuShortcut"
+          Name="Alpha"
+          Description="Alpha - Local-First BYOK &amp; Local AI Assistant"
+          Target="[INSTALLFOLDER]Alpha.exe"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="AlphaAppIcon" />
+        <RemoveFolder Id="RemoveAlphaProgramsFolder" On="uninstall" />
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\ngkyann\Alpha"
+          Name="StartMenuShortcut"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcutComponent" Directory="DesktopFolder">
+        <Shortcut
+          Id="AlphaDesktopShortcut"
+          Name="Alpha"
+          Description="Alpha - Local-First BYOK &amp; Local AI Assistant"
+          Target="[INSTALLFOLDER]Alpha.exe"
+          WorkingDirectory="INSTALLFOLDER"
+          Icon="AlphaAppIcon" />
+        <RegistryValue
+          Root="HKCU"
+          Key="Software\ngkyann\Alpha"
+          Name="DesktopShortcut"
+          Type="integer"
+          Value="1"
+          KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="Alpha" Level="1">
+      <ComponentGroupRef Id="ApplicationFiles" />
+      <ComponentGroupRef Id="ApplicationShortcuts" />
+    </Feature>
+  </Package>
+</Wix>

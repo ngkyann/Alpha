@@ -548,7 +548,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get shortcutExport => 'Xuất – Xuất hội thoại JSON';
 
   @override
-  String get shortcutStats => 'Thống kê – Phân tích model & P/P';
+  String get shortcutStats => 'Thống kê – Phân tích model';
 
   @override
   String get shortcutSkills => 'Skills – Quản lý skills';

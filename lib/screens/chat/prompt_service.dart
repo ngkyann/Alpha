@@ -1,28 +1,50 @@
 import '../../services/atl_service.dart';
+import '../../services/internal_plugin_service.dart';
+
+/// Parsed ATL tag marker together with its rule description from `RULES.md`.
+class AtlTagDetail {
+  final String tag;
+  final String description;
+
+  const AtlTagDetail({
+    required this.tag,
+    required this.description,
+  });
+}
 
 class PromptService {
+  static final RegExp _tagRegex = RegExp(r'\[([a-zA-Z0-9_:.-]+)\]');
   final AtlService _atlService;
+  final InternalPluginService _pluginService;
 
-  PromptService({required AtlService atlService}) : _atlService = atlService;
+  PromptService({
+    required this._atlService,
+    InternalPluginService? pluginService,
+  }) : _pluginService = pluginService ?? InternalPluginService();
 
   Future<String> buildSystemPrompt(
     String text, {
     bool concise = false,
     List<String> skillInstructions = const [],
     List<String> memoryContext = const [],
+    List<String> personalProfileContext = const [],
     String? compressedContextSummary,
     String? availableSkillsCatalog,
     String? agentToolsInstruction,
   }) async {
-    // Lấy dữ liệu ATL đang lưu trên thiết bị.
-    final atlData = await _atlService.getLocalAtl();
+    // Chỉ áp dụng quy tắc ATL khi plugin nội bộ ATL đang bật.
+    final atlEnabled = await _pluginService.isEnabled(
+      InternalPluginService.atlId,
+    );
+    final atlData = atlEnabled
+        ? await _atlService.getLocalAtl()
+        : const <String, String?>{};
     final atlRules = (atlData['rules'] ?? '').trim();
 
     final appliedRules = <String>[];
     const aiName = 'Alpha';
     // Nhận diện ATL tag bằng Regex, không gọi Local AI.
-    final tagRegex = RegExp(r'\[([a-zA-Z0-9_:.-]+)\]');
-    final matches = tagRegex.allMatches(text);
+    final matches = _tagRegex.allMatches(text);
 
     // Loại bỏ tag trùng lặp, giữ nguyên thứ tự xuất hiện.
     final tagMarkers = <String>[];
@@ -38,28 +60,22 @@ class PromptService {
 
     // Tìm quy tắc ATL tương ứng.
     if (atlRules.isNotEmpty && tagMarkers.isNotEmpty) {
-      final lines = atlRules.split('\n');
+      final lines = atlRules
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty && l.contains(':'))
+          .toList(growable: false);
 
       for (final marker in tagMarkers) {
-        for (final line in lines) {
-          final rule = line.trim();
-
-          if (rule.isEmpty || !rule.contains(':')) {
-            continue;
-          }
-
-          // Chỉ khớp tag chính xác, tránh khớp nhầm tag con hoặc ký tự liền kề.
-          // Cho phép dấu ':' ngay sau ']' vì quy tắc thường viết dạng "[tag]: ...".
-          final escapedMarker = RegExp.escape(marker);
-          final markerRegex = RegExp(
-            r'(?<![a-zA-Z0-9_:.-])' + escapedMarker + r'(?![a-zA-Z0-9_.-])',
-          );
-
+        final escapedMarker = RegExp.escape(marker);
+        final markerRegex = RegExp(
+          '(?<![a-zA-Z0-9_:.-])$escapedMarker(?![a-zA-Z0-9_.-])',
+        );
+        for (final rule in lines) {
           if (markerRegex.hasMatch(rule)) {
             if (!appliedRules.contains(rule)) {
               appliedRules.add(rule);
             }
-
             break;
           }
         }
@@ -80,6 +96,13 @@ Hãy tuân thủ đầy đủ các quy tắc ATL trên.
         ? '''
 KÝ ỨC NGỮ CẢNH (AI MEMORY):
 ${memoryContext.map((m) => '- $m').join('\n')}
+'''
+        : '';
+
+    final profileSection = personalProfileContext.isNotEmpty
+        ? '''
+HỒ SƠ CÁ NHÂN (NGƯỜI DÙNG CHO PHÉP THAM CHIẾU):
+${personalProfileContext.map((p) => '- $p').join('\n')}
 '''
         : '';
 
@@ -116,6 +139,7 @@ $summaryTrimmed
         base,
         if (compressedSection.isNotEmpty) compressedSection,
         if (memoriesSection.isNotEmpty) memoriesSection,
+        if (profileSection.isNotEmpty) profileSection,
         if (catalogSection.isNotEmpty) catalogSection,
         if (skillsSection.isNotEmpty) skillsSection,
         if (toolsSection.isNotEmpty) toolsSection,
@@ -185,6 +209,8 @@ $compressedSection
 
 $memoriesSection
 
+$profileSection
+
 $catalogSection
 
 $skillsSection
@@ -197,23 +223,40 @@ $atlSection
 
   /// Extracts unique ATL `[tag]` markers from the locally cached RULES.md.
   Future<List<String>> listAvailableTags() async {
+    final details = await listTagDetails();
+    return details.map((d) => d.tag).toList(growable: false);
+  }
+
+  /// Extracts all unique ATL `[tag]` markers together with their rule purpose.
+  Future<List<AtlTagDetail>> listTagDetails() async {
+    final atlEnabled = await _pluginService.isEnabled(
+      InternalPluginService.atlId,
+    );
+    if (!atlEnabled) return const [];
     final atlData = await _atlService.getLocalAtl();
     final atlRules = (atlData['rules'] ?? '').trim();
     if (atlRules.isEmpty) return const [];
 
-    final tagRegex = RegExp(r'\[([a-zA-Z0-9_:.-]+)\]');
     final seen = <String>{};
-    final tags = <String>[];
+    final details = <AtlTagDetail>[];
     for (final line in atlRules.split('\n')) {
       final trimmed = line.trim();
       if (trimmed.isEmpty || !trimmed.contains(':')) continue;
-      for (final match in tagRegex.allMatches(trimmed)) {
-        final marker = match.group(0)!;
-        if (seen.add(marker)) {
-          tags.add(marker);
-        }
-      }
+      final match = _tagRegex.firstMatch(trimmed);
+      if (match == null) continue;
+      final marker = match.group(0)!;
+      if (!seen.add(marker)) continue;
+      final colonIdx = trimmed.indexOf(':', match.end - 1);
+      final rawDesc = colonIdx >= 0
+          ? trimmed.substring(colonIdx + 1).trim()
+          : trimmed.replaceFirst(marker, '').trim();
+      details.add(
+        AtlTagDetail(
+          tag: marker,
+          description: rawDesc.isEmpty ? trimmed : rawDesc,
+        ),
+      );
     }
-    return tags;
+    return details;
   }
 }

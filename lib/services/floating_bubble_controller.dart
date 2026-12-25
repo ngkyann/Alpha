@@ -16,6 +16,8 @@ enum BubbleEdge { left, right }
 /// Manages floating bubble visibility, position snapping, auto-tuck timer, and
 /// wake-word expansion across all platforms.
 class FloatingBubbleController extends ChangeNotifier {
+  static const int minAutoTuckSeconds = 2;
+  static const int maxAutoTuckSeconds = 30;
   static final FloatingBubbleController instance = FloatingBubbleController();
 
   bool _enabled = false;
@@ -45,11 +47,16 @@ class FloatingBubbleController extends ChangeNotifier {
 
   void configure({bool? enabled, int? autoTuckSeconds}) {
     var changed = false;
+    var tuckChanged = false;
     if (autoTuckSeconds != null) {
-      final clamped = autoTuckSeconds.clamp(2, 15);
+      final clamped = autoTuckSeconds.clamp(
+        minAutoTuckSeconds,
+        maxAutoTuckSeconds,
+      );
       if (clamped != _autoTuckSeconds) {
         _autoTuckSeconds = clamped;
         changed = true;
+        tuckChanged = true;
       }
     }
     if (enabled != null && enabled != _enabled) {
@@ -64,7 +71,10 @@ class FloatingBubbleController extends ChangeNotifier {
         _isDragging = false;
         _overDismissZone = false;
       }
-    } else if (_enabled && _state == BubbleVisualState.awake && !_isDragging) {
+    } else if (tuckChanged &&
+        _enabled &&
+        _state == BubbleVisualState.awake &&
+        !_isDragging) {
       _restartTuckTimer();
     }
     if (changed) notifyListeners();
@@ -141,7 +151,7 @@ class FloatingBubbleController extends ChangeNotifier {
     required BubbleEdge snappedEdge,
     required bool shouldDismiss,
   }) {
-    if (!_enabled) return;
+    if (!_enabled || !_isDragging) return;
     _isDragging = false;
     if (shouldDismiss) {
       dismiss();
@@ -176,6 +186,7 @@ class FloatingBubbleController extends ChangeNotifier {
   @override
   void dispose() {
     _cancelTuckTimer();
+    if (identical(this, instance)) return;
     super.dispose();
   }
 }

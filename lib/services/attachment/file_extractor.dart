@@ -89,7 +89,11 @@ class FileExtractor {
         path: input.path.isNotEmpty ? input.path : null,
       );
     }
-    return extract(input.path, fallbackFileName: input.name);
+    return extract(
+      input.path,
+      inlineBase64: input.existingInlineData,
+      fallbackFileName: input.name,
+    );
   }
 
   /// Trích xuất trực tiếp từ bytes (dùng chung cho mọi nền tảng, bao gồm Web).

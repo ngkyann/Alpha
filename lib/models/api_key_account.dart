@@ -63,7 +63,10 @@ class ApiKeyAccount {
   String get maskedKey {
     final trimmed = apiKey.trim();
     if (trimmed.isEmpty) return '(no key)';
-    if (trimmed.length <= 8) return '••••${trimmed.substring(trimmed.length - 2)}';
+    if (trimmed.length <= 4) return '••••';
+    if (trimmed.length <= 8) {
+      return '••••${trimmed.substring(trimmed.length - 2)}';
+    }
     return '${trimmed.substring(0, 4)}••••${trimmed.substring(trimmed.length - 4)}';
   }
 

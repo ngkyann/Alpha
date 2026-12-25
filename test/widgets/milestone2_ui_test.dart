@@ -49,6 +49,12 @@ void main() {
     await tester.pumpWidget(buildTestApp(child: const SettingsScreen()));
     await tester.pumpAndSettle();
 
+    // Stage 1 Hub opens first; tap API Keys to enter Stage 2 split detail view.
+    expect(find.byKey(const ValueKey('settings-hub-menu')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('settings-nav-keys')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-split-detail')), findsOneWidget);
+
     // Google Gemini missing guide entry is visible initially in vertical list.
     expect(find.text('Google Gemini'), findsOneWidget);
 
@@ -101,7 +107,7 @@ void main() {
 
     await tester.pumpWidget(buildTestApp(child: const ModelStatsScreen()));
     await pumpUntilLoaded(tester);
-    expect(find.text('Model Analytics & P/P'), findsOneWidget);
+    expect(find.text('Model Analytics'), findsOneWidget);
 
     await tester.pumpWidget(buildTestApp(child: const SkillsHubScreen()));
     await pumpUntilLoaded(tester);
@@ -117,8 +123,8 @@ void main() {
 
     await tester.pumpWidget(buildTestApp(child: const ApiBridgeScreen()));
     await pumpUntilLoaded(tester);
-    expect(find.text('Local API Gateway & Guide'), findsOneWidget);
-    expect(find.text('Step-by-Step Guide for Beginners'), findsOneWidget);
+    expect(find.text('Local API Gateway & Web Bridge'), findsOneWidget);
+    expect(find.text('Integration Snippets'), findsOneWidget);
 
     // Unmount active screens before tearDown closes SQLite handles.
     await tester.pumpWidget(const SizedBox());

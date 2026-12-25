@@ -27,6 +27,10 @@ class FloatingBubbleController extends ChangeNotifier {
   bool _isDragging = false;
   bool _overDismissZone = false;
   int _autoTuckSeconds = AssistantDefaults.bubbleAutoTuckSeconds;
+  String? _activeConversationId;
+  bool _isTemporaryChat = true;
+  String _activeTitle = 'Alpha';
+  bool _nativeOverlayActive = false;
   Timer? _tuckTimer;
 
   bool get enabled => _enabled;
@@ -36,6 +40,36 @@ class FloatingBubbleController extends ChangeNotifier {
   bool get isDragging => _isDragging;
   bool get overDismissZone => _overDismissZone;
   int get autoTuckSeconds => _autoTuckSeconds;
+  String? get activeConversationId => _activeConversationId;
+  bool get isTemporaryChat => _isTemporaryChat;
+  String get activeTitle => _activeTitle;
+  bool get nativeOverlayActive => _nativeOverlayActive;
+
+  void setNativeOverlayActive(bool active) {
+    if (_nativeOverlayActive == active) return;
+    _nativeOverlayActive = active;
+    notifyListeners();
+  }
+
+  /// Updates the conversation context carried by the floating bubble:
+  /// - Lobby (`conversationId == null`) or wake-word launch -> **Temporary 24h chat**
+  /// - Inside an active conversation -> continues that exact conversation.
+  void setConversationContext({
+    String? conversationId,
+    required bool isTemporaryChat,
+    String? title,
+  }) {
+    final normalizedId =
+        (conversationId == null || conversationId.trim().isEmpty)
+        ? null
+        : conversationId.trim();
+    _activeConversationId = normalizedId;
+    _isTemporaryChat = normalizedId == null ? true : isTemporaryChat;
+    _activeTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : (_isTemporaryChat ? 'Temp Chat (24h)' : 'Alpha');
+    notifyListeners();
+  }
 
   /// Loads persisted bubble preferences from [SettingsService].
   Future<void> syncFromSettings([SettingsService? settings]) async {
@@ -108,12 +142,15 @@ class FloatingBubbleController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Wake-word shortcut: enables if needed and jumps straight to `expanded`
-  /// (bypassing the 2-tap wake -> open sequence).
+  /// Wake-word shortcut: enables as a **Temporary 24h chat** and jumps straight
+  /// to `expanded` (bypassing the 2-tap wake -> open sequence).
   void openFromWakeWord() {
     _enabled = true;
     _isDragging = false;
     _overDismissZone = false;
+    _activeConversationId = null;
+    _isTemporaryChat = true;
+    _activeTitle = 'Temp Chat (24h)';
     _state = BubbleVisualState.expanded;
     _cancelTuckTimer();
     notifyListeners();

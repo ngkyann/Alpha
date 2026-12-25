@@ -109,78 +109,58 @@ class _PersonalProfileCardState extends State<PersonalProfileCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            Row(
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AlphaIcon(
-                      AlphaIcons.sparkles,
-                      size: 19,
-                      color: colors.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        isVi
-                            ? 'Hồ sơ cá nhân (Memory Summary)'
-                            : 'Personal Profile (Memory Summary)',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+                AlphaIcon(
+                  AlphaIcons.sparkles,
+                  size: 18,
+                  color: colors.primary,
                 ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextButton.icon(
-                      key: const ValueKey('personal-profile-refresh-btn'),
-                      onPressed: _refreshing ? null : _refresh,
-                      icon: _refreshing
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const AlphaIcon(AlphaIcons.refresh, size: 16),
-                      label: Text(isVi ? 'Cập nhật' : 'Refresh'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isVi ? 'Hồ sơ cá nhân' : 'Personal Profile',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                    IconButton(
-                      key: const ValueKey('personal-profile-add-btn'),
-                      tooltip: isVi ? 'Thêm mục' : 'Add item',
-                      onPressed: () => _openEditor(),
-                      icon: const AlphaIcon(AlphaIcons.add, size: 18),
-                    ),
-                  ],
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('personal-profile-refresh-btn'),
+                  tooltip: isVi ? 'Cập nhật' : 'Refresh',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _refreshing ? null : _refresh,
+                  icon: _refreshing
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const AlphaIcon(AlphaIcons.refresh, size: 18),
+                ),
+                IconButton(
+                  key: const ValueKey('personal-profile-add-btn'),
+                  tooltip: isVi ? 'Thêm mục' : 'Add item',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _openEditor(),
+                  icon: const AlphaIcon(AlphaIcons.add, size: 18),
                 ),
               ],
             ),
-            Text(
-              isVi
-                  ? 'Trích xuất 100% cục bộ từ cuộc trò chuyện thường. Tuyệt đối loại trừ Cuộc trò chuyện tạm thời 24h.'
-                  : 'Extracted 100% locally from normal chats. 24h Temporary Chats are strictly excluded.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             SwitchListTile(
               key: const ValueKey('personal-greeting-switch'),
               contentPadding: EdgeInsets.zero,
               value: _greetingEnabled,
               title: Text(
                 isVi
-                    ? 'Lời chào cá nhân hóa theo thời gian thực'
+                    ? 'Lời chào theo thời gian thực'
                     : 'Real-time personalized greeting',
-              ),
-              subtitle: Text(
-                isVi
-                    ? 'Tự đổi câu chào ở sảnh trống theo buổi, cuối tuần và thói quen giờ mở app.'
-                    : 'Adapts lobby greetings to time of day, weekends, and local open-hour habits.',
-                style: theme.textTheme.bodySmall,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               onChanged: (value) async {
                 await _settings.savePersonalGreetingEnabled(value);
@@ -195,14 +175,11 @@ class _PersonalProfileCardState extends State<PersonalProfileCard> {
               value: _useInChat,
               title: Text(
                 isVi
-                    ? 'Tham chiếu dữ liệu cá nhân trong hội thoại'
+                    ? 'Tham chiếu trong hội thoại'
                     : 'Use personal profile in chat',
-              ),
-              subtitle: Text(
-                isVi
-                    ? 'Mặc định tắt. Chỉ khi bật, AI mới được phép đọc Memory Summary bên dưới khi trả lời.'
-                    : 'Off by default. Only when enabled can AI read your Memory Summary below.',
-                style: theme.textTheme.bodySmall,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               onChanged: (value) async {
                 await _settings.saveUsePersonalProfileInChat(value);
@@ -211,7 +188,7 @@ class _PersonalProfileCardState extends State<PersonalProfileCard> {
                 widget.onSettingsChanged?.call();
               },
             ),
-            const Divider(height: 20),
+            const Divider(height: 18),
             if (!_loaded)
               const Padding(
                 padding: EdgeInsets.all(12),
@@ -225,9 +202,7 @@ class _PersonalProfileCardState extends State<PersonalProfileCard> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  isVi
-                      ? 'Chưa có mục hồ sơ nào. Nhấn "Cập nhật" để trích xuất cục bộ hoặc dấu + để tự thêm.'
-                      : 'No profile items yet. Tap Refresh to summarize locally or + to add manually.',
+                  isVi ? 'Chưa có dữ liệu hồ sơ.' : 'No profile items yet.',
                   style: theme.textTheme.bodySmall,
                 ),
               )
@@ -277,7 +252,10 @@ class _PersonalProfileCardState extends State<PersonalProfileCard> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(item.text, style: theme.textTheme.bodyMedium),
+                    child: Text(
+                      PersonalProfileService.displayText(item, isVi: isVi),
+                      style: theme.textTheme.bodyMedium,
+                    ),
                   ),
                   IconButton(
                     key: ValueKey('profile-edit-${item.id}'),

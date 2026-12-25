@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../core/app_dependencies.dart';
@@ -31,8 +32,11 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
   );
 
   bool _loading = true;
+  bool _evaluating = false;
   int _loadSeq = 0;
   PromptIntent _selectedIntent = PromptIntent.quickChat;
+  PromptIntent? _orchestratorOverrideIntent;
+  List<AvailableAiModel> _cachedModels = const [];
   List<ModelPpEvaluation> _evaluations = [];
   OrchestrationDecision? _lastDecision;
   String? _providerFilter;
@@ -50,9 +54,16 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
     super.dispose();
   }
 
-  Future<void> _load({bool evaluateSample = true}) async {
+  Future<void> _load({
+    bool evaluateSample = true,
+    bool showSpinner = true,
+  }) async {
     final reqId = ++_loadSeq;
-    setState(() => _loading = true);
+    if (showSpinner) {
+      setState(() => _loading = true);
+    } else {
+      setState(() => _evaluating = true);
+    }
     try {
       final accounts = await _poolService.loadAccounts();
       final enabled = accounts.where((a) => a.enabled).toList();
@@ -60,7 +71,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
           ? <AvailableAiModel>[]
           : await _discovery.getModelsForPool(enabled);
 
-      if (evaluateSample) {
+      if (evaluateSample && !kIsWeb) {
         final orchestrator = Orchestrator(
           localAi,
           atlService: _atlService,
@@ -71,12 +82,21 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
           availableModels: models,
           captureMemory: false,
         );
+        final effectiveIntent = _orchestratorOverrideIntent ?? decision.intent;
+        final ranked = effectiveIntent == decision.intent
+            ? decision.rankedModels
+            : await _statsService.rankModelsForPrompt(
+                models: models,
+                intent: effectiveIntent,
+              );
         if (!mounted || reqId != _loadSeq) return;
         setState(() {
+          _cachedModels = models;
           _lastDecision = decision;
-          _selectedIntent = decision.intent;
-          _evaluations = decision.rankedModels;
+          _selectedIntent = effectiveIntent;
+          _evaluations = ranked;
           _loading = false;
+          _evaluating = false;
         });
       } else {
         final ranked = await _statsService.rankModelsForPrompt(
@@ -85,12 +105,51 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
         );
         if (!mounted || reqId != _loadSeq) return;
         setState(() {
+          _cachedModels = models;
           _evaluations = ranked;
           _loading = false;
+          _evaluating = false;
         });
       }
     } catch (_) {
-      if (mounted && reqId == _loadSeq) setState(() => _loading = false);
+      if (mounted && reqId == _loadSeq) {
+        setState(() {
+          _loading = false;
+          _evaluating = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _switchIntent(
+    PromptIntent intent, {
+    bool syncOverride = true,
+  }) async {
+    final reqId = ++_loadSeq;
+    setState(() {
+      _selectedIntent = intent;
+      if (syncOverride) _orchestratorOverrideIntent = intent;
+      _evaluating = true;
+    });
+    final models = _cachedModels;
+    if (models.isEmpty) {
+      await _load(evaluateSample: false, showSpinner: false);
+      return;
+    }
+    try {
+      final ranked = await _statsService.rankModelsForPrompt(
+        models: models,
+        intent: intent,
+      );
+      if (!mounted || reqId != _loadSeq) return;
+      setState(() {
+        _evaluations = ranked;
+        _evaluating = false;
+      });
+    } catch (_) {
+      if (mounted && reqId == _loadSeq) {
+        setState(() => _evaluating = false);
+      }
     }
   }
 
@@ -201,106 +260,172 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    // Orchestrator Simulation Banner
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                AlphaIcon(
-                                  AlphaIcons.hub,
-                                  color: colors.primary,
-                                  size: 20,
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    isVi
-                                        ? 'AI Local điều phối • ${localAi.isReady ? "${LocalAiConstants.modelName} sẵn sàng" : "Quy tắc cục bộ"}'
-                                        : 'Local AI Orchestrator • ${localAi.isReady ? "${LocalAiConstants.modelName} Ready" : "Local Rules"}',
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _probeController,
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 12,
-                                          ),
-                                      labelText: isVi
-                                          ? 'Thử đánh giá P/P cho prompt bất kỳ'
-                                          : 'Simulate P/P routing for a sample prompt',
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                FilledButton.icon(
-                                  onPressed: () => _load(evaluateSample: true),
-                                  icon: const AlphaIcon(AlphaIcons.bolt, size: 18),
-                                  label: Text(isVi ? 'Chấm P/P' : 'Evaluate'),
-                                ),
-                              ],
-                            ),
-                            if (_lastDecision != null) ...[
-                              const SizedBox(height: 10),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 6,
+                    // Orchestrator Simulation Banner (Native only — Web has no Local AI)
+                    if (!kIsWeb) ...[
+                      Card(
+                        key: const ValueKey('model-stats-local-orchestrator-card'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
-                                  Chip(
-                                    avatar: const AlphaIcon(
-                                      AlphaIcons.category,
-                                      size: 16,
-                                    ),
-                                    label: Text(
-                                      '${isVi ? "Phân loại" : "Intent"}: ${_intentLabel(_lastDecision!.intent, isVi)}',
+                                  AlphaIcon(
+                                    AlphaIcons.hub,
+                                    color: colors.primary,
+                                    size: 20,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      isVi
+                                          ? 'AI Local điều phối • ${localAi.isReady ? "${LocalAiConstants.modelName} sẵn sàng" : "Quy tắc cục bộ"}'
+                                          : 'Local AI Orchestrator • ${localAi.isReady ? "${LocalAiConstants.modelName} Ready" : "Local Rules"}',
+                                      style: theme.textTheme.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
-                                  if (_lastDecision!.bestModel != null)
-                                    Chip(
-                                      avatar: AlphaIcon(
-                                        AlphaIcons.premium,
-                                        size: 16,
-                                        color: statusColors?.success ??
-                                            colors.primary,
-                                      ),
-                                      label: Text(
-                                        '${isVi ? "P/P cao nhất" : "Best P/P"}: ${_lastDecision!.bestModel!.model.name} (${_lastDecision!.bestModel!.ppScore.round()}/100)',
-                                      ),
-                                    ),
-                                  if (_lastDecision!
-                                      .activatedSkillNames.isNotEmpty)
-                                    Chip(
-                                      avatar: const AlphaIcon(
-                                        AlphaIcons.plugin,
-                                        size: 16,
-                                      ),
-                                      label: Text(
-                                        'Skills: ${_lastDecision!.activatedSkillNames.join(", ")}',
+                                  if (_evaluating)
+                                    const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
                                       ),
                                     ),
                                 ],
                               ),
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  SizedBox(
+                                    width: 460,
+                                    child: TextField(
+                                      controller: _probeController,
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 12,
+                                            ),
+                                        labelText: isVi
+                                            ? 'Thử đánh giá P/P cho prompt bất kỳ'
+                                            : 'Simulate P/P routing for a sample prompt',
+                                      ),
+                                    ),
+                                  ),
+                                  DropdownButton<PromptIntent?>(
+                                    key: const ValueKey(
+                                      'model-stats-intent-override-dropdown',
+                                    ),
+                                    value: _orchestratorOverrideIntent,
+                                    underline: const SizedBox.shrink(),
+                                    hint: Text(
+                                      isVi ? 'Phân loại: Tự động' : 'Intent: Auto',
+                                    ),
+                                    items: [
+                                      DropdownMenuItem<PromptIntent?>(
+                                        value: null,
+                                        child: Text(
+                                          isVi
+                                              ? 'Phân loại: Tự động'
+                                              : 'Intent: Auto',
+                                        ),
+                                      ),
+                                      for (final intent in PromptIntent.values)
+                                        DropdownMenuItem<PromptIntent?>(
+                                          value: intent,
+                                          child: Text(
+                                            _intentLabel(intent, isVi),
+                                          ),
+                                        ),
+                                    ],
+                                    onChanged: (value) {
+                                      if (value == null) {
+                                        setState(
+                                          () => _orchestratorOverrideIntent =
+                                              null,
+                                        );
+                                        _load(
+                                          evaluateSample: true,
+                                          showSpinner: false,
+                                        );
+                                      } else {
+                                        _switchIntent(
+                                          value,
+                                          syncOverride: true,
+                                        );
+                                      }
+                                    },
+                                  ),
+                                  FilledButton.icon(
+                                    onPressed: _evaluating
+                                        ? null
+                                        : () => _load(
+                                              evaluateSample: true,
+                                              showSpinner: false,
+                                            ),
+                                    icon: const AlphaIcon(
+                                      AlphaIcons.bolt,
+                                      size: 18,
+                                    ),
+                                    label: Text(isVi ? 'Chấm P/P' : 'Evaluate'),
+                                  ),
+                                ],
+                              ),
+                              if (_lastDecision != null) ...[
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    Chip(
+                                      avatar: const AlphaIcon(
+                                        AlphaIcons.category,
+                                        size: 16,
+                                      ),
+                                      label: Text(
+                                        '${isVi ? "Phân loại" : "Intent"}: ${_intentLabel(_selectedIntent, isVi)}',
+                                      ),
+                                    ),
+                                    if (_evaluations.isNotEmpty)
+                                      Chip(
+                                        avatar: AlphaIcon(
+                                          AlphaIcons.premium,
+                                          size: 16,
+                                          color: statusColors?.success ??
+                                              colors.primary,
+                                        ),
+                                        label: Text(
+                                          '${isVi ? "P/P cao nhất" : "Best P/P"}: ${_evaluations.first.model.name} (${_evaluations.first.ppScore.round()}/100)',
+                                        ),
+                                      ),
+                                    if (_lastDecision!
+                                        .activatedSkillNames.isNotEmpty)
+                                      Chip(
+                                        avatar: const AlphaIcon(
+                                          AlphaIcons.plugin,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          'Skills: ${_lastDecision!.activatedSkillNames.join(", ")}',
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
+                      const SizedBox(height: 14),
+                    ],
                     // KPI Row
                     LayoutBuilder(
                       builder: (context, constraints) {
@@ -359,8 +484,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                               label: Text(_intentLabel(intent, isVi)),
                               selected: _selectedIntent == intent,
                               onSelected: (_) {
-                                _selectedIntent = intent;
-                                _load(evaluateSample: false);
+                                _switchIntent(intent, syncOverride: true);
                               },
                             ),
                             const SizedBox(width: 6),
@@ -439,17 +563,26 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
               child: AlphaIcon(icon, color: colors.primary, size: 20),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: theme.textTheme.bodySmall),
-                Text(
-                  value,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
                   ),
-                ),
-              ],
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),

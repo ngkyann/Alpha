@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.1] - 2026-12-25
+
+Phiên bản cập nhật trải nghiệm & sửa lỗi thực tế (**v1.2.1+4**): bong bóng chat nổi cấp hệ điều hành ngoài ứng dụng (Android `SYSTEM_ALERT_WINDOW`), xin quyền micro/overlay kèm chuyển hướng Cài đặt, làm gọn Hồ sơ cá nhân, nâng cấp `Thống kê model` không reset khi chuyển phân loại, cập nhật bộ lệnh `/`, sửa điều hướng back trên điện thoại và độ chính xác nút cuộn xuống cuối.
+
+### Tính năng & sửa lỗi
+- **Bong bóng chat nổi cấp hệ điều hành (Android Overlay):** Bổ sung `AlphaOverlayService` (`SYSTEM_ALERT_WINDOW` + Foreground Service) để bong bóng thực sự hiển thị bên ngoài ứng dụng, tự ẩn ứng dụng khi bật (`moveTaskToBack`), xin quyền hiển thị nổi lần đầu (mở thẳng màn cấp quyền hệ thống nếu chưa có). Hỗ trợ 2 ngữ cảnh: bật ở sảnh chính hoặc qua giọng nói → mở **Trò chuyện tạm thời (`24h`)**; bật khi đang trong cuộc hội thoại → tiếp tục đúng cuộc hội thoại đó.
+- **Trợ lý giọng nói (`Wake Word`) mặc định tắt & xin quyền micro:** Bắt buộc xin quyền `RECORD_AUDIO` trước khi bật (trong cả `Cài đặt` và `Module → Plugins`); tự chuyển hướng đến cài đặt quyền của hệ điều hành khi bị từ chối hoặc bấm nút cài đặt quyền.
+- **AI Local `.gguf` & giới hạn nền tảng:** Giữ đóng gói `Monitor.gguf` cho tất cả nền tảng trừ Web (`android`, `ios`, `windows`, `macos`, `linux`); bổ sung cảnh báo CI rõ ràng trong `.github/workflows/release.yml` nếu thiếu `LOCAL_AI_MODEL_URL`; chặn xuất/nhập tệp `.gguf` tùy chỉnh chỉ dành cho **Windows, Linux và macOS** (không hỗ trợ trên mobile/Web).
+- **Hồ sơ cá nhân gọn gàng cho Mobile:** Gỡ các dòng giải thích dài, rút gọn tiêu đề còn **`Hồ sơ cá nhân`**, chuyển thanh thao tác sang nút icon gọn trên 1 hàng và Việt hóa nội dung tự trích xuất (`Hoạt động nhiều nhất khoảng ...`).
+- **Thống kê model (`Model Analytics`):** Sửa lỗi reset/nhấp nháy màn hình khi chuyển đổi giữa `Chat nhanh`, `Lập trình`, `Suy luận`...; bổ sung menu chọn/ghi đè phân loại đồng bộ hai chiều ngay trong thẻ **`AI Local điều phối`**; **ẩn hoàn toàn thẻ AI Local điều phối trên bản Web**.
+- **Bộ lệnh tắt `/` mới:** Giữ `/summarize`, bỏ `/fix`, `/spec`, `/translate`, thay bằng **`/plan`** (lập kế hoạch), **`/memory`** (chủ động lưu vào trí nhớ cá nhân), và **`/explain`** (giải thích ngắn gọn kèm ví dụ); tự động chuyển đổi cấu hình mặc định cũ và bỏ dòng chữ `"chạm chip"`.
+- **Cài đặt Mobile & thao tác chat tự nhiên hơn:** Giữ nguyên vị trí cuộn của danh sách Cài đặt khi mở mục con (ví dụ `Theme`) rồi quay lại; thao tác vuốt/nút Back trên điện thoại hoạt động tương đương phím `Esc` thay vì thoát app; chạm bất cứ đâu bên ngoài ô nhập để bỏ chọn & ẩn bàn phím; **không tự động bật con trỏ nhập** khi bấm hiện thanh nhập hoặc chọn gợi ý; cải thiện nút cuộn xuống đáy chạy đa khung hình để cuộn kịch đáy cả khi Markdown/ảnh vừa dựng xong.
+
+---
+
 ## [1.2.0] - 2026-12-25
 
 Phiên bản nâng cấp lớn (**v1.2.0+3**) hoàn thiện toàn bộ trải nghiệm sảnh chờ kiểu hiện đại, hệ thống **Icon vẽ thuần Dart đa phong cách**, **Theme & Icon 4 mùa kèm hiệu ứng tuyết tương tác**, trung tâm **Lưu trữ (`.alpha.zip`)**, trung tâm **Module (`Skills` / `Plugins` / `Link`)**, **`Local API Gateway` + Cầu nối Web (`https://alpha-bet.pages.dev/app/alpha/`)**, **`Personal Intelligence` (`Memory Summary` & lời chào thời gian thực)** và **đua song song key miễn phí**.

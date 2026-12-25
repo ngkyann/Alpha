@@ -27,6 +27,7 @@ import '../services/keyboard_shortcuts_service.dart';
 import '../services/memory_service.dart';
 import '../services/model_discovery_service.dart';
 import '../services/settings_service.dart';
+import '../services/wake_word_service.dart';
 import '../widgets/alpha_icons.dart';
 import '../widgets/alpha_signature_icons.dart';
 import '../widgets/personal_profile_card.dart';
@@ -87,6 +88,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _wakeWordPhrase = AssistantDefaults.wakeWordPhrase;
   bool _wakeWordAutoListenPrompt = AssistantDefaults.wakeWordAutoListenPrompt;
   final _wakeWordController = TextEditingController();
+  final _hubScrollController = ScrollController();
+  double _hubScrollOffset = 0.0;
   RotationStrategy _rotationStrategy = RotationStrategy.smartFallback;
   KeyTierPreference _keyTierPreference = KeyTierPreference.autoBySensitivity;
   bool _conciseSystemPrompt = false;
@@ -331,9 +334,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _selectCategory(int index) {
+    if (!_showingDetail && _hubScrollController.hasClients) {
+      _hubScrollOffset = _hubScrollController.offset;
+    }
     setState(() {
       _activeCategoryIndex = index;
       _showingDetail = true;
+    });
+  }
+
+  void _returnToHub() {
+    setState(() => _showingDetail = false);
+    final target = _hubScrollOffset;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_hubScrollController.hasClients) return;
+      final clamped = target.clamp(
+        0.0,
+        _hubScrollController.position.maxScrollExtent,
+      );
+      _hubScrollController.jumpTo(clamped);
     });
   }
 
@@ -2139,8 +2158,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 4),
             Text(
               isVi
-                  ? 'Gõ /lệnh hoặc chạm chip trên thanh chat để chèn nhanh mẫu prompt.'
-                  : 'Type /command or tap a composer chip to run custom templates.',
+                  ? 'Gõ /lệnh để chèn nhanh mẫu prompt.'
+                  : 'Type /command to quickly insert prompt templates.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 10),
@@ -2474,6 +2493,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     AppSettingsEvents.revision.removeListener(_onExternalSettingsChanged);
     _memoryController.dispose();
     _wakeWordController.dispose();
+    _hubScrollController.dispose();
     super.dispose();
   }
 
@@ -2507,8 +2527,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: theme.textTheme.bodySmall,
                   ),
                   onChanged: (value) async {
-                    await _service.saveBubbleEnabled(value);
-                    FloatingBubbleController.instance.configure(enabled: value);
+                    if (value && WakeWordService.supportsNativeOverlay) {
+                      final allowed =
+                          await WakeWordService.hasOverlayPermission();
+                      if (!allowed) {
+                        await WakeWordService.requestOverlayPermission();
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              isVi
+                                  ? 'Hãy cấp quyền "Hiển thị trên ứng dụng khác" để bật bong bóng chat nổi.'
+                                  : 'Grant "Display over other apps" permission to enable the floating bubble.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      await _service.saveBubbleEnabled(true);
+                      FloatingBubbleController.instance.setConversationContext(
+                        conversationId: null,
+                        isTemporaryChat: true,
+                        title: isVi ? 'Trò chuyện tạm thời (24h)' : 'Temp Chat (24h)',
+                      );
+                      FloatingBubbleController.instance.configure(
+                        enabled: true,
+                        autoTuckSeconds: _bubbleAutoTuckSeconds,
+                      );
+                      await WakeWordService.syncNativeOverlay(
+                        enabled: true,
+                        conversationId: null,
+                        isTempChat: true,
+                        title: isVi ? 'Trò chuyện tạm thời (24h)' : 'Temp Chat (24h)',
+                        autoTuckSeconds: _bubbleAutoTuckSeconds,
+                        minimizeApp: true,
+                      );
+                    } else {
+                      await _service.saveBubbleEnabled(value);
+                      FloatingBubbleController.instance.configure(
+                        enabled: value,
+                      );
+                      if (WakeWordService.supportsNativeOverlay && !value) {
+                        await WakeWordService.syncNativeOverlay(enabled: false);
+                      }
+                    }
                     if (!mounted) return;
                     setState(() {
                       _bubbleEnabled = value;
@@ -2516,6 +2578,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     });
                   },
                 ),
+                if (WakeWordService.supportsNativeOverlay)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () =>
+                          WakeWordService.requestOverlayPermission(),
+                      icon: const AlphaIcon(AlphaIcons.settings, size: 16),
+                      label: Text(
+                        isVi
+                            ? 'Mở cài đặt quyền hiển thị nổi'
+                            : 'Open overlay permission settings',
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -2584,6 +2660,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     style: theme.textTheme.bodySmall,
                   ),
                   onChanged: (value) async {
+                    if (value) {
+                      final perm = await WakeWordService.requestMicPermission();
+                      if (perm == MicPermissionResult.denied ||
+                          perm == MicPermissionResult.permanentlyDenied) {
+                        if (perm == MicPermissionResult.denied) {
+                          await WakeWordService.openMicPermissionSettings();
+                        }
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              isVi
+                                  ? 'Cần cấp quyền micro trong Cài đặt để bật gọi trợ lý.'
+                                  : 'Grant microphone permission in Settings to enable Wake Word.',
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                    }
                     await _service.saveWakeWordEnabled(value);
                     await _pluginService.setEnabled(
                       InternalPluginService.wakeWordId,
@@ -2596,6 +2692,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       _settingsChanged = true;
                     });
                   },
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => WakeWordService.openMicPermissionSettings(),
+                    icon: const AlphaIcon(AlphaIcons.settings, size: 16),
+                    label: Text(
+                      isVi
+                          ? 'Mở cài đặt quyền micro'
+                          : 'Open microphone settings',
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 TextField(
@@ -3019,6 +3127,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         constraints: const BoxConstraints(maxWidth: 720),
         child: ListView(
           key: const ValueKey('settings-hub-menu'),
+          controller: _hubScrollController,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
             groupCard([
@@ -3153,7 +3262,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         if (_showingDetail && widget.initialCategoryIndex == null) {
-          setState(() => _showingDetail = false);
+          _returnToHub();
           return;
         }
         Navigator.of(context).pop(_settingsChanged);
@@ -3195,7 +3304,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onPressed: () {
                         if (_showingDetail &&
                             widget.initialCategoryIndex == null) {
-                          setState(() => _showingDetail = false);
+                          _returnToHub();
                         } else if (widget.onClose != null) {
                           widget.onClose!();
                         } else {

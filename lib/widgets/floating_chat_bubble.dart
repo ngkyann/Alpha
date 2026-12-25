@@ -178,7 +178,9 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
       listenable: widget.controller,
       builder: (context, _) {
         final ctrl = widget.controller;
-        if (!ctrl.enabled) return const SizedBox.shrink();
+        if (!ctrl.enabled || ctrl.nativeOverlayActive) {
+          return const SizedBox.shrink();
+        }
 
         final size = MediaQuery.sizeOf(context);
         final isVi = Localizations.localeOf(context).languageCode == 'vi';

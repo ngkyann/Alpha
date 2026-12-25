@@ -262,8 +262,20 @@ class LocalAiService {
     }
   }
 
+  static bool get isDesktopModelManagementSupported =>
+      !kIsWeb &&
+      (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
+
   /// Exports the currently active `.gguf` model via streamed file copy.
+  /// Supported strictly on Windows, Linux, and macOS (never mobile/Web).
   Future<String> exportActiveModelTo(String destinationPath) {
+    if (!isDesktopModelManagementSupported) {
+      return Future<String>.error(
+        UnsupportedError(
+          'Xuất/nhập tệp .gguf chỉ hỗ trợ trên Windows, Linux và macOS.',
+        ),
+      );
+    }
     return _runSerialized(() async {
       await _waitForIdle();
       final sourcePath = (_activeModelPath != null &&
@@ -289,6 +301,13 @@ class LocalAiService {
     String sourcePath, {
     String? displayName,
   }) {
+    if (!isDesktopModelManagementSupported) {
+      return Future<void>.error(
+        UnsupportedError(
+          'Xuất/nhập tệp .gguf chỉ hỗ trợ trên Windows, Linux và macOS.',
+        ),
+      );
+    }
     return _runSerialized(() async {
       if (_disposeRequested) {
         throw StateError('LocalAiService đã được dispose.');

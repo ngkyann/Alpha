@@ -4,6 +4,7 @@ import '../../models/internal_plugin.dart';
 import '../../services/atl_service.dart';
 import '../../services/internal_plugin_service.dart';
 import '../../services/settings_service.dart';
+import '../../services/wake_word_service.dart';
 import '../../widgets/alpha_icons.dart';
 import '../../widgets/alpha_motion.dart';
 import '../api_bridge_screen.dart';
@@ -102,6 +103,27 @@ class _ModulePluginsTabState extends State<ModulePluginsTab>
   // ignore: avoid_positional_boolean_parameters
   Future<void> _togglePlugin(InternalPluginDefinition def, bool value) async {
     if (def.id == InternalPluginService.wakeWordId) {
+      if (value) {
+        final perm = await WakeWordService.requestMicPermission();
+        if (perm == MicPermissionResult.denied ||
+            perm == MicPermissionResult.permanentlyDenied) {
+          if (perm == MicPermissionResult.denied) {
+            await WakeWordService.openMicPermissionSettings();
+          }
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  _isVi
+                      ? 'Cần cấp quyền micro trong Cài đặt để bật gọi trợ lý.'
+                      : 'Grant microphone permission in Settings to enable Wake Word.',
+                ),
+              ),
+            );
+          }
+          return;
+        }
+      }
       await _settings.saveWakeWordEnabled(value);
       await _pluginService.setEnabled(def.id, value);
       if (!mounted) return;

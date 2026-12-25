@@ -18,6 +18,35 @@ class PersonalProfileService {
   static const Uuid _uuid = Uuid();
   static const int _maxAutoItems = 12;
 
+  /// Returns localized display wording for auto-extracted items while keeping
+  /// stored values and user-edited text intact.
+  static String displayText(PersonalProfileItem item, {required bool isVi}) {
+    if (!item.isAutoExtracted || !isVi) return item.text;
+    final t = item.text;
+    final activeMatch = RegExp(
+      r'^Most active around (\d{2}:\d{2}–\d{2}:\d{2})$',
+    ).firstMatch(t);
+    if (activeMatch != null) {
+      return 'Hoạt động nhiều nhất khoảng ${activeMatch.group(1)}';
+    }
+    if (t.startsWith('Name: ')) {
+      return 'Tên: ${t.substring('Name: '.length)}';
+    }
+    if (t == 'Primary conversation language: Vietnamese') {
+      return 'Ngôn ngữ trò chuyện chính: Tiếng Việt';
+    }
+    if (t == 'Primary conversation language: English') {
+      return 'Ngôn ngữ trò chuyện chính: Tiếng Anh';
+    }
+    if (t.startsWith('Frequently discussed stack: ')) {
+      return 'Công nghệ thường trao đổi: ${t.substring('Frequently discussed stack: '.length)}';
+    }
+    if (t == 'Common focus: software engineering & debugging') {
+      return 'Trọng tâm chính: Lập trình & sửa lỗi';
+    }
+    return t;
+  }
+
   static const List<String> _knownTechKeywords = [
     'Flutter',
     'Dart',

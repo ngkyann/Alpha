@@ -124,7 +124,7 @@ class ChatMessageList extends StatelessWidget {
               },
               child: ListView.builder(
               controller: scrollController,
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.fromLTRB(0, 16, 0, 28),
               itemCount: messages.length + (showStandaloneSpinner ? 1 : 0),
               itemBuilder: (_, i) {
                 if (showStandaloneSpinner && i == messages.length) {

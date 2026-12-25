@@ -98,31 +98,31 @@ class CustomShortcutsService {
       isBuiltIn: true,
     ),
     PromptShortcut(
-      id: 'builtin_fix',
-      trigger: '/fix',
-      title: 'Fix Code',
+      id: 'builtin_plan',
+      trigger: '/plan',
+      title: 'Plan',
       template:
-          'Identify the root cause, explain concisely, and provide the complete fix for:\n{{input}}',
+          'Create a clear step-by-step plan (Goal -> Steps -> Notes -> Verification) for:\n{{input}}',
       pinnedToBar: true,
       enabled: true,
       isBuiltIn: true,
     ),
     PromptShortcut(
-      id: 'builtin_spec',
-      trigger: '/spec',
-      title: 'Structured Plan',
+      id: 'builtin_memory',
+      trigger: '/memory',
+      title: 'Memory',
       template:
-          'Create a structured plan (Goals -> Architecture -> Actionable Tasks -> Verification) for:\n{{input}}',
+          'Remember this personal preference or fact for future conversations:\n{{input}}',
       pinnedToBar: true,
       enabled: true,
       isBuiltIn: true,
     ),
     PromptShortcut(
-      id: 'builtin_translate',
-      trigger: '/translate',
-      title: 'Translate',
+      id: 'builtin_explain',
+      trigger: '/explain',
+      title: 'Explain',
       template:
-          'Translate naturally while preserving technical terms (EN <-> VI):\n{{input}}',
+          'Explain clearly and simply with a practical example:\n{{input}}',
       pinnedToBar: true,
       enabled: true,
       isBuiltIn: true,
@@ -134,9 +134,9 @@ class CustomShortcutsService {
     if (!shortcut.isBuiltIn) return shortcut.title;
     return switch (shortcut.id) {
       'builtin_summary' => isVi ? 'Tóm tắt' : 'Summarize',
-      'builtin_fix' => isVi ? 'Sửa code' : 'Fix Code',
-      'builtin_spec' => isVi ? 'Kế hoạch' : 'Structured Plan',
-      'builtin_translate' => isVi ? 'Dịch' : 'Translate',
+      'builtin_plan' => isVi ? 'Lập kế hoạch' : 'Plan',
+      'builtin_memory' => isVi ? 'Lưu trí nhớ' : 'Memory',
+      'builtin_explain' => isVi ? 'Giải thích' : 'Explain',
       _ => shortcut.title,
     };
   }
@@ -147,12 +147,12 @@ class CustomShortcutsService {
     return switch (shortcut.id) {
       'builtin_summary' =>
         'Tóm tắt rõ ràng và ngắn gọn các ý chính sau:\n{{input}}',
-      'builtin_fix' =>
-        'Tìm nguyên nhân lỗi, giải thích ngắn gọn và cung cấp code sửa hoàn chỉnh cho:\n{{input}}',
-      'builtin_spec' =>
-        'Lập kế hoạch chi tiết (Mục tiêu -> Kiến trúc -> Các bước thực hiện -> Kiểm thử) cho:\n{{input}}',
-      'builtin_translate' =>
-        'Dịch tự nhiên và giữ nguyên các thuật ngữ chuyên ngành (Anh <-> Việt) cho:\n{{input}}',
+      'builtin_plan' =>
+        'Lập kế hoạch từng bước rõ ràng (Mục tiêu -> Các bước -> Lưu ý -> Kiểm tra) cho:\n{{input}}',
+      'builtin_memory' =>
+        'Ghi nhớ sở thích hoặc thông tin cá nhân sau để cá nhân hóa các cuộc trò chuyện sau:\n{{input}}',
+      'builtin_explain' =>
+        'Giải thích ngắn gọn, dễ hiểu kèm ví dụ thực tế cho:\n{{input}}',
       _ => shortcut.template,
     };
   }
@@ -186,8 +186,13 @@ class CustomShortcutsService {
           .map((e) => PromptShortcut.fromJson(Map<String, dynamic>.from(e)))
           .toList(growable: true);
 
-      // Migrate legacy Vietnamese built-in triggers (/tomtat, /dich) to English-first defaults.
+      // Migrate legacy built-in triggers (/tomtat, /dich, /fix, /spec, /translate)
+      // to the v1.2.1 general-purpose defaults (/summarize, /plan, /memory, /explain).
       var migrated = false;
+      final legacyRemovedIds = {'builtin_fix', 'builtin_spec', 'builtin_translate'};
+      final beforeLen = parsed.length;
+      parsed.removeWhere((item) => item.isBuiltIn && legacyRemovedIds.contains(item.id));
+      if (parsed.length != beforeLen) migrated = true;
       for (var i = 0; i < parsed.length; i++) {
         final item = parsed[i];
         if (!item.isBuiltIn) continue;
@@ -203,6 +208,12 @@ class CustomShortcutsService {
             enabled: item.enabled,
             hotkey: item.hotkey,
           );
+          migrated = true;
+        }
+      }
+      for (final def in defaultShortcuts) {
+        if (!parsed.any((e) => e.id == def.id)) {
+          parsed.add(def);
           migrated = true;
         }
       }

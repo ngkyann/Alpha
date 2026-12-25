@@ -22,11 +22,13 @@ class ComposerSubmission {
   final String text;
   final List<AttachmentInput> files;
   final List<ReferencedConversation> referencedChats;
+  final String? memoryNote;
 
   const ComposerSubmission({
     required this.text,
     required this.files,
     this.referencedChats = const [],
+    this.memoryNote,
   });
 }
 
@@ -196,12 +198,14 @@ class ComposerState extends State<Composer> {
     });
   }
 
-  void setText(String text) {
+  void setText(String text, {bool requestFocus = false}) {
     _controller.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    _focusNode.requestFocus();
+    if (requestFocus) {
+      _focusNode.requestFocus();
+    }
   }
 
   /// Restores a per-conversation draft without forcibly stealing keyboard focus.
@@ -609,6 +613,7 @@ class ComposerState extends State<Composer> {
     if (!_canSubmit) return;
 
     var rawText = _controller.text.trim();
+    String? memoryNote;
     final matched = CustomShortcutsService().matchTypedInput(
       rawText,
       widget.promptShortcuts,
@@ -619,6 +624,9 @@ class ComposerState extends State<Composer> {
       final argText = firstSpace < 0
           ? ''
           : rawText.substring(firstSpace + 1).trim();
+      if (matched.id == 'builtin_memory' && argText.isNotEmpty) {
+        memoryNote = argText;
+      }
       rawText = CustomShortcutsService.applyLocalized(
         matched,
         argText,
@@ -632,6 +640,7 @@ class ComposerState extends State<Composer> {
       referencedChats: List<ReferencedConversation>.unmodifiable(
         _referencedChats,
       ),
+      memoryNote: memoryNote,
     );
 
     _controller.clear();
@@ -937,29 +946,37 @@ class ComposerState extends State<Composer> {
                             ),
                           ),
                         Expanded(
-                          child: TextField(
-                            key: const ValueKey('composer-input'),
-                            controller: _controller,
-                            focusNode: _focusNode,
-                            minLines: 1,
-                            maxLines: 6,
-                            enabled: widget.enabled,
-                            keyboardType: TextInputType.multiline,
-                            textInputAction: TextInputAction.newline,
-                            decoration: InputDecoration(
-                              hintText: widget.isTemporaryChat
-                                  ? _localized(
-                                      'Nhắn tin tạm thời cho Alpha...',
-                                      'Message Alpha temporarily...',
-                                    )
-                                  : l10n.messagePlaceholder,
-                              filled: false,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 13,
+                          child: TapRegion(
+                            onTapOutside: (_) {
+                              if (_focusNode.hasFocus) {
+                                _focusNode.unfocus();
+                              }
+                            },
+                            child: TextField(
+                              key: const ValueKey('composer-input'),
+                              controller: _controller,
+                              focusNode: _focusNode,
+                              autofocus: false,
+                              minLines: 1,
+                              maxLines: 6,
+                              enabled: widget.enabled,
+                              keyboardType: TextInputType.multiline,
+                              textInputAction: TextInputAction.newline,
+                              decoration: InputDecoration(
+                                hintText: widget.isTemporaryChat
+                                    ? _localized(
+                                        'Nhắn tin tạm thời cho Alpha...',
+                                        'Message Alpha temporarily...',
+                                      )
+                                    : l10n.messagePlaceholder,
+                                filled: false,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 13,
+                                ),
                               ),
                             ),
                           ),

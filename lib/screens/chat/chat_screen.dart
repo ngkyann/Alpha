@@ -30,6 +30,7 @@ import '../../services/conversation_json_service.dart';
 import '../../services/custom_shortcuts_service.dart';
 import '../../services/database_service.dart';
 import '../../services/floating_bubble_controller.dart';
+import '../../services/wake_word_service.dart';
 import '../../services/internal_plugin_service.dart';
 import '../../services/keyboard_shortcuts_service.dart';
 import '../../services/memory_service.dart';
@@ -235,6 +236,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _loadAtlTags();
     _autoCheckAtl();
     unawaited(_initPersonalProfileAndGreeting());
+    _wireNativeBubbleBridge();
 
     if (!kIsWeb) {
       localAi.initModelFromAssets().then((_) {
@@ -1984,15 +1986,81 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       });
       return;
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
+
+    // Re-check maxScrollExtent over up to 3 frames so newly laid-out Markdown
+    // blocks, images, or bottom padding never leave the scroll button short.
+    void settle(int remainingPasses) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) return;
+        if (!force && _userScrolledUp) return;
+        final pos = _scrollController.position;
+        final gap = pos.maxScrollExtent - pos.pixels;
+        if (gap <= 1.0 && remainingPasses <= 0) return;
+        if (remainingPasses == 2) {
+          _scrollController.animateTo(
+            pos.maxScrollExtent,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOut,
+          ).whenComplete(() {
+            if (mounted &&
+                _scrollController.hasClients &&
+                (force || !_userScrolledUp)) {
+              settle(remainingPasses - 1);
+            }
+          });
+        } else {
+          if (gap > 1.0) {
+            _scrollController.jumpTo(pos.maxScrollExtent);
+          }
+          if (remainingPasses > 0) settle(remainingPasses - 1);
+        }
+      });
+    }
+
+    settle(2);
+  }
+
+  void _wireNativeBubbleBridge() {
+    if (!WakeWordService.supportsNativeOverlay) return;
+    WakeWordService.setOpenFromBubbleHandler(({
+      String? conversationId,
+      required bool isTempChat,
+    }) {
+      unawaited(
+        _openBubbleTarget(
+          conversationId: conversationId,
+          isTempChat: isTempChat,
+        ),
+      );
+    });
+    unawaited(() async {
+      final pending = await WakeWordService.consumePendingBubbleLaunch();
+      if (pending != null && mounted) {
+        await _openBubbleTarget(
+          conversationId: pending.conversationId,
+          isTempChat: pending.isTempChat,
         );
       }
-    });
+    }());
+  }
+
+  Future<void> _openBubbleTarget({
+    String? conversationId,
+    required bool isTempChat,
+  }) async {
+    if (!mounted) return;
+    if (isTempChat || conversationId == null || conversationId.trim().isEmpty) {
+      _startNewChat(temporary: true);
+      return;
+    }
+    final existing = _conversations
+        .where((c) => c.id == conversationId)
+        .toList();
+    if (existing.isNotEmpty) {
+      await _openConversation(existing.first);
+    } else {
+      _startNewChat(temporary: true);
+    }
   }
 
   // ============================================================
@@ -2542,6 +2610,29 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return;
     }
     if (!mounted) return;
+
+    final memoryNote = submission.memoryNote?.trim();
+    if (memoryNote != null && memoryNote.isNotEmpty) {
+      try {
+        await _memoryService.saveMemory(
+          content: memoryNote,
+          category: 'user_fact',
+        );
+        if (mounted) {
+          final isVi = Localizations.localeOf(context).languageCode == 'vi';
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isVi
+                    ? 'Đã lưu vào trí nhớ cá nhân.'
+                    : 'Saved to personal memory.',
+              ),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      } catch (_) {}
+    }
 
     _generationCancelled = false;
     _generationEpoch++;
@@ -3365,9 +3456,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ),
                   onPressed: () {
                     setState(() => _composerHiddenByScroll = false);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _composerKey.currentState?.focusInput();
-                    });
                   },
                 ),
               ),
@@ -3925,8 +4013,71 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 _importConversationsJson();
               case 'bubble_toggle':
                 final next = !FloatingBubbleController.instance.enabled;
-                FloatingBubbleController.instance.configure(enabled: next);
-                unawaited(_settings.saveBubbleEnabled(next));
+                if (!next) {
+                  FloatingBubbleController.instance.configure(enabled: false);
+                  unawaited(_settings.saveBubbleEnabled(false));
+                  if (WakeWordService.supportsNativeOverlay) {
+                    unawaited(WakeWordService.syncNativeOverlay(enabled: false));
+                  }
+                  break;
+                }
+                final inActiveChat =
+                    _currentConversationId != null && _messages.isNotEmpty;
+                final activeConv = _currentConversation;
+                final targetConvId = inActiveChat
+                    ? _currentConversationId
+                    : null;
+                final targetIsTemp = inActiveChat
+                    ? (activeConv?.isTemporary ?? false)
+                    : true;
+                final targetTitle = inActiveChat
+                    ? (activeConv?.title ?? AppConstants.appName)
+                    : (isVi ? 'Trò chuyện tạm thời (24h)' : 'Temp Chat (24h)');
+                if (WakeWordService.supportsNativeOverlay) {
+                  final messenger = ScaffoldMessenger.of(context);
+                  unawaited(() async {
+                    final allowed =
+                        await WakeWordService.hasOverlayPermission();
+                    if (!allowed) {
+                      await WakeWordService.requestOverlayPermission();
+                      if (!mounted) return;
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isVi
+                                ? 'Hãy cấp quyền "Hiển thị trên ứng dụng khác" rồi bật lại bong bóng chat.'
+                                : 'Grant "Display over other apps" permission, then enable the bubble again.',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
+                    FloatingBubbleController.instance.setConversationContext(
+                      conversationId: targetConvId,
+                      isTemporaryChat: targetIsTemp,
+                      title: targetTitle,
+                    );
+                    FloatingBubbleController.instance.configure(enabled: true);
+                    await _settings.saveBubbleEnabled(true);
+                    await WakeWordService.syncNativeOverlay(
+                      enabled: true,
+                      conversationId: targetConvId,
+                      isTempChat: targetIsTemp,
+                      title: targetTitle,
+                      autoTuckSeconds:
+                          FloatingBubbleController.instance.autoTuckSeconds,
+                      minimizeApp: true,
+                    );
+                  }());
+                } else {
+                  FloatingBubbleController.instance.setConversationContext(
+                    conversationId: targetConvId,
+                    isTemporaryChat: targetIsTemp,
+                    title: targetTitle,
+                  );
+                  FloatingBubbleController.instance.configure(enabled: true);
+                  unawaited(_settings.saveBubbleEnabled(true));
+                }
             }
           },
           itemBuilder: (_) {
@@ -4034,7 +4185,33 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       ],
     );
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        // Mobile swipe-back / system Back mirrors Esc instead of exiting the app.
+        if (_mobileDrawerOpen) {
+          _scaffoldKey.currentState?.closeDrawer();
+          return;
+        }
+        if (FloatingBubbleController.instance.state ==
+            BubbleVisualState.expanded) {
+          FloatingBubbleController.instance.collapse();
+          return;
+        }
+        if (_workspaceSection != WorkspaceSection.chat) {
+          _setWorkspaceSection(WorkspaceSection.chat);
+          return;
+        }
+        if (_composerHasFocus) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          return;
+        }
+        if (!isWideSidebarLayout) {
+          _scaffoldKey.currentState?.openDrawer();
+        }
+      },
+      child: Scaffold(
       key: _scaffoldKey,
       drawerEdgeDragWidth: 44,
       onDrawerChanged: (opened) {
@@ -4214,6 +4391,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               },
             )
           : chatBody,
+      ),
     );
   }
 }

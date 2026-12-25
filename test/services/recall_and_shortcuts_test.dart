@@ -75,7 +75,13 @@ void main() {
   test('CustomShortcutsService and extended KeyboardShortcutsService work cleanly', () async {
     final customService = CustomShortcutsService();
     final initial = await customService.loadShortcuts();
-    expect(initial.any((s) => s.trigger == '/fix'), isTrue);
+    expect(initial.any((s) => s.trigger == '/summarize'), isTrue);
+    expect(initial.any((s) => s.trigger == '/plan'), isTrue);
+    expect(initial.any((s) => s.trigger == '/memory'), isTrue);
+    expect(initial.any((s) => s.trigger == '/explain'), isTrue);
+    expect(initial.any((s) => s.trigger == '/fix'), isFalse);
+    expect(initial.any((s) => s.trigger == '/spec'), isFalse);
+    expect(initial.any((s) => s.trigger == '/translate'), isFalse);
 
     final updated = await customService.upsertShortcut(
       trigger: 'review',

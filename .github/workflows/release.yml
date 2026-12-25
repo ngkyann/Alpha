@@ -130,17 +130,17 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare optional bundled Local AI model
+      - name: Prepare bundled Local AI model (Monitor.gguf)
         env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL }}
         shell: bash
         run: |
           mkdir -p assets/models
           if [ -n "$LOCAL_AI_MODEL_URL" ]; then
-            echo "Downloading bundled Monitor.gguf from secret URL..."
+            echo "Downloading bundled Monitor.gguf..."
             curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
           elif [ ! -f assets/models/Monitor.gguf ]; then
-            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI APK."
+            echo "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in APK releases."
             python3 - <<'PY'
           import re
           text = open("pubspec.yaml", "r", encoding="utf-8").read()
@@ -181,17 +181,17 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare optional bundled Local AI model
+      - name: Prepare bundled Local AI model (Monitor.gguf)
         env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "assets/models" | Out-Null
           if ($env:LOCAL_AI_MODEL_URL) {
-            Write-Host "Downloading bundled Monitor.gguf from secret URL..."
+            Write-Host "Downloading bundled Monitor.gguf..."
             Invoke-WebRequest -Uri $env:LOCAL_AI_MODEL_URL -OutFile "assets/models/Monitor.gguf"
           } elseif (-not (Test-Path "assets/models/Monitor.gguf")) {
-            Write-Host "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI build."
+            Write-Host "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in Windows releases."
             $content = Get-Content "pubspec.yaml" -Raw
             $content = [regex]::Replace($content, "\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\r?\n\s*platforms:\r?\n(?:\s*-\s*\w+\r?\n)+", "`r`n")
             Set-Content "pubspec.yaml" -Value $content -NoNewline
@@ -258,17 +258,17 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare optional bundled Local AI model
+      - name: Prepare bundled Local AI model (Monitor.gguf)
         env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL }}
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL }}
         shell: bash
         run: |
           mkdir -p assets/models
           if [ -n "$LOCAL_AI_MODEL_URL" ]; then
-            echo "Downloading bundled Monitor.gguf from secret URL..."
+            echo "Downloading bundled Monitor.gguf..."
             curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
           elif [ ! -f assets/models/Monitor.gguf ]; then
-            echo "Monitor.gguf is gitignored and LOCAL_AI_MODEL_URL is unset — stripping optional asset entry for CI Linux build."
+            echo "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in Linux releases."
             python3 - <<'PY'
           import re
           text = open("pubspec.yaml", "r", encoding="utf-8").read()

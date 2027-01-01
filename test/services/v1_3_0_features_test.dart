@@ -2,13 +2,16 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:alpha/models/ai_generation_config.dart';
+import 'package:alpha/models/conversation.dart';
 import 'package:alpha/models/personal_profile.dart';
 import 'package:alpha/screens/api_bridge_screen.dart';
+import 'package:alpha/screens/chat/widgets/conversation_sidebar.dart';
 import 'package:alpha/screens/settings_screen.dart';
 import 'package:alpha/services/floating_bubble_controller.dart';
 import 'package:alpha/services/lobby_suggestions_service.dart';
 import 'package:alpha/widgets/ai_controls_sheet.dart';
 import 'package:alpha/widgets/alpha_icons.dart';
+import 'package:alpha/widgets/composer.dart';
 import 'package:alpha/widgets/floating_chat_bubble.dart';
 import 'package:alpha/widgets/lobby_swipe_transition.dart';
 import 'package:flutter/material.dart';
@@ -206,5 +209,100 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  test('groupConversationsByBranch collapses root + descendants into 1 group', () {
+    const root = Conversation(
+      id: 'c_root',
+      title: 'Main Topic',
+      createdAt: 1000,
+      updatedAt: 1000,
+    );
+    const b1 = Conversation(
+      id: 'c_b1',
+      title: 'Main Topic (Branch 1)',
+      createdAt: 2000,
+      updatedAt: 5000,
+      parentConversationId: 'c_root',
+    );
+    const b2 = Conversation(
+      id: 'c_b2',
+      title: 'Main Topic (Branch 2)',
+      createdAt: 3000,
+      updatedAt: 6000,
+      parentConversationId: 'c_b1',
+    );
+    const other = Conversation(
+      id: 'c_other',
+      title: 'Unrelated',
+      createdAt: 4000,
+      updatedAt: 4000,
+    );
+
+    final groups = groupConversationsByBranch(const [root, b1, b2, other]);
+    expect(groups.length, 2);
+    expect(groups.first.root.id, 'c_root');
+    expect(groups.first.members.map((m) => m.id).toList(), ['c_root', 'c_b1', 'c_b2']);
+    expect(groups.first.latestUpdatedAt, 6000);
+    expect(groups.last.root.id, 'c_other');
+  });
+
+  testWidgets('ConversationSidebar shows 1 row for branch family and expands on badge tap', (tester) async {
+    const root = Conversation(
+      id: 'c_root',
+      title: 'Alpha Plan',
+      createdAt: 1000,
+      updatedAt: 1000,
+    );
+    const branch = Conversation(
+      id: 'c_b1',
+      title: 'Alpha Plan Branch',
+      createdAt: 2000,
+      updatedAt: 3000,
+      parentConversationId: 'c_root',
+    );
+
+    await tester.pumpWidget(
+      buildTestApp(
+        locale: const Locale('vi'),
+        child: Scaffold(
+          body: SizedBox(
+            width: 300,
+            height: 700,
+            child: ConversationSidebar(
+              conversations: const [root, branch],
+              selectedConversationId: 'c_b1',
+              onNewChat: () {},
+              onSelect: (_) {},
+              onRename: (_, _) {},
+              onArchive: (_) {},
+              onPin: (_) {},
+              onDelete: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Collapsed by default: only root row + badge "2" shown outside.
+    expect(find.text('Alpha Plan'), findsOneWidget);
+    expect(find.text('Alpha Plan Branch'), findsNothing);
+    expect(find.byKey(const ValueKey('branch-group-badge-c_root')), findsOneWidget);
+
+    // Expand via branch pill badge.
+    await tester.tap(find.byKey(const ValueKey('branch-group-badge-c_root')));
+    await tester.pumpAndSettle();
+    expect(find.text('Alpha Plan Branch'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('Composer.shouldCollapseLongPaste detects char and line thresholds', () {
+    expect(Composer.shouldCollapseLongPaste('short message'), isFalse);
+    expect(Composer.shouldCollapseLongPaste('a' * 1500), isTrue);
+    expect(
+      Composer.shouldCollapseLongPaste(List.filled(30, 'line').join('\n')),
+      isTrue,
+    );
   });
 }

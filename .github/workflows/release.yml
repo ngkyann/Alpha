@@ -132,7 +132,7 @@ jobs:
 
       - name: Prepare bundled Local AI model (Monitor.gguf)
         env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL }}
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL || 'https://github.com/ngkyann/Alpha/releases/download/model/Monitor.gguf' }}
         shell: bash
         run: |
           mkdir -p assets/models
@@ -183,7 +183,7 @@ jobs:
 
       - name: Prepare bundled Local AI model (Monitor.gguf)
         env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL }}
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL || 'https://github.com/ngkyann/Alpha/releases/download/model/Monitor.gguf' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "assets/models" | Out-Null
@@ -260,7 +260,7 @@ jobs:
 
       - name: Prepare bundled Local AI model (Monitor.gguf)
         env:
-          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL }}
+          LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL || 'https://github.com/ngkyann/Alpha/releases/download/model/Monitor.gguf' }}
         shell: bash
         run: |
           mkdir -p assets/models

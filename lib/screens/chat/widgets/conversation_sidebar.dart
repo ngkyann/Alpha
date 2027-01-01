@@ -10,6 +10,75 @@ typedef RenameConversationCallback = void Function(String id, String title);
 /// Active section rendered in the main pane (inline on Desktop/Web >= 850px).
 enum WorkspaceSection { chat, storage, module, settings }
 
+/// A single unified sidebar entry representing a root conversation and all of
+/// its descendant branches (so branches appear grouped as 1 item outside).
+class ConversationBranchGroup {
+  final Conversation root;
+  final List<Conversation> members;
+  final int latestUpdatedAt;
+  final bool isPinned;
+
+  const ConversationBranchGroup({
+    required this.root,
+    required this.members,
+    required this.latestUpdatedAt,
+    required this.isPinned,
+  });
+
+  bool get hasBranches => members.length > 1;
+}
+
+/// Groups [conversations] by their highest ancestor present in the list
+/// (cycle-safe, handles branch-of-branch nesting and orphaned branches).
+List<ConversationBranchGroup> groupConversationsByBranch(
+  List<Conversation> conversations,
+) {
+  if (conversations.isEmpty) return const [];
+  final byId = {for (final c in conversations) c.id: c};
+
+  String resolveRootId(Conversation c) {
+    var current = c;
+    final visited = <String>{current.id};
+    while (current.isBranch) {
+      final parentId = current.parentConversationId!;
+      final parent = byId[parentId];
+      if (parent == null || !visited.add(parent.id)) break;
+      current = parent;
+    }
+    return current.id;
+  }
+
+  final membersByRoot = <String, List<Conversation>>{};
+  for (final conv in conversations) {
+    final rootId = resolveRootId(conv);
+    membersByRoot.putIfAbsent(rootId, () => <Conversation>[]).add(conv);
+  }
+
+  final groups = <ConversationBranchGroup>[];
+  for (final entry in membersByRoot.entries) {
+    final members = List<Conversation>.from(entry.value)
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final root = byId[entry.key] ?? members.first;
+    var latestUpdated = root.updatedAt;
+    var anyPinned = root.isPinned;
+    for (final m in members) {
+      if (m.updatedAt > latestUpdated) latestUpdated = m.updatedAt;
+      if (m.isPinned) anyPinned = true;
+    }
+    groups.add(
+      ConversationBranchGroup(
+        root: root,
+        members: members,
+        latestUpdatedAt: latestUpdated,
+        isPinned: anyPinned,
+      ),
+    );
+  }
+
+  groups.sort((a, b) => b.latestUpdatedAt.compareTo(a.latestUpdatedAt));
+  return groups;
+}
+
 class ConversationSidebar extends StatefulWidget {
   final List<Conversation> conversations;
   final String? selectedConversationId;
@@ -62,6 +131,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
   _SidebarTab _activeTab = _SidebarTab.recent;
   String _query = '';
+  final Set<String> _expandedGroupIds = {};
 
   @override
   void dispose() {
@@ -71,23 +141,28 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
 
   DateTime get _now => widget.nowOverride ?? DateTime.now();
 
-  List<Conversation> get _filteredConversations {
+  List<Conversation> get _tabConversations {
     return widget.conversations.where((conversation) {
       switch (_activeTab) {
         case _SidebarTab.recent:
-          if (conversation.isArchived) return false;
+          return !conversation.isArchived;
         case _SidebarTab.archived:
-          if (!conversation.isArchived) return false;
+          return conversation.isArchived;
         case _SidebarTab.temporary:
-          if (!conversation.isTemporary || conversation.isArchived) return false;
+          return conversation.isTemporary && !conversation.isArchived;
       }
-
-      if (_query.trim().isEmpty) return true;
-
-      return conversation.title.toLowerCase().contains(
-        _query.trim().toLowerCase(),
-      );
     }).toList();
+  }
+
+  List<ConversationBranchGroup> get _filteredGroups {
+    final allGroups = groupConversationsByBranch(_tabConversations);
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return allGroups;
+    return allGroups
+        .where(
+          (g) => g.members.any((m) => m.title.toLowerCase().contains(q)),
+        )
+        .toList(growable: false);
   }
 
   Future<void> _renameConversation(Conversation conversation) async {
@@ -156,20 +231,43 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
     );
   }
 
-  Widget _conversationTile(Conversation conversation) {
+  Widget _conversationTile(
+    Conversation conversation, {
+    ConversationBranchGroup? group,
+    bool isChildBranch = false,
+  }) {
     final l10n = AppLocalizations.of(context);
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
     final selected = conversation.id == widget.selectedConversationId;
+    final groupHasSelected =
+        group != null &&
+        group.hasBranches &&
+        group.members.any((m) => m.id == widget.selectedConversationId);
+    final isHighlighted = selected || (!isChildBranch && groupHasSelected);
     final colorScheme = Theme.of(context).colorScheme;
     final now = _now;
     final isTemp = conversation.isTemporary;
     final expiringSoon = isTemp && conversation.isExpiringSoonAt(now);
     const warningAmber = Color(0xFFD97706);
+    final hasBranches = !isChildBranch && (group?.hasBranches ?? false);
+    final isExpanded =
+        hasBranches &&
+        (_expandedGroupIds.contains(group!.root.id) ||
+            _query.trim().isNotEmpty);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: EdgeInsets.only(
+        left: isChildBranch ? 24 : 6,
+        right: 6,
+        top: isChildBranch ? 1 : 2,
+        bottom: isChildBranch ? 1 : 2,
+      ),
       child: Material(
-        color: selected ? colorScheme.secondaryContainer : Colors.transparent,
+        color: isHighlighted
+            ? (selected
+                  ? colorScheme.secondaryContainer
+                  : colorScheme.secondaryContainer.withValues(alpha: 0.55))
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -195,10 +293,12 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     size: 17,
                     color: colorScheme.onSurfaceVariant,
                   )
-                else if (conversation.isBranch)
+                else if (hasBranches || isChildBranch || conversation.isBranch)
                   AlphaSignatureIcon.branch(
                     size: 17,
-                    color: colorScheme.primary,
+                    color: hasBranches || isHighlighted
+                        ? colorScheme.primary
+                        : colorScheme.onSurfaceVariant,
                   )
                 else
                   AlphaSignatureIcon.chatBubble(
@@ -212,10 +312,66 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      fontSize: isChildBranch ? 13 : null,
+                      fontWeight: isHighlighted
+                          ? FontWeight.w600
+                          : FontWeight.w400,
                     ),
                   ),
                 ),
+                if (hasBranches)
+                  InkWell(
+                    key: ValueKey('branch-group-badge-${group!.root.id}'),
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () {
+                      setState(() {
+                        if (_expandedGroupIds.contains(group.root.id)) {
+                          _expandedGroupIds.remove(group.root.id);
+                        } else {
+                          _expandedGroupIds.add(group.root.id);
+                        }
+                      });
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.only(left: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primaryContainer.withValues(
+                          alpha: isExpanded ? 0.95 : 0.6,
+                        ),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AlphaSignatureIcon.branch(
+                            size: 11,
+                            color: colorScheme.primary,
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            '${group.members.length}',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: colorScheme.primary,
+                                ),
+                          ),
+                          AlphaIcon(
+                            isExpanded
+                                ? AlphaIcons.chevronUp
+                                : AlphaIcons.chevronDown,
+                            size: 12,
+                            color: colorScheme.primary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 if (isTemp)
                   Container(
                     key: ValueKey('temp-badge-${conversation.id}'),
@@ -336,58 +492,58 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final conversations = _filteredConversations;
-    final pinned = conversations.where((item) => item.isPinned).toList();
-    final unpinned = conversations.where((item) => !item.isPinned).toList();
+    final groups = _filteredGroups;
+    final pinned = groups.where((item) => item.isPinned).toList();
+    final unpinned = groups.where((item) => !item.isPinned).toList();
 
     final now = _now;
     final todayStart = DateTime(now.year, now.month, now.day);
     final weekStart = todayStart.subtract(const Duration(days: 7));
 
-    final todayItems = <Conversation>[];
-    final weekItems = <Conversation>[];
-    final olderItems = <Conversation>[];
+    final todayItems = <ConversationBranchGroup>[];
+    final weekItems = <ConversationBranchGroup>[];
+    final olderItems = <ConversationBranchGroup>[];
 
-    for (final conv in unpinned) {
-      final dt = conv.updatedDate;
+    for (final group in unpinned) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(group.latestUpdatedAt);
       if (!dt.isBefore(todayStart)) {
-        todayItems.add(conv);
+        todayItems.add(group);
       } else if (!dt.isBefore(weekStart)) {
-        weekItems.add(conv);
+        weekItems.add(group);
       } else {
-        olderItems.add(conv);
+        olderItems.add(group);
       }
     }
 
-    final listRows = <({String? header, Conversation? conv})>[];
+    final listRows = <({String? header, ConversationBranchGroup? group})>[];
     if (pinned.isNotEmpty) {
-      listRows.add((header: l10n.pinned, conv: null));
-      for (final c in pinned) {
-        listRows.add((header: null, conv: c));
+      listRows.add((header: l10n.pinned, group: null));
+      for (final g in pinned) {
+        listRows.add((header: null, group: g));
       }
     }
     if (_activeTab == _SidebarTab.archived && unpinned.isNotEmpty) {
-      listRows.add((header: l10n.archived, conv: null));
-      for (final c in unpinned) {
-        listRows.add((header: null, conv: c));
+      listRows.add((header: l10n.archived, group: null));
+      for (final g in unpinned) {
+        listRows.add((header: null, group: g));
       }
     } else {
       if (todayItems.isNotEmpty) {
-        listRows.add((header: l10n.today, conv: null));
-        for (final c in todayItems) {
-          listRows.add((header: null, conv: c));
+        listRows.add((header: l10n.today, group: null));
+        for (final g in todayItems) {
+          listRows.add((header: null, group: g));
         }
       }
       if (weekItems.isNotEmpty) {
-        listRows.add((header: l10n.last7Days, conv: null));
-        for (final c in weekItems) {
-          listRows.add((header: null, conv: c));
+        listRows.add((header: l10n.last7Days, group: null));
+        for (final g in weekItems) {
+          listRows.add((header: null, group: g));
         }
       }
       if (olderItems.isNotEmpty) {
-        listRows.add((header: l10n.older, conv: null));
-        for (final c in olderItems) {
-          listRows.add((header: null, conv: c));
+        listRows.add((header: l10n.older, group: null));
+        for (final g in olderItems) {
+          listRows.add((header: null, group: g));
         }
       }
     }
@@ -582,7 +738,7 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
               ),
             ),
             Expanded(
-              child: conversations.isEmpty
+              child: groups.isEmpty
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(20),
@@ -609,7 +765,48 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         if (row.header != null) {
                           return _sectionTitle(row.header!);
                         }
-                        return _conversationTile(row.conv!);
+                        final group = row.group!;
+                        final isExpanded =
+                            group.hasBranches &&
+                            (_expandedGroupIds.contains(group.root.id) ||
+                                _query.trim().isNotEmpty);
+                        if (!isExpanded) {
+                          return _conversationTile(group.root, group: group);
+                        }
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _conversationTile(group.root, group: group),
+                            Container(
+                              margin: const EdgeInsets.only(
+                                left: 20,
+                                bottom: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  left: BorderSide(
+                                    color: colorScheme.outlineVariant
+                                        .withValues(alpha: 0.7),
+                                    width: 1.5,
+                                  ),
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final member in group.members)
+                                    _conversationTile(
+                                      member,
+                                      group: group,
+                                      isChildBranch: true,
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
                       },
                     ),
             ),

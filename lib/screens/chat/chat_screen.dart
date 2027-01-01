@@ -3807,6 +3807,77 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   if (_relatedBranches.length > 1)
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
+                      child: PopupMenuButton<Conversation>(
+                        key: const ValueKey('branch-switcher-btn'),
+                        tooltip: isVi ? 'Chuyển nhánh' : 'Switch branch',
+                        onSelected: (branch) {
+                          if (branch.id != _currentConversationId) {
+                            unawaited(_openConversation(branch));
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          for (var i = 0; i < _relatedBranches.length; i++)
+                            PopupMenuItem<Conversation>(
+                              value: _relatedBranches[i],
+                              child: Row(
+                                children: [
+                                  AlphaSignatureIcon.branch(
+                                    size: 14,
+                                    color:
+                                        _relatedBranches[i].id ==
+                                            _currentConversationId
+                                        ? Theme.of(context).colorScheme.primary
+                                        : Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _relatedBranches[i].title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight:
+                                            _relatedBranches[i].id ==
+                                                _currentConversationId
+                                            ? FontWeight.w700
+                                            : FontWeight.w400,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_relatedBranches[i].id ==
+                                      _currentConversationId)
+                                    AlphaIcon(
+                                      AlphaIcons.check,
+                                      size: 16,
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.primary,
+                                    ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        child: Chip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: AlphaSignatureIcon.branch(
+                            size: 14,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          label: Text(
+                            '${(_relatedBranches.indexWhere((b) => b.id == _currentConversationId).clamp(0, _relatedBranches.length - 1)) + 1}/${_relatedBranches.length}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_relatedBranches.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
                       child: ActionChip(
                         key: ValueKey(
                           hasInChatVersions

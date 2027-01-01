@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +12,7 @@ import '../core/responsive.dart';
 import '../core/theme_manager.dart';
 import '../l10n/app_localizations.dart';
 import '../models/ai_generation_config.dart';
+import '../platform/clipboard_image.dart';
 import '../services/attachment/models/attachment_input.dart';
 import '../services/custom_shortcuts_service.dart';
 import 'alpha_icons.dart';
@@ -49,6 +53,23 @@ class _ActiveTrigger {
 }
 
 class Composer extends StatefulWidget {
+  static const int longPasteCharThreshold = 1500;
+  static const int longPasteLineThreshold = 30;
+
+  /// Returns true when pasted text is long enough to collapse into a temporary
+  /// `.txt` attachment chip instead of flooding the composer input box.
+  static bool shouldCollapseLongPaste(String text) {
+    if (text.length >= longPasteCharThreshold) return true;
+    var lines = 1;
+    for (var i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 10) {
+        lines++;
+        if (lines >= longPasteLineThreshold) return true;
+      }
+    }
+    return false;
+  }
+
   final ValueChanged<ComposerSubmission> onSend;
   final VoidCallback? onStop;
   final bool isGenerating;
@@ -97,6 +118,7 @@ class ComposerState extends State<Composer> {
 
   bool _isPicking = false;
   bool _suppressDraftNotify = false;
+  bool _handlingPaste = false;
   String _lastText = '';
   bool _lastCanSubmit = false;
   _TriggerKind? _lastTriggerKind;
@@ -131,6 +153,23 @@ class ComposerState extends State<Composer> {
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
+    final keys = HardwareKeyboard.instance;
+    final primaryMod =
+        defaultTargetPlatform == TargetPlatform.macOS
+            ? keys.isMetaPressed
+            : keys.isControlPressed;
+
+    // Quick Ctrl+V / Cmd+V handler: paste image bytes directly as an attachment
+    // or collapse overly long pasted text into a temporary `.txt` file.
+    if (primaryMod &&
+        !keys.isAltPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyV &&
+        widget.enabled &&
+        !widget.isGenerating) {
+      unawaited(_handlePasteFromClipboard(fallbackInsertText: true));
+      return KeyEventResult.handled;
+    }
+
     final isEnter =
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
@@ -140,11 +179,6 @@ class ComposerState extends State<Composer> {
       return KeyEventResult.ignored;
     }
 
-    final keys = HardwareKeyboard.instance;
-    final primaryMod =
-        defaultTargetPlatform == TargetPlatform.macOS
-            ? keys.isMetaPressed
-            : keys.isControlPressed;
     if (primaryMod && widget.isGenerating) {
       widget.onStop?.call();
       return KeyEventResult.handled;
@@ -162,6 +196,115 @@ class ComposerState extends State<Composer> {
     }
 
     return KeyEventResult.ignored;
+  }
+
+  void _attachLongTextAsFile(String text) {
+    final bytes = Uint8List.fromList(utf8.encode(text));
+    final fileName = 'paste_${DateTime.now().millisecondsSinceEpoch}.txt';
+    _addPickedFiles([
+      AttachmentInput(
+        name: fileName,
+        path: '',
+        size: bytes.length,
+        bytes: bytes,
+      ),
+    ]);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            _localized(
+              'Đã nén văn bản dài thành tệp tạm.',
+              'Long text saved as temp file.',
+            ),
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  void _insertTextAtSelection(String snippet) {
+    final value = _controller.value;
+    final sel = value.selection;
+    final start = sel.isValid
+        ? sel.start.clamp(0, value.text.length)
+        : value.text.length;
+    final end = sel.isValid
+        ? sel.end.clamp(0, value.text.length)
+        : value.text.length;
+    final nextText = value.text.replaceRange(start, end, snippet);
+    _controller.value = TextEditingValue(
+      text: nextText,
+      selection: TextSelection.collapsed(offset: start + snippet.length),
+    );
+  }
+
+  Future<void> _handlePasteFromClipboard({
+    bool fallbackInsertText = false,
+  }) async {
+    if (_handlingPaste || !mounted || !widget.enabled) return;
+    _handlingPaste = true;
+    try {
+      final image = await ClipboardImageBridge.readImage();
+      if (!mounted) return;
+      if (image != null) {
+        _addPickedFiles([
+          AttachmentInput(
+            name: image.name,
+            path: '',
+            size: image.bytes.length,
+            bytes: image.bytes,
+          ),
+        ]);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(_localized('Đã dán ảnh.', 'Image pasted.')),
+              duration: const Duration(seconds: 1),
+            ),
+          );
+        return;
+      }
+
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted) return;
+      final pastedText = data?.text ?? '';
+      if (pastedText.isEmpty) return;
+
+      if (Composer.shouldCollapseLongPaste(pastedText)) {
+        _attachLongTextAsFile(pastedText);
+        return;
+      }
+
+      if (fallbackInsertText) {
+        _insertTextAtSelection(pastedText);
+      }
+    } finally {
+      _handlingPaste = false;
+    }
+  }
+
+  void _handleKeyboardInsertedContent(KeyboardInsertedContent content) {
+    final data = content.data;
+    if (data == null || data.isEmpty || !mounted || !widget.enabled) return;
+    final mime = content.mimeType.toLowerCase();
+    final ext = switch (mime) {
+      'image/jpeg' || 'image/jpg' => 'jpg',
+      'image/webp' => 'webp',
+      'image/gif' => 'gif',
+      _ => 'png',
+    };
+    _addPickedFiles([
+      AttachmentInput(
+        name: 'insert_${DateTime.now().millisecondsSinceEpoch}.$ext',
+        path: '',
+        size: data.length,
+        bytes: data,
+      ),
+    ]);
   }
 
   @override
@@ -221,6 +364,27 @@ class ComposerState extends State<Composer> {
 
   void _onChanged() {
     final text = _controller.text;
+    // Detect large pastes done via mouse right-click or mobile long-press
+    // (where Ctrl+V does not fire) and collapse into a temp `.txt` attachment.
+    if (!_suppressDraftNotify &&
+        !_handlingPaste &&
+        text.length > _lastText.length) {
+      final delta = text.length - _lastText.length;
+      if (delta >= 120) {
+        final inserted = _extractInserted(text, _lastText);
+        if (Composer.shouldCollapseLongPaste(inserted)) {
+          _suppressDraftNotify = true;
+          final restore = _lastText;
+          _controller.value = TextEditingValue(
+            text: restore,
+            selection: TextSelection.collapsed(offset: restore.length),
+          );
+          _suppressDraftNotify = false;
+          _attachLongTextAsFile(inserted);
+          return;
+        }
+      }
+    }
     if (!_suppressDraftNotify && text != _lastText) {
       widget.onTextChanged?.call(text);
     }
@@ -236,6 +400,25 @@ class ComposerState extends State<Composer> {
     _lastTriggerKind = trigger?.kind;
     _lastTriggerQuery = trigger?.query;
     if (needsRebuild && mounted) setState(() {});
+  }
+
+  static String _extractInserted(String next, String prev) {
+    if (prev.isEmpty) return next;
+    var prefix = 0;
+    final minLen = next.length < prev.length ? next.length : prev.length;
+    while (prefix < minLen &&
+        next.codeUnitAt(prefix) == prev.codeUnitAt(prefix)) {
+      prefix++;
+    }
+    var suffix = 0;
+    while (suffix < (minLen - prefix) &&
+        next.codeUnitAt(next.length - 1 - suffix) ==
+            prev.codeUnitAt(prev.length - 1 - suffix)) {
+      suffix++;
+    }
+    final end = next.length - suffix;
+    if (end <= prefix) return '';
+    return next.substring(prefix, end);
   }
 
   void _onFocusChanged() {
@@ -371,15 +554,21 @@ class ComposerState extends State<Composer> {
               ),
               const Divider(height: 8, indent: 16, endIndent: 16),
               ListTile(
+                key: const ValueKey('composer-attach-paste'),
+                leading: const AlphaIcon(AlphaIcons.copy),
+                title: Text(
+                  isVi ? 'Dán từ bộ nhớ tạm' : 'Paste from clipboard',
+                ),
+                onTap: () => Navigator.pop(sheetContext, 'paste'),
+              ),
+              ListTile(
                 key: const ValueKey('composer-attach-storage'),
                 leading: const AlphaIcon(AlphaIcons.storage),
                 title: Text(
                   isVi ? 'Thêm từ Lưu trữ' : 'Add from Storage',
                 ),
                 subtitle: Text(
-                  isVi
-                      ? 'Tái sử dụng ảnh/tệp mà không nhân đôi dung lượng.'
-                      : 'Reuse saved images/files without duplicating disk space.',
+                  isVi ? 'Dùng lại tệp đã lưu.' : 'Reuse saved files.',
                 ),
                 onTap: () => Navigator.pop(sheetContext, 'storage'),
               ),
@@ -390,9 +579,7 @@ class ComposerState extends State<Composer> {
                   isVi ? 'Tham chiếu đoạn chat khác' : 'Reference Another Chat',
                 ),
                 subtitle: Text(
-                  isVi
-                      ? 'Trích ngữ cảnh tạm thời, không sửa hội thoại gốc.'
-                      : 'Borrow summary context without editing the source chat.',
+                  isVi ? 'Trích ngữ cảnh chỉ đọc.' : 'Read-only context.',
                 ),
                 onTap: () => Navigator.pop(sheetContext, 'chat_ref'),
               ),
@@ -412,7 +599,9 @@ class ComposerState extends State<Composer> {
     );
 
     if (!mounted) return;
-    if (source == 'camera') {
+    if (source == 'paste') {
+      await _handlePasteFromClipboard(fallbackInsertText: true);
+    } else if (source == 'camera') {
       await _captureCameraPhoto();
     } else if (source == 'gallery') {
       await _pickGalleryImages();
@@ -962,6 +1151,17 @@ class ComposerState extends State<Composer> {
                               enabled: widget.enabled,
                               keyboardType: TextInputType.multiline,
                               textInputAction: TextInputAction.newline,
+                              contentInsertionConfiguration:
+                                  ContentInsertionConfiguration(
+                                    allowedMimeTypes: const [
+                                      'image/png',
+                                      'image/jpeg',
+                                      'image/webp',
+                                      'image/gif',
+                                    ],
+                                    onContentInserted:
+                                        _handleKeyboardInsertedContent,
+                                  ),
                               decoration: InputDecoration(
                                 hintText: widget.isTemporaryChat
                                     ? _localized(

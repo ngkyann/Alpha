@@ -1,7 +1,7 @@
 ALPHA SOURCE-AVAILABLE LICENSE
 Non-Commercial Research & Security Audit License (Version 1.1)
 
-Copyright (c) 2026 ngkyann. All rights reserved.
+Copyright (c) 2026-2027 ngkyann. All rights reserved.
 
 Official Website : https://alpha-bet.pages.dev
 Official Repo    : https://github.com/ngkyann/Alpha
@@ -58,7 +58,7 @@ Software and permanently delete all copies in your possession or control.
       control (never for public hosting, multi-user deployment, or third-party
       distribution);
    d) Install and use official releases published by the Author via official
-      channels (https://alpha-bet.pages.dev and https://github.com/ngkyann/Alpha);
+      channels (https://alpha-bet.pages.dev and https://github.com/ngkyann/Alpha/releases);
    e) Maintain a strictly private, non-indexed local copy or private branch
       solely to audit code or prepare a voluntary pull request for upstream
       Alpha, provided it is never shared or made accessible to third parties;
@@ -83,7 +83,10 @@ Software and permanently delete all copies in your possession or control.
    d) Create public forks, public clones, rebrands, white-labeled builds,
       wrapper apps, competing products, or alternative distributions derived
       from or substantially mimicking the Software's architecture, UI/UX, or
-      visual identity;
+      visual identity (except to the minimal extent strictly permitted by the
+      hosting platform's Terms of Service solely to view the code or submit a
+      pull request to the official repository, without publishing binaries,
+      rebranding, or redistributing modified works);
    e) Tamper with, weaken, bypass, or disable security controls (including
       encrypted storage, SSRF guards, redirect checks, archive/import limits,
       or local API authentication), or represent an Unofficial Build as
@@ -130,9 +133,10 @@ Software and permanently delete all copies in your possession or control.
 7. SECURITY RESEARCH & RESPONSIBLE DISCLOSURE
    Good-faith, non-destructive security auditing of the Software is welcomed.
    If you identify a potential vulnerability, please report it privately and
-   responsibly through the official repository channels at
-   https://github.com/ngkyann/Alpha before disclosing exploit details publicly,
-   giving the Author a reasonable window to investigate and issue a fix.
+   responsibly through the official repository security channel at
+   https://github.com/ngkyann/Alpha/security before disclosing exploit details
+   publicly, giving the Author a reasonable window to investigate and issue a
+   fix.
 
 8. BYOK (BRING YOUR OWN KEY), LOCAL DATA & AI OUTPUT DISCLAIMER
    Under Alpha's BYOK & Local-First model, all API keys, provider accounts,
@@ -154,7 +158,7 @@ Software and permanently delete all copies in your possession or control.
       alone may be inadequate, and the Author is entitled to seek immediate
       injunctive or equitable relief in addition to all other remedies
       available under applicable law.
-   c) Survival: Sections 3, 4, 6, 8, 9, 10, 11, 12, and 13 survive any
+   c) Survival: Sections 3, 4, 6, 8, 9, 10, 11, and 12 survive any
       termination of this License.
 
 10. DISCLAIMER OF WARRANTIES

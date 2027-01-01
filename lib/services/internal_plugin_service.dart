@@ -6,7 +6,7 @@ import '../core/constants.dart';
 import '../models/internal_plugin.dart';
 import '../widgets/alpha_icons.dart';
 
-/// Registry and persistent state store for Alpha's internal plugins (`v1.3.0`).
+/// Registry and persistent state store for Alpha's internal plugins (`v1.3.1`).
 class InternalPluginService {
   static const String atlId = 'atl';
   static const String webSearchId = 'web_search';

@@ -1,8 +1,8 @@
-# Điều khoản sử dụng & bản quyền / Terms of Use — Alpha (`v1.3.0+5`)
+# Điều khoản sử dụng & bản quyền / Terms of Use — Alpha (`v1.3.1+6`)
 
 ## Tiếng Việt
 
-1. **Bản quyền & giấy phép Source-Available nghiêm khắc (`Version 1.1`):** Alpha công khai mã nguồn tại **`https://github.com/ngkyann/Alpha`** theo **Non-Commercial Research & Security Audit License v1.1** (`Copyright © 2026 ngkyann`). Mục đích là minh bạch hóa để cộng đồng tự kiểm chứng an toàn/bảo mật và học hỏi nghiên cứu cá nhân.
+1. **Bản quyền & giấy phép Source-Available nghiêm khắc (`Version 1.1`):** Alpha công khai mã nguồn tại **`https://github.com/ngkyann/Alpha`** theo **Non-Commercial Research & Security Audit License v1.1** (`Copyright © 2026-2027 ngkyann`). Mục đích là minh bạch hóa để cộng đồng tự kiểm chứng an toàn/bảo mật và học hỏi nghiên cứu cá nhân.
    - **Được phép:** xem mã, kiểm chứng bảo mật, học hỏi cá nhân, tự build bản gốc chưa chỉnh sửa dùng cá nhân, giữ bản fork riêng tư chỉ để kiểm toán hoặc gửi PR.
    - **Nghiêm cấm:** sử dụng thương mại, phân phối lại bản sao/bản chỉnh sửa, đăng tải lên kho ứng dụng hoặc trang tải bên thứ ba, tạo fork công khai/rebrand/sản phẩm cạnh tranh, sửa đổi/tắt cơ chế bảo mật rồi phát tán như bản chính thức, thu thập mã nguồn/tài liệu/asset để huấn luyện hoặc fine-tune mô hình AI/ML, hay xóa ghi công tác giả khi chưa có văn bản đồng ý từ `ngkyann`.
    - Xem toàn văn tại [LICENSE](../LICENSE).
@@ -14,7 +14,7 @@
 
 ## English
 
-1. **Strict Source-Available License (`Version 1.1`):** Alpha's source code is published at **`https://github.com/ngkyann/Alpha`** under the **Non-Commercial Research & Security Audit License v1.1** (`Copyright © 2026 ngkyann`). Source access exists strictly for transparency, security auditing, and personal learning/research.
+1. **Strict Source-Available License (`Version 1.1`):** Alpha's source code is published at **`https://github.com/ngkyann/Alpha`** under the **Non-Commercial Research & Security Audit License v1.1** (`Copyright © 2026-2027 ngkyann`). Source access exists strictly for transparency, security auditing, and personal learning/research.
    - **Permitted:** reading code, security auditing, personal study, running unmodified personal builds, and keeping strictly private forks solely for auditing or upstream PRs.
    - **Prohibited:** commercial use, redistributing unmodified or modified copies, uploading to third-party app stores or download mirrors, creating public forks/rebrands/competing products, tampering with security controls to publish unofficial builds, scraping source/docs/assets for AI/ML model training or fine-tuning, or removing attribution without prior written consent from `ngkyann`.
    - See the full text in [LICENSE](../LICENSE).

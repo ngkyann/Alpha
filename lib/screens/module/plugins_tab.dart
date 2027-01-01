@@ -11,7 +11,7 @@ import '../api_bridge_screen.dart';
 import '../chat/prompt_service.dart';
 import '../settings_screen.dart';
 
-/// Module → Plugins tab managing Alpha's internal orchestrator plugins (`v1.3.0`).
+/// Module → Plugins tab managing Alpha's internal orchestrator plugins (`v1.3.1`).
 class ModulePluginsTab extends StatefulWidget {
   final VoidCallback? onAtlUpdated;
   final VoidCallback? onPluginsChanged;
@@ -294,7 +294,7 @@ class _ModulePluginsTabState extends State<ModulePluginsTab>
                     border: Border.all(color: colors.outlineVariant),
                   ),
                   child: Text(
-                    _isVi ? 'Nội bộ • v1.3.0' : 'Internal • v1.3.0',
+                    _isVi ? 'Nội bộ • v1.3.1' : 'Internal • v1.3.1',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       fontWeight: FontWeight.w600,

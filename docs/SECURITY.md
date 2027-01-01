@@ -1,6 +1,6 @@
 # Chính sách bảo mật / Security Policy — Alpha
 
-## Các lớp bảo vệ tích hợp sẵn (`v1.3.0+5`)
+## Các lớp bảo vệ tích hợp sẵn (`v1.3.1+6`)
 
 1. **Kho khóa mã hóa (`flutter_secure_storage`):** API key pool và Bearer token của cổng API cục bộ được mã hóa qua Android Keystore (`minSdk = 24`, `AES-GCM`), iOS/macOS Keychain, Windows DPAPI và Linux `libsecret`. Dữ liệu plaintext cũ trong `SharedPreferences` tự động được di trú và xóa. *(Lưu ý: bản Web phụ thuộc Web Crypto + `localStorage` của trình duyệt; token cầu nối Web Bridge chỉ lưu trong phiên làm việc.)*
 2. **Lọc model 0-token, đua song song an toàn & che khóa bí mật:** Quét model chỉ gọi endpoint metadata (`GET /models`, 0 prompt ẩn tốn token). Đua song song (tối đa `3` route) chỉ áp dụng cho key Ngăn 1 (`isGeneralSlot`) ở chế độ `Auto` — **key Ngăn 2 (`paidOnly`) không bao giờ đua song song**. `AiErrorClassifier.redactSecrets` che khóa API (`AIza...`, `AQ....`, `sk-...`, `nvapi-...`, `gsk_...`, `xai-...`, `pplx-...`, `hf_...`, `gh*_...`, `alpha_...`), `Bearer ...` và tham số URL nhạy cảm trước khi lưu thẻ lỗi hoặc ghi log.
@@ -30,4 +30,4 @@
 - Trên Safari/Firefox, cầu nối Web `HTTPS → http://127.0.0.1` có thể bị chặn bởi Mixed Content — hãy dùng bản Desktop hoặc HTTPS reverse proxy nội bộ.
 
 ## Báo cáo lỗ hổng bảo mật
-Vui lòng báo cáo lỗ hổng một cách riêng tư và có trách nhiệm thông qua [https://github.com/ngkyann/Alpha](https://github.com/ngkyann/Alpha) trước khi công bố chi tiết khai thác rộng rãi.
+Vui lòng báo cáo lỗ hổng một cách riêng tư và có trách nhiệm thông qua [https://github.com/ngkyann/Alpha/security](https://github.com/ngkyann/Alpha/security) trước khi công bố chi tiết khai thác rộng rãi.

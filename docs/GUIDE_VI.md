@@ -1,6 +1,6 @@
-# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (`v1.3.0+5`)
+# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (`v1.3.1+6`)
 
-Tài liệu này hướng dẫn nhanh toàn bộ tính năng của **Alpha `v1.3.0+5`**: mở cold vào sảnh chính + cử chỉ vuốt 2 chiều, gợi ý sảnh ngẫu nhiên, API key & `Select Mode`, **`Lưu trữ` (`.alpha.zip` + `%`)**, **`Module` (`Skills` / `Plugins` / `Link`)**, **Bong bóng chat AI Zalo-style**, **giới hạn ngữ cảnh `1M`**, **`Personal Intelligence`**, **`Theme` 4 mùa** và **`Local API Gateway`**.
+Tài liệu này hướng dẫn nhanh toàn bộ tính năng của **Alpha `v1.3.1+6`**: mở cold vào sảnh chính + cử chỉ vuốt 2 chiều, **gom nhóm nhánh hội thoại**, **dán ảnh nhanh & tự nén văn bản dài thành tệp tạm**, gợi ý sảnh ngẫu nhiên, API key & `Select Mode`, **`Lưu trữ` (`.alpha.zip` + `%`)**, **`Module` (`Skills` / `Plugins` / `Link`)**, **Bong bóng chat AI Zalo-style**, **giới hạn ngữ cảnh `1M`**, **`Personal Intelligence`**, **`Theme` 4 mùa** và **`Local API Gateway`**.
 
 ---
 
@@ -32,7 +32,9 @@ Mở **`Thanh bên → Module`**:
 
 ## Phần 4: `Composer` nâng cao, `Điều chỉnh AI` & đặt lại tiêu đề hội thoại
 
-- **Menu `+` mở rộng:** **Chụp ảnh**, **Chọn ảnh từ thư viện**, **Tải tệp lên (`Ctrl + U`)**, **Thêm từ `Lưu trữ`** (tái sử dụng tệp gốc, không nhân đôi dung lượng), **Tham chiếu đoạn chat khác** (chỉ đọc, không sửa chat gốc) và **Chèn `Link` nhanh**.
+- **Menu `+` mở rộng:** **Dán từ bộ nhớ tạm**, **Chụp ảnh**, **Chọn ảnh từ thư viện**, **Tải tệp lên (`Ctrl + U`)**, **Thêm từ `Lưu trữ`** (tái sử dụng tệp gốc, không nhân đôi dung lượng), **Tham chiếu đoạn chat khác** (chỉ đọc, không sửa chat gốc) và **Chèn `Link` nhanh**.
+- **Dán ảnh & nén văn bản dài:** `Ctrl+V`/`Cmd+V` dán ảnh trực tiếp trên Windows/Android; chèn ảnh/GIF trực tiếp từ bàn phím mobile. Văn bản dán `>= 1500` ký tự hoặc `>= 30` dòng tự gom thành tệp `.txt` tạm.
+- **Gom nhóm nhánh hội thoại:** Trên thanh bên, các nhánh con cùng gốc hiển thị thành **1 dòng** kèm badge đếm `⑂` (bấm badge để bung/thu); trong chat có nút chuyển nhánh nhanh `1/2`.
 - **Xuất / nhập `.gguf` tùy chỉnh:** Chỉ hỗ trợ trên **Windows, Linux và macOS** (bị chặn trên mobile và Web). Trên Web, thẻ **`AI Local điều phối`** trong `Model Analytics` được ẩn hoàn toàn.
 - **Mở cold & cử chỉ vuốt:** Khi mở app mới luôn vào **sảnh chính**; kéo xuống ở sảnh để mở chat gần nhất, vuốt lên ở cuối cuộc trò chuyện để tạo chat mới về sảnh. Gợi ý sảnh được chọn ngẫu nhiên 3 mục mỗi lần từ kho cục bộ (`lobby_suggestions.json`).
 - **Tốc độ nhả chữ & giới hạn ngữ cảnh `1M`:** Trong **`Điều chỉnh AI`**, chọn `Slow (300)` / `Normal (600)` / `Fast (900)` kt/s; bật `Dev Mode` để kéo tốc độ `100–1000` kt/s và tùy chỉnh **Giới hạn ngữ cảnh tối đa `1M`** (`256K`, `512K`, `1M` hoặc nhập `k`/`m`).

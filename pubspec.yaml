@@ -2,7 +2,7 @@ name: alpha
 description: "Alpha - Multi-Platform BYOK & Local AI Assistant"
 publish_to: "none"
 
-version: 1.3.0+5
+version: 1.3.1+6
 
 environment:
   sdk: ">=3.12.0 <4.0.0"

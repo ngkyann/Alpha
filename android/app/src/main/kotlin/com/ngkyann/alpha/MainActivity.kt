@@ -1,11 +1,14 @@
 package com.ngkyann.alpha
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import java.io.ByteArrayOutputStream
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -16,7 +19,9 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val OVERLAY_CHANNEL = "alpha/overlay"
         private const val WAKE_CHANNEL = "alpha/wakeword"
+        private const val CLIPBOARD_CHANNEL = "alpha/clipboard"
         private const val REQ_RECORD_AUDIO = 4202
+        private const val MAX_CLIPBOARD_IMAGE_BYTES = 10 * 1024 * 1024
     }
 
     private var overlayChannel: MethodChannel? = null
@@ -129,6 +134,13 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CLIPBOARD_CHANNEL).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getClipboardImage" -> result.success(readClipboardImage())
+                else -> result.notImplemented()
+            }
+        }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WAKE_CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasMicPermission" -> {
@@ -228,6 +240,47 @@ class MainActivity : FlutterActivity() {
             cb.success("permanently_denied")
         } else {
             cb.success("denied")
+        }
+    }
+
+    private fun readClipboardImage(): Map<String, Any>? {
+        return try {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = clipboard.primaryClip ?: return null
+            if (clip.itemCount <= 0) return null
+            val uri = clip.getItemAt(0).uri ?: return null
+            val mime = contentResolver.getType(uri)?.lowercase() ?: return null
+            if (!mime.startsWith("image/")) return null
+
+            val input = contentResolver.openInputStream(uri) ?: return null
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            input.use { stream ->
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > MAX_CLIPBOARD_IMAGE_BYTES) return null
+                    out.write(buffer, 0, read)
+                }
+            }
+            val bytes = out.toByteArray()
+            if (bytes.isEmpty()) return null
+            val ext = when (mime) {
+                "image/jpeg", "image/jpg" -> "jpg"
+                "image/webp" -> "webp"
+                "image/gif" -> "gif"
+                "image/bmp" -> "bmp"
+                else -> "png"
+            }
+            mapOf(
+                "bytes" to bytes,
+                "name" to "paste_${System.currentTimeMillis()}.$ext",
+                "mimeType" to mime,
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 

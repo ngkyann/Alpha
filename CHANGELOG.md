@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.1] - 2027-01-01
+
+Cập nhật nhỏ (**v1.3.1+6**): gom nhóm nhánh hội thoại thành 1 dòng gọn gàng, dán ảnh nhanh từ clipboard/bàn phím mobile, tự nén văn bản dán dài thành tệp tạm `.txt`, và cấu hình URL mặc định tải `Monitor.gguf` cho CI native.
+
+### Tính năng & cải tiến mới
+- **Gom nhóm nhánh hội thoại:** Ở thanh bên, các nhánh con cùng gốc được gom thành **1 dòng duy nhất** kèm badge đếm (nhấn badge để bung/thu danh sách nhánh con; tự bung khi tìm kiếm khớp nhánh con) và thêm nút chuyển nhánh nhanh (`1/2`) ngay trong khung chat.
+- **Dán ảnh nhanh & tự nén văn bản dài thành tệp tạm:** Hỗ trợ `Ctrl+V` / `Cmd+V` dán ảnh trực tiếp trên Windows/Android (`alpha/clipboard` — ưu tiên PNG, fallback `CF_DIB → BMP` ≤ 10 MB), chèn ảnh/GIF trực tiếp từ bàn phím mobile (`ContentInsertionConfiguration`), nút `Dán từ bộ nhớ tạm` trong menu `+`, và tự động gom văn bản dán dài (`>= 1500` ký tự hoặc `>= 30` dòng) thành tệp `.txt` tạm gọn gàng.
+- **CI native tự động kèm AI Local (`Monitor.gguf`):** Đặt fallback mặc định `LOCAL_AI_MODEL_URL` về bản Release `model` trên GitHub cho `build-android`, `build-windows`, `build-linux` (Web vẫn chặn cứng `0` file `.gguf`).
+
+---
+
 ## [1.3.0] - 2027-01-01
 
 Nâng cấp trải nghiệm mở ứng dụng, cử chỉ vuốt 2 chiều, gợi ý sảnh động, bong bóng chat AI Zalo-style trên OS overlay, UI `Cổng API cục bộ` gọn gàng, nguyên tắc **`word-less`**, `%` ở Lưu trữ và giới hạn ngữ cảnh **`1M`**.

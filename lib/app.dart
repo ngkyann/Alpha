@@ -119,58 +119,64 @@ class _AlphaState extends State<Alpha> {
     final localeManager = LocaleManager();
     return ValueListenableBuilder<AppThemeMode>(
       valueListenable: themeManager.themeMode,
-      builder: (context, mode, _) => ValueListenableBuilder<double>(
-        valueListenable: themeManager.fontScale,
-        builder: (context, scale, _) => ValueListenableBuilder<Locale>(
-          valueListenable: localeManager.locale,
-          builder: (context, locale, _) => MaterialApp(
-            navigatorKey: _navigatorKey,
-            title: AppConstants.appName,
-            debugShowCheckedModeBanner: false,
-            themeMode: themeManager.getMaterialThemeMode(mode),
-            theme: mode == AppThemeMode.gray
-                ? themeManager.grayTheme
-                : mode == AppThemeMode.seasonal
-                ? themeManager.getTheme(AppThemeMode.seasonal)
-                : themeManager.lightTheme,
-            darkTheme: mode == AppThemeMode.gray
-                ? themeManager.grayTheme
-                : mode == AppThemeMode.seasonal
-                ? themeManager.getTheme(AppThemeMode.seasonal)
-                : themeManager.darkTheme,
-            themeAnimationDuration: const Duration(milliseconds: 350),
-            themeAnimationCurve: Curves.easeInOut,
-            locale: locale,
-            supportedLocales: AppLocalizations.supportedLocales,
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            builder: (context, child) {
-              if (child == null) return const SizedBox.shrink();
-              final media = MediaQuery.of(context);
-              return MediaQuery(
-                data: media.copyWith(
-                  textScaler: TextScaler.linear(scale),
-                ),
-                child: Stack(
-                  children: [
-                    SeasonalAmbientOverlay(child: child),
-                    Positioned.fill(
-                      child: Overlay(
-                        initialEntries: [
-                          OverlayEntry(
-                            builder: (_) => FloatingChatBubble(
-                              controller: FloatingBubbleController.instance,
-                            ),
-                          ),
-                        ],
-                      ),
+      builder: (context, savedMode, _) => ValueListenableBuilder<AppThemeMode?>(
+        valueListenable: themeManager.previewThemeMode,
+        builder: (context, previewMode, _) {
+          final mode = previewMode ?? savedMode;
+          return ValueListenableBuilder<double>(
+            valueListenable: themeManager.fontScale,
+            builder: (context, scale, _) => ValueListenableBuilder<Locale>(
+              valueListenable: localeManager.locale,
+              builder: (context, locale, _) => MaterialApp(
+                navigatorKey: _navigatorKey,
+                title: AppConstants.appName,
+                debugShowCheckedModeBanner: false,
+                themeMode: themeManager.getMaterialThemeMode(mode),
+                theme: mode == AppThemeMode.gray
+                    ? themeManager.grayTheme
+                    : mode == AppThemeMode.seasonal
+                    ? themeManager.getTheme(AppThemeMode.seasonal)
+                    : themeManager.lightTheme,
+                darkTheme: mode == AppThemeMode.gray
+                    ? themeManager.grayTheme
+                    : mode == AppThemeMode.seasonal
+                    ? themeManager.getTheme(AppThemeMode.seasonal)
+                    : themeManager.darkTheme,
+                themeAnimationDuration: const Duration(milliseconds: 350),
+                themeAnimationCurve: Curves.easeInOut,
+                locale: locale,
+                supportedLocales: AppLocalizations.supportedLocales,
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                builder: (context, child) {
+                  if (child == null) return const SizedBox.shrink();
+                  final media = MediaQuery.of(context);
+                  return MediaQuery(
+                    data: media.copyWith(
+                      textScaler: TextScaler.linear(scale),
                     ),
-                  ],
-                ),
-              );
-            },
-            home: widget.home ?? const ChatScreen(),
-          ),
-        ),
+                    child: Stack(
+                      children: [
+                        SeasonalAmbientOverlay(child: child),
+                        Positioned.fill(
+                          child: Overlay(
+                            initialEntries: [
+                              OverlayEntry(
+                                builder: (_) => FloatingChatBubble(
+                                  controller: FloatingBubbleController.instance,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+                home: widget.home ?? const ChatScreen(),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

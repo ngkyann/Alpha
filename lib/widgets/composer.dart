@@ -18,6 +18,7 @@ import '../services/custom_shortcuts_service.dart';
 import 'alpha_icons.dart';
 import 'alpha_motion.dart';
 import 'alpha_signature_icons.dart';
+import 'animated_send_button.dart';
 import 'attachment_preview.dart';
 import 'composer_reference_pickers.dart';
 import 'seasonal_ambient_overlay.dart';
@@ -110,6 +111,8 @@ class Composer extends StatefulWidget {
 }
 
 class ComposerState extends State<Composer> {
+  static final RegExp _whitespaceRegex = RegExp(r'\s');
+
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   final _imagePicker = ImagePicker();
@@ -121,6 +124,8 @@ class ComposerState extends State<Composer> {
   bool _handlingPaste = false;
   String _lastText = '';
   bool _lastCanSubmit = false;
+  int _typingRevision = 0;
+  int _launchRevision = 0;
   _TriggerKind? _lastTriggerKind;
   String? _lastTriggerQuery;
 
@@ -395,6 +400,9 @@ class ComposerState extends State<Composer> {
         canSubmit != _lastCanSubmit ||
         trigger?.kind != _lastTriggerKind ||
         trigger?.query != _lastTriggerQuery;
+    if (!_suppressDraftNotify && text != _lastText && text.trim().isNotEmpty) {
+      _typingRevision++;
+    }
     _lastText = text;
     _lastCanSubmit = canSubmit;
     _lastTriggerKind = trigger?.kind;
@@ -459,10 +467,10 @@ class ComposerState extends State<Composer> {
     if (slashIdx >= 0) {
       final validBoundary =
           slashIdx == 0 ||
-          RegExp(r'\s').hasMatch(beforeCursor[slashIdx - 1]);
+          _whitespaceRegex.hasMatch(beforeCursor[slashIdx - 1]);
       if (validBoundary) {
         final slice = beforeCursor.substring(slashIdx + 1);
-        if (!slice.contains(RegExp(r'\s'))) {
+        if (!slice.contains(_whitespaceRegex)) {
           return _ActiveTrigger(
             kind: _TriggerKind.slashShortcut,
             startOffset: slashIdx,
@@ -833,6 +841,7 @@ class ComposerState extends State<Composer> {
     );
 
     _controller.clear();
+    _launchRevision++;
     SeasonalEffectsController.instance.triggerComposerMelt();
     setState(() {
       _selectedFiles.clear();
@@ -952,6 +961,9 @@ class ComposerState extends State<Composer> {
     final isDark = theme.brightness == Brightness.dark;
     final accentColor = widget.isTemporaryChat ? tempAmber : colors.primary;
 
+    final visualStyle = ThemeVisualStyle.forMode(
+      ThemeManager().effectiveThemeMode,
+    );
     return SafeArea(
       top: false,
       child: Padding(
@@ -1024,12 +1036,18 @@ class ComposerState extends State<Composer> {
                   ),
                   const SizedBox(height: 8),
                 ],
-                ValueListenableBuilder<bool>(
-                  valueListenable: ThemeManager().seasonalEffectsEnabled,
-                  builder: (_, effectsOn, _) {
+                ListenableBuilder(
+                  listenable: Listenable.merge([
+                    ThemeManager().seasonalEffectsEnabled,
+                    ThemeManager().themeMode,
+                    ThemeManager().previewThemeMode,
+                  ]),
+                  builder: (_, _) {
+                    final tm = ThemeManager();
                     final isWinterFrost =
-                        effectsOn &&
-                        ThemeManager().activeSeason() == AppSeason.winter;
+                        tm.seasonalEffectsEnabled.value &&
+                        tm.effectiveThemeMode == AppThemeMode.seasonal &&
+                        tm.activeSeason() == AppSeason.winter;
                     if (!isWinterFrost) return const SizedBox.shrink();
                     return ValueListenableBuilder<double>(
                       valueListenable:
@@ -1055,8 +1073,10 @@ class ComposerState extends State<Composer> {
                     );
                   },
                 ),
-                Container(
+                AnimatedContainer(
                   key: const ValueKey('composer-container'),
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
                   padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
                   decoration: BoxDecoration(
                     color: widget.isTemporaryChat
@@ -1065,25 +1085,35 @@ class ComposerState extends State<Composer> {
                             colors.surface,
                           )
                         : colors.surface,
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(
+                      (visualStyle.inputRadius + 2).clamp(4.0, 24.0),
+                    ),
                     border: Border.all(
                       color: widget.isTemporaryChat
                           ? tempAmber.withValues(
-                              alpha: _focusNode.hasFocus ? 0.9 : 0.6,
+                              alpha: _focusNode.hasFocus ? 0.92 : 0.6,
                             )
-                          : (_focusNode.hasFocus
-                                ? colors.primary.withValues(alpha: 0.75)
+                          : (_focusNode.hasFocus || _canSubmit
+                                ? colors.primary.withValues(
+                                    alpha: _canSubmit ? 0.9 : 0.72,
+                                  )
                                 : colors.outlineVariant),
-                      width: widget.isTemporaryChat ? 1.4 : 1.0,
+                      width: widget.isTemporaryChat
+                          ? 1.4
+                          : visualStyle.borderWidth,
                     ),
                     boxShadow: [
                       BoxShadow(
                         color: widget.isTemporaryChat
-                            ? tempAmber.withValues(alpha: isDark ? 0.16 : 0.1)
-                            : Colors.black.withValues(
-                                alpha: isDark ? 0.12 : 0.045,
-                              ),
-                        blurRadius: 18,
+                            ? tempAmber.withValues(alpha: isDark ? 0.18 : 0.11)
+                            : (_focusNode.hasFocus || _canSubmit
+                                  ? colors.primary.withValues(
+                                      alpha: isDark ? 0.16 : 0.09,
+                                    )
+                                  : Colors.black.withValues(
+                                      alpha: isDark ? 0.12 : 0.045,
+                                    )),
+                        blurRadius: _focusNode.hasFocus || _canSubmit ? 22 : 18,
                         offset: const Offset(0, 5),
                       ),
                     ],
@@ -1165,7 +1195,7 @@ class ComposerState extends State<Composer> {
                               decoration: InputDecoration(
                                 hintText: widget.isTemporaryChat
                                     ? _localized(
-                                        'Nhắn tin tạm thời cho Alpha...',
+                                        'Nhắn tin tạm thời...',
                                         'Message Alpha temporarily...',
                                       )
                                     : l10n.messagePlaceholder,
@@ -1183,32 +1213,25 @@ class ComposerState extends State<Composer> {
                         ),
                         const SizedBox(width: 4),
                         Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: IconButton.filled(
+                          padding: const EdgeInsets.only(bottom: 1),
+                          child: AnimatedSendButton(
                             key: const ValueKey('composer-send-btn'),
+                            canSubmit: _canSubmit,
+                            isGenerating: widget.isGenerating,
+                            isFocused: _focusNode.hasFocus,
+                            accentColor: accentColor,
+                            foregroundColor: widget.isTemporaryChat
+                                ? Colors.white
+                                : colors.onPrimary,
                             tooltip: widget.isGenerating
                                 ? l10n.stopGeneration
                                 : l10n.send,
+                            typingRevision: _typingRevision,
+                            launchRevision: _launchRevision,
+                            borderRadius: visualStyle.buttonRadius,
                             onPressed: widget.isGenerating
                                 ? widget.onStop
                                 : (_canSubmit ? _submit : null),
-                            icon: widget.isGenerating
-                                ? const AlphaSignatureIcon.stop(size: 20)
-                                : const AlphaSignatureIcon.send(size: 21),
-                            style: IconButton.styleFrom(
-                              backgroundColor: widget.isGenerating
-                                  ? colors.error
-                                  : accentColor,
-                              foregroundColor: widget.isGenerating
-                                  ? colors.onError
-                                  : (widget.isTemporaryChat
-                                        ? Colors.white
-                                        : colors.onPrimary),
-                              disabledBackgroundColor:
-                                  colors.surfaceContainerHighest,
-                              disabledForegroundColor: colors.onSurfaceVariant,
-                              fixedSize: const Size(42, 42),
-                            ),
                           ),
                         ),
                       ],

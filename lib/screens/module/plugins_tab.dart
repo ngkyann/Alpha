@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_version.dart';
 import '../../models/internal_plugin.dart';
 import '../../services/atl_service.dart';
 import '../../services/internal_plugin_service.dart';
@@ -11,7 +12,7 @@ import '../api_bridge_screen.dart';
 import '../chat/prompt_service.dart';
 import '../settings_screen.dart';
 
-/// Module → Plugins tab managing Alpha's internal orchestrator plugins (`v1.3.1`).
+/// Module → Plugins tab managing Alpha's internal orchestrator plugins (`v2.0.0`).
 class ModulePluginsTab extends StatefulWidget {
   final VoidCallback? onAtlUpdated;
   final VoidCallback? onPluginsChanged;
@@ -107,7 +108,7 @@ class _ModulePluginsTabState extends State<ModulePluginsTab>
         final perm = await WakeWordService.requestMicPermission();
         if (perm == MicPermissionResult.denied ||
             perm == MicPermissionResult.permanentlyDenied) {
-          if (perm == MicPermissionResult.denied) {
+          if (perm == MicPermissionResult.permanentlyDenied) {
             await WakeWordService.openMicPermissionSettings();
           }
           if (mounted) {
@@ -294,7 +295,9 @@ class _ModulePluginsTabState extends State<ModulePluginsTab>
                     border: Border.all(color: colors.outlineVariant),
                   ),
                   child: Text(
-                    _isVi ? 'Nội bộ • v1.3.1' : 'Internal • v1.3.1',
+                    _isVi
+                        ? 'Nội bộ • v${AppVersion.version}'
+                        : 'Internal • v${AppVersion.version}',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       fontWeight: FontWeight.w600,

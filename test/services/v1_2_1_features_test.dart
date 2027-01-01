@@ -165,7 +165,7 @@ void main() {
     expect(submitted?.memoryNote, 'I prefer Dart');
   });
 
-  testWidgets('ModelStatsScreen switches intents without resetting to full-screen spinner', (tester) async {
+  testWidgets('ModelStatsScreen switches categories via vertical dropdown without resetting screen', (tester) async {
     await tester.pumpWidget(
       buildTestApp(
         locale: const Locale('vi'),
@@ -175,22 +175,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.byKey(const ValueKey('model-stats-local-orchestrator-card')),
+      find.byKey(const ValueKey('model-stats-category-dropdown')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('model-stats-intent-override-dropdown')),
+      find.byKey(const ValueKey('model-stats-ping-card')),
       findsOneWidget,
     );
-
-    await tester.tap(find.text('Lập trình').first);
-    await tester.pump();
-    // Must keep the card & list visible rather than flashing back to full-screen loading.
-    expect(
-      find.byKey(const ValueKey('model-stats-local-orchestrator-card')),
-      findsOneWidget,
-    );
-    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 

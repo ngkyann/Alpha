@@ -4,6 +4,7 @@ import '../models/personal_profile.dart';
 import '../services/personal_profile_service.dart';
 import '../services/settings_service.dart';
 import 'alpha_icons.dart';
+import 'animated_nav_icons.dart';
 
 /// Privacy-first `Personal Intelligence` & editable `Memory Summary` card
 /// embedded inside `Settings → AI & Memory`.
@@ -127,18 +128,13 @@ class _PersonalProfileCardState extends State<PersonalProfileCard> {
                     ),
                   ),
                 ),
-                IconButton(
+                AnimatedRefreshButton(
                   key: const ValueKey('personal-profile-refresh-btn'),
                   tooltip: isVi ? 'Cập nhật' : 'Refresh',
                   visualDensity: VisualDensity.compact,
+                  spinning: _refreshing,
+                  size: 18,
                   onPressed: _refreshing ? null : _refresh,
-                  icon: _refreshing
-                      ? const SizedBox(
-                          width: 15,
-                          height: 15,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const AlphaIcon(AlphaIcons.refresh, size: 18),
                 ),
                 IconButton(
                   key: const ValueKey('personal-profile-add-btn'),

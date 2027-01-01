@@ -16,6 +16,7 @@ import 'skill_service.dart';
 class Orchestrator {
   final LocalAiService _localAi;
   final AtlService _atlService;
+  final bool _ownsAtlService;
   final ModelStatsService _statsService;
   final SkillService _skillService;
   final MemoryService _memoryService;
@@ -27,9 +28,17 @@ class Orchestrator {
     SkillService? skillService,
     MemoryService? memoryService,
   }) : _atlService = atlService ?? AtlService(),
+       _ownsAtlService = atlService == null,
        _statsService = statsService ?? ModelStatsService(),
        _skillService = skillService ?? SkillService(),
        _memoryService = memoryService ?? MemoryService();
+
+  /// Releases resources owned by this orchestrator (e.g. default [AtlService]).
+  void dispose() {
+    if (_ownsAtlService) {
+      _atlService.dispose();
+    }
+  }
 
   /// Runs end-to-end orchestration for a prompt:
   /// 1. Captures explicit memories & recalls relevant memory context

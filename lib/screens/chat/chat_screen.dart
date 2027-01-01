@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/app_dependencies.dart';
 import '../../core/constants.dart';
+import '../../core/locale_manager.dart';
 import '../../core/responsive.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/ai_generation_config.dart';
@@ -51,6 +52,7 @@ import '../../widgets/alpha_motion.dart';
 import '../../widgets/alpha_signature_icons.dart';
 import '../../widgets/ambient_logo_glow.dart';
 import '../../widgets/animated_hourglass_icon.dart';
+import '../../widgets/animated_new_chat_button.dart';
 import '../../widgets/api_key_dialogs.dart';
 import '../../widgets/api_key_manager_dialog.dart';
 import '../../widgets/composer.dart';
@@ -2191,8 +2193,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         : ApiKeyPoolService.hasAutoEligibleApiKey(_accounts);
 
     if (!hasKey) {
+      final isVi = LocaleManager().locale.value.languageCode == 'vi';
       await WakeWordService.pushOverlayReply(
-        text: 'Thiếu API key hợp lệ. Mở Alpha để cấu hình.',
+        text: isVi
+            ? 'Thiếu API key hợp lệ. Mở Alpha để cấu hình.'
+            : 'Missing valid API key. Open Alpha to configure.',
         isDone: true,
         isError: true,
       );
@@ -2238,10 +2243,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               }
             },
             onError: (Object err) {
+              final isVi = LocaleManager().locale.value.languageCode == 'vi';
               final safeErr = AiErrorClassifier.redactSecrets(err.toString());
               unawaited(
                 WakeWordService.pushOverlayReply(
-                  text: 'Lỗi: $safeErr',
+                  text: isVi ? 'Lỗi: $safeErr' : 'Error: $safeErr',
                   isDone: true,
                   isError: true,
                 ),
@@ -3231,7 +3237,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             systemPromptOverride.trim().isNotEmpty)
           systemPromptOverride.trim(),
         if (catalogSummary.isNotEmpty)
-          'DANH MỤC SKILLS ĐANG BẬT (PROGRESSIVE DISCLOSURE):\n$catalogSummary',
+          'ACTIVE SKILLS CATALOG (PROGRESSIVE DISCLOSURE):\n$catalogSummary',
         if (toolInstruction.isNotEmpty) toolInstruction,
       ].join('\n\n');
 
@@ -3747,15 +3753,37 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final chatBody = Column(
       children: [
         AlphaExpand(
-          child: isTempLobby
-              ? const SizedBox(width: double.infinity, height: 0)
-              : TemporaryChatBanner(
-                  conversation: activeConv,
-                  isPending: _pendingTemporaryChat && activeConv == null,
-                  now: _tempClockNow,
-                  onExtendOneDay: _extendCurrentTemporaryChat,
-                  onConvertPermanent: _convertCurrentTemporaryToPermanent,
-                ),
+          child: AnimatedSwitcher(
+            duration: AlphaMotion.effective(context, AlphaMotion.normal),
+            switchInCurve: AlphaMotion.easeOut,
+            switchOutCurve: AlphaMotion.easeIn,
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, -0.22),
+                  end: Offset.zero,
+                ).animate(anim),
+                child: child,
+              ),
+            ),
+            child: isTempLobby
+                ? const SizedBox(
+                    key: ValueKey('temp-banner-empty'),
+                    width: double.infinity,
+                    height: 0,
+                  )
+                : KeyedSubtree(
+                    key: const ValueKey('temp-banner-active'),
+                    child: TemporaryChatBanner(
+                      conversation: activeConv,
+                      isPending: _pendingTemporaryChat && activeConv == null,
+                      now: _tempClockNow,
+                      onExtendOneDay: _extendCurrentTemporaryChat,
+                      onConvertPermanent: _convertCurrentTemporaryToPermanent,
+                    ),
+                  ),
+          ),
         ),
         if (showTopStrip)
           Container(
@@ -4002,6 +4030,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                 ),
                               )
                             : ChatMessageList(
+                                conversationKey: activeConv?.id,
                                 greetingTitle: _resolveGreetingTitle(context),
                                 lobbySuggestions: _lobbySuggestions,
                                 onPullDownOpenLatest:
@@ -4204,51 +4233,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               ),
             ),
           if (!isCompactPhone)
-            Material(
-              color: Theme.of(context)
-                  .colorScheme
-                  .surfaceContainerHighest
-                  .withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(18),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: const ValueKey('topbar-api-key-manager-btn'),
-                onTap: _openApiKeyManager,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AlphaSignatureIcon.freeKey(
-                        size: 16,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 220),
-                        child: Text(
-                          _accounts.isEmpty
-                              ? (isVi ? 'Quản lý API Key' : 'API Key Manager')
-                              : '${isVi ? "Quản lý API Key" : "API Key Manager"} (${_enabledAccounts.length}/${_accounts.length})',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      AlphaIcon(
-                        AlphaIcons.chevronDown,
-                        size: 16,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            ApiKeyManagerButton(
+              enabledCount: _enabledAccounts.length,
+              totalCount: _accounts.length,
+              onTap: _openApiKeyManager,
             ),
         ],
       ),
@@ -4289,49 +4277,52 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   onTap: _sending
                       ? null
                       : () => _startNewChat(temporary: !isTempModeActive),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: (!isCompactPhone && isTempModeActive)
-                          ? 10
-                          : 8,
-                      vertical: 7,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AnimatedHourglassIcon(
-                          active: isTempModeActive,
-                          size: 19,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          activeColor: tempAmber,
-                        ),
-                        if (!isCompactPhone && isTempModeActive) ...[
-                          const SizedBox(width: 6),
-                          Text(
-                            isVi ? 'Tạm thời' : 'Temp',
-                            style: Theme.of(context).textTheme.labelMedium
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? const Color(0xFFFBBF24)
-                                      : const Color(0xFF92400E),
-                                ),
+                  child: AnimatedSize(
+                    duration: AlphaMotion.effective(context, AlphaMotion.fast),
+                    curve: AlphaMotion.easeOut,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: (!isCompactPhone && isTempModeActive)
+                            ? 10
+                            : 8,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedHourglassIcon(
+                            active: isTempModeActive,
+                            size: 19,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            activeColor: tempAmber,
                           ),
+                          if (!isCompactPhone && isTempModeActive) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              isVi ? 'Tạm thời' : 'Temp',
+                              style: Theme.of(context).textTheme.labelMedium
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? const Color(0xFFFBBF24)
+                                        : const Color(0xFF92400E),
+                                  ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        IconButton(
-          tooltip: l10n.createNewConversation,
-          icon: AlphaSignatureIcon.newChat(
-            size: 20,
-            color: Theme.of(context).colorScheme.primary,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: AnimatedNewChatButton.icon(
+            tooltip: l10n.createNewConversation,
+            onPressed: _sending ? null : _startNewChat,
           ),
-          onPressed: _sending ? null : _startNewChat,
         ),
         PopupMenuButton<String>(
           key: const ValueKey('chat-more-menu'),
@@ -4603,9 +4594,39 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         child: AnimatedSwitcher(
                           duration: AlphaMotion.effective(
                             context,
-                            AlphaMotion.normal,
+                            AlphaMotion.page,
                           ),
                           switchInCurve: AlphaMotion.easeOut,
+                          switchOutCurve: AlphaMotion.easeIn,
+                          layoutBuilder: (currentChild, previousChildren) =>
+                              Stack(
+                                fit: StackFit.expand,
+                                children: [...previousChildren, ?currentChild],
+                              ),
+                          transitionBuilder: (child, animation) {
+                            final curved = CurvedAnimation(
+                              parent: animation,
+                              curve: AlphaMotion.easeOut,
+                              reverseCurve: AlphaMotion.easeIn,
+                            );
+                            final isEnteringChat =
+                                _workspaceSection == WorkspaceSection.chat;
+                            return ClipRect(
+                              child: SlideTransition(
+                                position: Tween<Offset>(
+                                  begin: Offset(
+                                    isEnteringChat ? -0.05 : 0.06,
+                                    0.0,
+                                  ),
+                                  end: Offset.zero,
+                                ).animate(curved),
+                                child: FadeTransition(
+                                  opacity: curved,
+                                  child: child,
+                                ),
+                              ),
+                            );
+                          },
                           child: switch (_workspaceSection) {
                             WorkspaceSection.storage => StorageScreen(
                               key: const ValueKey('ws-storage'),

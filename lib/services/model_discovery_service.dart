@@ -13,6 +13,21 @@ enum ModelCategory { textOut, image, video, audio, embedding, other }
 
 enum ModelStatus { available, unavailable, notTested }
 
+/// Detailed outcome of a lightweight 1-token model availability probe.
+class ModelProbeResult {
+  final ModelStatus status;
+  final int? statusCode;
+  final int latencyMs;
+  final String? errorMessage;
+
+  const ModelProbeResult({
+    required this.status,
+    this.statusCode,
+    required this.latencyMs,
+    this.errorMessage,
+  });
+}
+
 enum ModelVerificationSource {
   metadata,
   runtimeVerified,
@@ -405,14 +420,26 @@ class ModelDiscoveryService {
     ApiKeyAccount account,
     String modelName,
   ) async {
+    final result = await probeModelDetailed(account, modelName);
+    return result.status;
+  }
+
+  /// Sends a lightweight 1-token probe and preserves exact HTTP status codes,
+  /// latency, and redacted error reasons for Model Analytics feedback.
+  Future<ModelProbeResult> probeModelDetailed(
+    ApiKeyAccount account,
+    String modelName,
+  ) async {
     final client = _injectedHttpClient ?? http.Client();
     final ownsClient = _injectedHttpClient == null;
+    final sw = Stopwatch()..start();
     try {
+      http.Response response;
       if (account.preset.protocol == AiProtocol.geminiNative) {
         final uri = Uri.parse(
           '${account.effectiveBaseUrl}/models/$modelName:generateContent',
         );
-        final response = await client
+        response = await client
             .post(
               uri,
               headers: {
@@ -432,47 +459,102 @@ class ModelDiscoveryService {
               }),
             )
             .timeout(AiConstants.modelTestRequestTimeout);
-
-        final status = _statusFromProbeResponse(response.statusCode);
-        await recordRuntimeStatus(account, modelName, status);
-        return status;
+      } else {
+        final lowerModel = modelName.toLowerCase();
+        final usesCompletionTokens = RegExp(
+          r'(?:^|[/_:-])(o1|o3|o4|gpt-5)(?:$|[._:/-])',
+        ).hasMatch(lowerModel);
+        final uri = Uri.parse('${account.effectiveBaseUrl}/chat/completions');
+        response = await client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                ...account.preset.buildHeaders(apiKey: account.apiKey),
+              },
+              body: jsonEncode({
+                'model': modelName,
+                'messages': [
+                  {'role': 'user', 'content': 'OK'},
+                ],
+                if (usesCompletionTokens)
+                  'max_completion_tokens': 16
+                else
+                  'max_tokens': 1,
+              }),
+            )
+            .timeout(AiConstants.modelTestRequestTimeout);
       }
 
-      final lowerModel = modelName.toLowerCase();
-      final usesCompletionTokens = RegExp(
-        r'(?:^|[/_:-])(o1|o3|o4|gpt-5)(?:$|[._:/-])',
-      ).hasMatch(lowerModel);
-      final uri = Uri.parse('${account.effectiveBaseUrl}/chat/completions');
-      final response = await client
-          .post(
-            uri,
-            headers: {
-              'Content-Type': 'application/json',
-              ...account.preset.buildHeaders(apiKey: account.apiKey),
-            },
-            body: jsonEncode({
-              'model': modelName,
-              'messages': [
-                {'role': 'user', 'content': 'OK'},
-              ],
-              if (usesCompletionTokens)
-                'max_completion_tokens': 16
-              else
-                'max_tokens': 1,
-            }),
-          )
-          .timeout(AiConstants.modelTestRequestTimeout);
-
+      sw.stop();
       final status = _statusFromProbeResponse(response.statusCode);
       await recordRuntimeStatus(account, modelName, status);
-      return status;
+      final ok = status == ModelStatus.available;
+      String? errorMessage;
+      if (!ok) {
+        errorMessage = _extractShortProbeError(response.statusCode, response.body);
+      }
+      return ModelProbeResult(
+        status: status,
+        statusCode: response.statusCode,
+        latencyMs: sw.elapsedMilliseconds,
+        errorMessage: errorMessage,
+      );
     } on TimeoutException {
-      return ModelStatus.notTested;
-    } catch (_) {
-      return ModelStatus.notTested;
+      sw.stop();
+      return ModelProbeResult(
+        status: ModelStatus.notTested,
+        latencyMs: sw.elapsedMilliseconds,
+        errorMessage: 'Timeout',
+      );
+    } catch (e) {
+      sw.stop();
+      final safe = AiErrorClassifier.redactSecrets(e.toString());
+      final compact = safe.length > 90 ? '${safe.substring(0, 90)}...' : safe;
+      return ModelProbeResult(
+        status: ModelStatus.notTested,
+        latencyMs: sw.elapsedMilliseconds,
+        errorMessage: compact.isEmpty ? 'Network error' : compact,
+      );
     } finally {
       if (ownsClient) client.close();
     }
+  }
+
+  String _extractShortProbeError(int statusCode, String body) {
+    final trimmed = body.trim();
+    if (trimmed.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) {
+          final err = decoded['error'];
+          String? msg;
+          if (err is Map && err['message'] is String) {
+            msg = err['message'] as String;
+          } else if (err is String) {
+            msg = err;
+          } else if (decoded['message'] is String) {
+            msg = decoded['message'] as String;
+          }
+          if (msg != null && msg.trim().isNotEmpty) {
+            final safe = AiErrorClassifier.redactSecrets(
+              msg.replaceAll(RegExp(r'\s+'), ' ').trim(),
+            );
+            final shortMsg = safe.length > 72 ? '${safe.substring(0, 72)}...' : safe;
+            return 'HTTP $statusCode • $shortMsg';
+          }
+        }
+      } catch (_) {}
+    }
+    return switch (statusCode) {
+      400 => 'HTTP 400 • Bad request',
+      401 => 'HTTP 401 • Invalid API key',
+      403 => 'HTTP 403 • Forbidden',
+      404 => 'HTTP 404 • Not found',
+      429 => 'HTTP 429 • Rate limit',
+      >= 500 => 'HTTP $statusCode • Server error',
+      _ => 'HTTP $statusCode',
+    };
   }
 
   ModelStatus _statusFromProbeResponse(int statusCode) {

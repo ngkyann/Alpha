@@ -1118,7 +1118,7 @@ abstract class AppLocalizations {
   /// No description provided for @apiKeysAndProviders.
   ///
   /// In en, this message translates to:
-  /// **'Providers & API Keys'**
+  /// **'API Keys'**
   String get apiKeysAndProviders;
 
   /// No description provided for @addApiKey.

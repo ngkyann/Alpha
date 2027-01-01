@@ -27,8 +27,8 @@ abstract final class AppPolicies {
               : 'Source-Available license for security audit & learning; commercial use prohibited.',
         AppPolicyDocument.security =>
           isVi
-              ? 'Phân tách 2 ngăn key, Allowlist Gateway không wildcard và chống ZIP bomb.'
-              : 'Two-slot key isolation, strict Gateway origin allowlist, and ZIP-bomb guards.',
+              ? 'Phân tách API Key / API Key Paid, Allowlist Gateway không wildcard và chống ZIP bomb.'
+              : 'API Key / API Key Paid isolation, strict Gateway origin allowlist, and ZIP-bomb guards.',
       };
 
   static String content(AppPolicyDocument doc, {required bool isVi}) {
@@ -45,7 +45,7 @@ Toàn bộ API key, lịch sử hội thoại SQLite, các nhánh rẽ hội tho
 Alpha hoạt động như một phần mềm khách độc lập. Nhà phát triển **không** vận hành máy chủ trung gian, không ghi nhật ký nội dung trò chuyện, không chèn SDK theo dõi quảng cáo, không thu thập dữ liệu sử dụng và không tiếp cận hay sao lưu API key của bạn ra bên ngoài thiết bị.
 
 ### 3. Truyền dữ liệu trực tiếp tới nhà cung cấp AI
-Khi bạn gửi tin nhắn, đính kèm tài liệu hoặc làm mới danh sách model qua chuẩn `GET /models`, ứng dụng thiết lập kết nối trực tiếp tới máy chủ chính thức của nhà cung cấp do bạn tự cấu hình (Google Gemini, OpenAI, OpenRouter, NVIDIA NIM, Groq, DeepSeek, Anthropic, Cerebras...) hoặc máy chủ Ollama / Local do bạn tự chạy. Ở chế độ `Auto` với key Ngăn 1 (Free/General), tối đa `3` route có thể chạy đua song song để rút ngắn thời gian phản hồi đầu tiên; **key Ngăn 2 (Paid-Only) không bao giờ đua song song**.
+Khi bạn gửi tin nhắn, đính kèm tài liệu hoặc làm mới danh sách model qua chuẩn `GET /models`, ứng dụng thiết lập kết nối trực tiếp tới máy chủ chính thức của nhà cung cấp do bạn tự cấu hình (Google Gemini, OpenAI, OpenRouter, NVIDIA NIM, Groq, DeepSeek, Anthropic, Cerebras...) hoặc máy chủ Ollama / Local do bạn tự chạy. Ở chế độ `Auto` với **API Key** (Free/General), tối đa `3` route có thể chạy đua song song để rút ngắn thời gian phản hồi đầu tiên; **API Key Paid không bao giờ đua song song**.
 
 ### 4. Hồ sơ cá nhân (`Memory Summary`) & lời chào thời gian thực
 - Thống kê khung giờ mở app và trích xuất `Memory Summary` (`Cốt lõi`, `Lập trình & Dự án`, `Thói quen & Lịch trình`) diễn ra **100% cục bộ** trên thiết bị.
@@ -71,7 +71,7 @@ All API keys, SQLite conversation logs, conversation branches, compressed contex
 Alpha operates as a standalone client application. The author does **not** operate relay proxy servers, capture prompt transcripts, embed third-party ad trackers, or inspect or exfiltrate your configured API keys.
 
 ### 3. Direct Provider Communication
-Whenever you send a message, inspect model catalogs (`GET /models`), or trigger model execution, Alpha communicates directly over HTTPS with the official endpoint of the provider you chose (Google Gemini, OpenAI, OpenRouter, NVIDIA NIM, Groq, DeepSeek, Anthropic, etc.) or your own local server. In `Auto` mode with Slot 1 (Free/General) keys, up to `3` routes may run hedged parallel racing to reduce time-to-first-token; **Slot 2 (Paid-Only) keys are never raced in parallel**.
+Whenever you send a message, inspect model catalogs (`GET /models`), or trigger model execution, Alpha communicates directly over HTTPS with the official endpoint of the provider you chose (Google Gemini, OpenAI, OpenRouter, NVIDIA NIM, Groq, DeepSeek, Anthropic, etc.) or your own local server. In `Auto` mode with **API Key** (Free/General) keys, up to `3` routes may run hedged parallel racing to reduce time-to-first-token; **API Key Paid keys are never raced in parallel**.
 
 ### 4. Personal Profile (`Memory Summary`) & Real-Time Greetings
 - Local open-hour statistics and `Memory Summary` extraction (`Core`, `Coding & Projects`, `Habits & Schedule`) execute **100% on-device**.
@@ -140,9 +140,9 @@ Alpha is provided "AS-IS" without express or implied warranties. Feature updates
             ? '''
 # Chính sách bảo mật & BYOK — Alpha
 
-### 1. Kiến trúc 2 ngăn key & đua song song an toàn
-- **Ngăn 1** là ngăn bắt buộc đầu tiên cho mỗi nhà cung cấp, tiếp nhận key miễn phí hoặc trả phí cho prompt thường (hỗ trợ đua song song tối đa `3` route trong chế độ `Auto` để giảm độ trễ).
-- **Ngăn 2** chỉ tiếp nhận API key trả phí và **không bao giờ đua song song**. Khi phát hiện thông tin nhạy cảm hoặc khi chọn ưu tiên Ngăn 2, yêu cầu được định tuyến trực tiếp qua Ngăn 2.
+### 1. Kiến trúc API Key / API Key Paid & đua song song an toàn
+- **API Key** là nhóm bắt buộc đầu tiên cho mỗi nhà cung cấp, tiếp nhận key miễn phí hoặc trả phí cho prompt thường (hỗ trợ đua song song tối đa `3` route trong chế độ `Auto` để giảm độ trễ).
+- **API Key Paid** chỉ tiếp nhận API key trả phí và **không bao giờ đua song song**. Khi phát hiện thông tin nhạy cảm hoặc khi chọn ưu tiên API Key Paid, yêu cầu được định tuyến trực tiếp qua API Key Paid.
 
 ### 2. Lưu trữ bí mật & lọc model 0-token
 API key pool và Bearer token của cổng API cục bộ được mã hóa qua kho khóa hệ điều hành (`flutter_secure_storage`, tự di trú & xóa plaintext cũ). Trên Web, dữ liệu dùng Web Crypto + `localStorage` nên cần đề phòng rủi ro XSS. Kiểm tra key và danh sách model chỉ gọi `GET /models`, không phát sinh prompt ẩn tốn token.
@@ -154,16 +154,16 @@ API key pool và Bearer token của cổng API cục bộ được mã hóa qua 
 - Cấu hình giới hạn body (`256 KB – 8 MB`, mặc định `2 MB`, HTTP `413`), timeout (`10–300s`, HTTP `504`), và token cầu nối trên Web chỉ giữ trong phiên làm việc. *(Safari/Firefox có thể chặn Mixed Content `HTTPS → HTTP`.)*
 
 ### 4. Bảo vệ tệp nén `.alpha.zip`, `Module → Link` & chống SSRF
-- `.alpha.zip` giới hạn tối đa `10.000` mục, `250 MB`/mục, tỷ lệ nén `<= 50:1`, chặn path traversal (`..`, `/`, `\\`, `:`, null byte) và kiểm tra dung lượng thực tế trước khi khôi phục.
+- `.alpha.zip` giới hạn tối đa `10.000` mục, `250 MB`/mục, tỷ lệ nén `<= 50:1` (`<= 100:1` cho `.json`/`.xml`/`.rels`/`.txt`/`.md`), chặn path traversal (`..`, `/`, `\\`, `:`, null byte) và kiểm tra dung lượng thực tế trước khi khôi phục.
 - `Module → Link` chặn mọi scheme ngoài `http://` / `https://` (`javascript:`, `data:`, `file:`, `intent:`...).
 - `SsrfGuard` chặn IP nội bộ/CGNAT/IPv6 mapped, xác minh DNS trên native và đặt `followRedirects = false` (tối đa `3` hop) cho `fetch_url` và tải skill.
 '''
             : '''
 # Security & BYOK Policy — Alpha
 
-### 1. Two-Slot Key Separation & Safe Hedged Racing
-- **Slot 1** is required first per provider and handles general/free prompts (may hedge up to `3` routes concurrently in `Auto` mode to reduce latency).
-- **Slot 2** is strictly reserved for Paid keys and is **never raced in parallel**. Sensitive workloads route cleanly to Slot 2.
+### 1. API Key / API Key Paid Separation & Safe Hedged Racing
+- **API Key** is required first per provider and handles general/free prompts (may hedge up to `3` routes concurrently in `Auto` mode to reduce latency).
+- **API Key Paid** is strictly reserved for Paid keys and is **never raced in parallel**. Sensitive workloads route cleanly to API Key Paid.
 
 ### 2. Secret Storage & Zero-Token Discovery
 The API key pool and local gateway Bearer token are encrypted via OS keychains (`flutter_secure_storage`, with legacy plaintext migration/removal). On Web, storage relies on Web Crypto + `localStorage` (inherent XSS exposure applies). Validation and discovery call `GET /models` metadata directly without hidden completion probes.
@@ -175,7 +175,7 @@ The API key pool and local gateway Bearer token are encrypted via OS keychains (
 - Configurable body limit (`256 KB – 8 MB`, default `2 MB`, HTTP `413`), timeout (`10–300s`, HTTP `504`), and session-only token handling on Web. *(Safari/Firefox may block `HTTPS → HTTP` Mixed Content.)*
 
 ### 4. `.alpha.zip`, `Module → Link` & SSRF Hardening
-- `.alpha.zip` enforces max `10,000` entries, `250 MB` per entry, `<= 50:1` compression ratio, path-traversal checks (`..`, `/`, `\\`, `:`, null byte), and quota validation before restore.
+- `.alpha.zip` enforces max `10,000` entries, `250 MB` per entry, `<= 50:1` compression ratio (`<= 100:1` for `.json`/`.xml`/`.rels`/`.txt`/`.md`), path-traversal checks (`..`, `/`, `\\`, `:`, null byte), and quota validation before restore.
 - `Module → Link` strictly rejects non-`http(s)` schemes (`javascript:`, `data:`, `file:`, `intent:`, etc.).
 - `SsrfGuard` blocks private/CGNAT/IPv6-mapped addresses, verifies DNS on native, and sets `followRedirects = false` (max `3` hops) for `fetch_url` and skill downloads.
 ''';

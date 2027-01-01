@@ -6,6 +6,8 @@ import '../core/constants.dart';
 class LocalAiService {
   static const List<int> ggufMagicBytes = [0x47, 0x47, 0x55, 0x46];
 
+  static bool get isDesktopModelManagementSupported => false;
+
   bool get isReady => false;
   String? get initializationError => 'Local AI is not available on Web.';
   String? get activeModelPath => null;

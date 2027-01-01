@@ -165,8 +165,8 @@ void main() {
       find.widgetWithText(TextField, 'API Key'),
       'xai-paidonly-demo',
     );
-    await tester.ensureVisible(find.text('Slot 2 • Paid Only').last);
-    await tester.tap(find.text('Slot 2 • Paid Only').last);
+    await tester.ensureVisible(find.text('API Key Paid').last);
+    await tester.tap(find.text('API Key Paid').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();

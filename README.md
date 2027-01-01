@@ -6,7 +6,7 @@
 
 **Trợ lý AI đa nền tảng — Local-First, BYOK & điều phối thông minh**
 
-[![Version](https://img.shields.io/badge/version-1.3.1%2B6-2563eb?style=flat-square)](https://github.com/ngkyann/Alpha)
+[![Version](https://img.shields.io/badge/version-2.0.0%2B7-2563eb?style=flat-square)](https://github.com/ngkyann/Alpha)
 [![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.44.0-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.12.0-0175C2?style=flat-square&logo=dart&logoColor=white)](https://dart.dev)
 [![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Web%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-475569?style=flat-square)](#ma-trận-nền-tảng)
@@ -26,7 +26,7 @@
 
 - [Tổng quan](#tổng-quan)
 - [Kiến trúc & luồng dữ liệu](#kiến-trúc--luồng-dữ-liệu)
-- [Tính năng nổi bật (`v1.3.1+6`)](#tính-năng-nổi-bật-v1316)
+- [Tính năng nổi bật (`v2.0.0+7`)](#tính-năng-nổi-bật-v2007)
 - [Ma trận nền tảng](#ma-trận-nền-tảng)
 - [Phím tắt mặc định (`v2`)](#phím-tắt-mặc-định-v2)
 - [Bảo mật & quyền riêng tư](#bảo-mật--quyền-riêng-tư)
@@ -65,14 +65,14 @@ flowchart LR
 
 ---
 
-## Tính năng nổi bật (`v1.3.1+6`)
+## Tính năng nổi bật (`v2.0.0+7`)
 
 | Nhóm tính năng | Mô tả chi tiết |
 | :--- | :--- |
 | **Cold start sảnh chính, cử chỉ vuốt & gợi ý động** | Mở cold luôn vào sảnh chính; kéo xuống ở sảnh mở chat gần nhất, vuốt lên cuối cuộc trò chuyện tạo chat mới (`EdgePullAction`). `LobbySuggestionsService` chọn ngẫu nhiên 3 gợi ý từ kho `lobby_suggestions.json` (kết hợp có sẵn + thói quen cục bộ không đọc chat tạm `24h` + AI Local chạy ngầm làm mới khi sẵn sàng). |
-| **Giao diện sảnh giữa, `AlphaIcons`, `word-less` & 4 mùa** | Trên máy tính, `Composer` đặt chính giữa khi sảnh trống kèm hào quang màu logo (`AmbientLogoGlow`) và `AlphaMotion` mượt; vùng đọc rộng `1080px`; **Sidebar thu gọn dạng dải icon `60px`**, mở nội tuyến `Settings` (dropdown ngôn ngữ nội tuyến) / `Module` / `Lưu trữ`. **4 gói icon khác biệt hình học:** `Alpha`, `Minimal`, `Seasonal`, `Flutter Default`. Áp dụng nguyên tắc **`word-less`** gọn chữ toàn app. |
-| **Đa nhà cung cấp (không URL) & 2 ngăn key** | Hỗ trợ sẵn **Google Gemini, OpenAI (ChatGPT), Anthropic (Claude), OpenRouter, NVIDIA NIM, Groq, Cerebras, DeepSeek, xAI (Grok), Perplexity, Alibaba Qwen, Mistral AI, GitHub Models, Hugging Face, Cohere, SambaNova, Together AI, Ollama (Local)** và **OpenAI-Compatible** tùy chỉnh; tự nhận diện tiền tố API key; nút **`API Key Manager`** bật/tắt nhanh từng key ngay trên thanh tiêu đề và nút **`Add API Key`** ở sảnh mở thẳng hộp nhập. |
-| **Đua song song key miễn phí & lọc 0-token** | Quét danh sách model từ metadata `GET /models` (không phát sinh prompt ẩn tốn token), xoay **Fallback thông minh / Xoay đều / Thứ tự ưu tiên**. Ở chế độ `Auto`, key **Ngăn 1 (Free/General)** tự động đua song song tối đa `3` route để rút ngắn độ trễ phản hồi đầu tiên (**key Ngăn 2 Paid-Only không bao giờ đua song song**). |
+| **Giao diện sảnh giữa, `AlphaIcons`, `word-less` & Theo mùa** | Trên máy tính, `Composer` đặt chính giữa khi sảnh trống kèm hào quang màu logo (`AmbientLogoGlow`) và `AlphaMotion` mượt; vùng đọc rộng `1080px`; **Sidebar thu gọn dạng dải icon `60px`**, mở nội tuyến `Settings` (dropdown ngôn ngữ nội tuyến) / `Module` / `Lưu trữ`. **4 gói icon khác biệt hình học:** `Alpha`, `Minimal`, `Seasonal`, `Flutter Default`. Áp dụng nguyên tắc **`word-less`** gọn chữ toàn app. |
+| **Đa nhà cung cấp (không URL) & API Key / Paid** | Hỗ trợ sẵn **Google Gemini, OpenAI (ChatGPT), Anthropic (Claude), OpenRouter, NVIDIA NIM, Groq, Cerebras, DeepSeek, xAI (Grok), Perplexity, Alibaba Qwen, Mistral AI, GitHub Models, Hugging Face, Cohere, SambaNova, Together AI, Ollama (Local)** và **OpenAI-Compatible** tùy chỉnh; tự nhận diện tiền tố API key; nút **`API Key Manager`** bật/tắt nhanh từng key ngay trên thanh tiêu đề và nút **`Add API Key`** ở sảnh mở thẳng hộp nhập. |
+| **Đua song song key miễn phí & lọc 0-token** | Quét danh sách model từ metadata `GET /models` (không phát sinh prompt ẩn tốn token), xoay **Fallback thông minh / Xoay đều / Thứ tự ưu tiên**. Ở chế độ `Auto`, **API Key** (Free/General) tự động đua song song tối đa `3` route để rút ngắn độ trễ phản hồi đầu tiên (**API Key Paid không bao giờ đua song song**). |
 | **AI Local (`Alpha AI`) & `Model Analytics`** | Chấm điểm hiệu năng/chi phí (`0–100`, hạng `S/A/B/C`), chat ngoại tuyến trên bản native ở chế độ **Local** và **Trích xuất / Nhập / Khôi phục model `.gguf`** (stream copy, xác thực header `GGUF`, tự rollback khi lỗi — **chỉ hỗ trợ trên Windows, Linux và macOS**). Thẻ **`AI Local điều phối`** ẩn hoàn toàn trên Web, hỗ trợ ghi đè phân loại đồng bộ hai chiều và chuyển phân loại không reset/nhấp nháy. |
 | **Trung tâm `Lưu trữ` (`.alpha.zip`)** | Quản lý toàn bộ **Ảnh / Thư mục / Trò chuyện** kèm dung lượng từng tệp, thanh tiến trình + **`%`**, và tổng hạn mức (**Web `1–5 GB`, mặc định `1 GB`**; **Native `5–50 GB`, mặc định `10 GB`**), xóa đồng bộ SQLite + ổ đĩa, xuất/nhập JSON và gói nén chuẩn ZIP **`.alpha.zip`** (chống ZIP bomb & path traversal). |
 | **Trung tâm `Module` (`Skills` / `Plugins` / `Link`)** | Gồm **Skills** (`SKILL.md` chuẩn Claude, `find-skills` mặc định, tìm GitHub, Import/Export `.md`/`.json`), **Plugins nội bộ** (`ATL` có hộp thoại tra cứu chi tiết từng `[tag]`, `Tìm kiếm web`, `Nén ngữ cảnh`, `Cổng API cục bộ`, `Gọi trợ lý`) và **Link** (6 preset + bookmark `http://`/`https://` không giả lập OAuth). |
@@ -89,11 +89,11 @@ flowchart LR
 
 | Nền tảng | Artifact từ CI | AI Local (`.gguf`) | Kho lưu trữ khóa | Hạn mức `Lưu trữ` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Android** (`minSdk 24`) | `*.apk` (`--split-per-abi`) | Có (nhúng tùy chọn; không xuất/nhập `.gguf` tùy chỉnh) | Android Keystore (`AES-GCM`) | `5–50 GB` (mặc định `10 GB`) |
+| **Android** (`minSdk 24`) | `alpha-android-<arch>.apk` (`--split-per-abi`) | Có (nhúng tùy chọn; không xuất/nhập `.gguf` tùy chỉnh) | Android Keystore (`AES-GCM`) | `5–50 GB` (mặc định `10 GB`) |
 | **iOS** (`>= 13.0`) | Tự build *(đã gỡ khỏi CI)* | Có (nhúng tùy chọn; không xuất/nhập `.gguf` tùy chỉnh) | iOS Keychain | `5–50 GB` (mặc định `10 GB`) |
-| **Web** | `alpha-web-<tag>.zip` + `_headers` | **Không** (tự loại khỏi build) | Web Crypto + `localStorage` | `1–5 GB` (mặc định `1 GB`) |
-| **Windows** | `alpha-windows-<tag>.zip` & `.msi` (WiX v5) | Có (tùy chọn nhúng) | Windows DPAPI / Credential Manager | `5–50 GB` (mặc định `10 GB`) |
-| **Linux** | `alpha-linux-<tag>.tar.gz` | Có (tùy chọn nhúng) | `libsecret` | `5–50 GB` (mặc định `10 GB`) |
+| **Web** | `alpha-web-universal.zip` + `_headers` | **Không** (tự loại khỏi build) | Web Crypto + `localStorage` | `1–5 GB` (mặc định `1 GB`) |
+| **Windows** | `alpha-windows-x86_64.zip` & `.msi` (WiX v5) | Có (tùy chọn nhúng) | Windows DPAPI / Credential Manager | `5–50 GB` (mặc định `10 GB`) |
+| **Linux** | `alpha-linux-x86_64.tar.gz` | Có (tùy chọn nhúng) | `libsecret` | `5–50 GB` (mặc định `10 GB`) |
 | **macOS** (`>= 10.15`) | Tự build *(đã gỡ khỏi CI)* | Có (tùy chọn nhúng) | macOS Keychain | `5–50 GB` (mặc định `10 GB`) |
 
 ---
@@ -124,7 +124,7 @@ flowchart LR
 | **Chặn HTTP & kiểm tra URL** | Android `cleartextTrafficPermitted="false"` mặc định (`network_security_config.xml`). `Module → Link` chỉ cho phép `http://` và `https://` (chặn `javascript:`, `data:`, `file:`, `intent:`...). |
 | **Chống SSRF & redirect độc hại** | `SsrfGuard` kiểm tra IPv4 không chuẩn (`127.1`, `0x7f000001`, `2130706433`, `0177.0.0.1`), CGNAT, IPv6 riêng/link-local/mapped (`::ffff:127.0.0.1`), DNS trên native và `followRedirects = false` (tối đa `3` hop). |
 | **Gia cố `Local API Gateway`** | Token `256-bit` (`Random.secure()`), so sánh thời gian hằng, **không wildcard CORS `*`** (allowlist cụ thể + PNA preflight cho Chromium, `403` cho origin lạ), body limit `256 KB – 8 MB` (HTTP `413`), timeout `10–300s` (HTTP `504`), ẩn chi tiết lỗi nội bộ (HTTP `500`). |
-| **Chống ZIP bomb & traversal** | `.alpha.zip` giới hạn `<= 10.000` mục, `<= 250 MB`/mục, tỷ lệ nén `<= 50:1`, chặn traversal (`..`, `/`, `\`, `:`, null byte), kiểm tra dung lượng thực tế & rollback khi lỗi. `ArchiveUtils` giới hạn `<= 500` mục, `<= 10 MB`/file, `<= 25 MB` tổng. |
+| **Chống ZIP bomb & traversal** | `.alpha.zip` giới hạn `<= 10.000` mục, `<= 250 MB`/mục, tỷ lệ nén `<= 50:1` (`<= 100:1` cho `.json`/`.xml`/`.rels`/`.txt`/`.md`), chặn traversal (`..`, `/`, `\`, `:`, null byte), kiểm tra dung lượng thực tế & rollback khi lỗi. `ArchiveUtils` giới hạn `<= 500` mục, `<= 10 MB`/file, `<= 25 MB` tổng. |
 | **`Personal Intelligence` opt-in** | Trích xuất `Memory Summary` 100% cục bộ, loại trừ hoàn toàn Cuộc trò chuyện tạm thời `24h`, công tắc bơm vào prompt **mặc định TẮT**. |
 | **Che khóa bí mật & Header Web** | `AiErrorClassifier.redactSecrets` che API key, Bearer token và tham số URL nhạy cảm. Bản Web kèm `web/_headers` (`nosniff`, `DENY`, `no-referrer`, `Permissions-Policy: camera=(), microphone=(self), geolocation=()`), `ATL` có công tắc tắt tự cập nhật + SHA-256 tùy chọn. |
 
@@ -190,7 +190,7 @@ flutter build appbundle --release
 
 Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) chạy tự động mỗi khi đẩy thay đổi [`pubspec.yaml`](pubspec.yaml) lên nhánh **`main`** (hoặc chạy thủ công qua `workflow_dispatch`):
 
-1. Đọc `version:` từ `pubspec.yaml` (ví dụ `1.3.1+6` → tag `v1.3.1`). Nếu tag chưa tồn tại trên GitHub, tự tạo & đẩy tag.
+1. Đọc `version:` từ `pubspec.yaml` (ví dụ `2.0.0+7` → tag `v2.0.0`). Nếu tag chưa tồn tại trên GitHub, tự tạo & đẩy tag.
 2. Build song song **4 nền tảng CI** (**Web**, **Android split-per-abi**, **Windows `.zip` + `.msi`**, **Linux `.tar.gz`**).
 3. Kiểm tra bản Web không chứa `.gguf` và có đủ file `_headers`.
 4. Các bản native tự tải và nhúng `assets/models/Monitor.gguf` từ URL fallback Release `model` (hoặc ghi đè bằng secret/variable **`LOCAL_AI_MODEL_URL`**).
@@ -202,7 +202,7 @@ Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) chạy
 
 - **API key của tôi có bị gửi về máy chủ Alpha không?** Không. Alpha không có backend trung gian; khóa được mã hóa cục bộ trên thiết bị và chỉ gửi trực tiếp tới provider bạn cấu hình.
 - **`Memory Summary` có đọc Cuộc trò chuyện tạm thời `24h` không?** Không. Trích xuất hồ sơ cá nhân loại trừ tuyệt đối mọi hội thoại có `expiresAt != null`, và công tắc cho phép ảnh hưởng tới câu trả lời của AI mặc định luôn **TẮT**.
-- **Đua song song key miễn phí có vô tình đốt tiền ở key trả phí (Ngăn 2) không?** Không. Hedged parallel racing chỉ chạy trên key Ngăn 1 (`isGeneralSlot`) trong chế độ `Auto`.
+- **Đua song song key miễn phí có vô tình đốt tiền ở API Key Paid không?** Không. Hedged parallel racing chỉ chạy trên **API Key** (`isGeneralSlot`) trong chế độ `Auto`.
 - **Tại sao bản Web không dùng được `Local` mode hoặc host API Server?** Vì trình duyệt không hỗ trợ host TCP server và mô hình `.gguf` (~610 MB) quá nặng cho Web; thay vào đó bản Web có thể opt-in nối về Alpha Desktop qua **Web Bridge**.
 - **Tại sao Safari/Firefox có thể báo lỗi khi Web Bridge gọi `http://127.0.0.1`?** Hai trình duyệt này có thể chặn Mixed Content (`HTTPS → HTTP`), trong khi Chrome/Edge hỗ trợ Private Network Access khi bạn bật preset `https://alpha-bet.pages.dev` trên Alpha Desktop.
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_season.dart';
 import '../core/theme_manager.dart';
+import 'alpha_icon_pack_variants.dart';
 import 'alpha_icon_painters_brand.dart';
 import 'alpha_icon_painters_domain.dart';
 import 'alpha_icon_painters_ui.dart';
@@ -348,7 +349,7 @@ class AlphaIcon extends StatelessWidget {
           final effectiveStroke =
               strokeWeight ??
               (isMinimal
-                  ? (effectiveSize <= 16.0 ? 1.30 : 1.15)
+                  ? (effectiveSize <= 16.0 ? 1.15 : 1.0)
                   : (isSeasonal
                         ? (effectiveSize <= 16.0
                               ? 1.96
@@ -366,11 +367,11 @@ class AlphaIcon extends StatelessWidget {
                 pack: pack,
                 season: activeSeason,
                 color: resolvedColor,
-                filled: filled,
+                filled: isMinimal ? false : filled,
                 strokeWeight: effectiveStroke,
                 washAlpha: isMinimal ? 0.0 : (isSeasonal ? 0.22 : 0.14),
-                haloAlpha: isSeasonal ? 0.2 : 0.0,
-                iconScale: isMinimal ? 0.92 : (isSeasonal ? 0.94 : 1.0),
+                haloAlpha: isSeasonal ? 0.22 : 0.0,
+                iconScale: isMinimal ? 0.88 : (isSeasonal ? 0.94 : 1.0),
                 strokeCap: isMinimal ? StrokeCap.square : StrokeCap.round,
                 strokeJoin: isMinimal ? StrokeJoin.miter : StrokeJoin.round,
               ),
@@ -422,7 +423,15 @@ class AlphaVectorPainter extends CustomPainter {
 
   bool get hasSeasonOrnament => pack == AppIconPack.seasonal && season != null;
 
-  void _dispatchGlyph(String name, AlphaPainterCtx ctx) {
+  void _dispatchGlyph(String name, AlphaPainterCtx ctx, AppIconPack activePack) {
+    if (activePack == AppIconPack.minimal && paintMinimalGlyph(name, ctx)) {
+      return;
+    }
+    if (activePack == AppIconPack.seasonal &&
+        season != null &&
+        paintSeasonalGlyph(name, ctx, season!)) {
+      return;
+    }
     if (paintBrandGlyph(name, ctx)) return;
     if (paintUiGlyph(name, ctx)) return;
     paintDomainGlyph(name, ctx);
@@ -519,7 +528,7 @@ class AlphaVectorPainter extends CustomPainter {
           ..style = PaintingStyle.fill,
         filled: filled,
       );
-      _dispatchGlyph(name, ctx);
+      _dispatchGlyph(name, ctx, AppIconPack.minimal);
       canvas.restore();
       canvas.restore();
       return;
@@ -553,7 +562,7 @@ class AlphaVectorPainter extends CustomPainter {
             ..style = PaintingStyle.fill,
           filled: filled,
         );
-        _dispatchGlyph(name, haloCtx);
+        _dispatchGlyph(name, haloCtx, AppIconPack.seasonal);
       }
 
       final mainCtx = AlphaPainterCtx(
@@ -578,7 +587,7 @@ class AlphaVectorPainter extends CustomPainter {
           ..style = PaintingStyle.fill,
         filled: filled,
       );
-      _dispatchGlyph(name, mainCtx);
+      _dispatchGlyph(name, mainCtx, AppIconPack.seasonal);
       canvas.restore();
 
       if (season != null) {
@@ -611,7 +620,7 @@ class AlphaVectorPainter extends CustomPainter {
         ..style = PaintingStyle.fill,
       filled: filled,
     );
-    _dispatchGlyph(name, ctx);
+    _dispatchGlyph(name, ctx, AppIconPack.alpha);
     canvas.restore();
   }
 

@@ -116,7 +116,7 @@ class AiProviderPreset {
     if (id == 'openrouter') {
       headers['X-Title'] = 'Alpha';
       if (!kIsWeb) {
-        headers['HTTP-Referer'] = 'https://github.com/alpha-byok';
+        headers['HTTP-Referer'] = 'https://github.com/ngkyann/Alpha';
       }
     }
     if (apiKey != null && apiKey.trim().isNotEmpty && protocol == AiProtocol.openaiCompatible) {

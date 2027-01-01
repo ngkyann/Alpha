@@ -58,6 +58,8 @@ class PreferenceKeys {
 
   static const String appLanguage = 'app_language';
   static const String storageQuotaGb = 'alpha_storage_quota_gb_v1';
+  static const String exportAskEveryTime = 'alpha_export_ask_every_time_v1';
+  static const String exportCustomDir = 'alpha_export_custom_dir_v1';
   static const String internalPluginStates = 'alpha_internal_plugins_state_v1';
   static const String moduleLinks = 'alpha_module_links_v1';
   static const String typingSpeedCps = 'alpha_typing_speed_cps_v1';

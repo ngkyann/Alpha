@@ -70,7 +70,7 @@ void main() {
 
     // Google Gemini now renders as configured provider group card while OpenRouter remains in missing list.
     expect(find.text('OpenRouter'), findsOneWidget);
-    expect(find.text('Slot 1 • General'), findsOneWidget);
+    expect(find.text('API Key'), findsWidgets);
 
     // Open Policies tab in vertical drill-down Settings.
     await tester.tap(find.byKey(const ValueKey('settings-nav-policies')));

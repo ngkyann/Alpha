@@ -8,6 +8,7 @@ import '../models/ai_skill.dart';
 import '../services/skill_discovery_service.dart';
 import '../services/skill_service.dart';
 import '../widgets/alpha_icons.dart';
+import '../widgets/animated_nav_icons.dart';
 import 'module/links_tab.dart';
 import 'module/plugins_tab.dart';
 
@@ -159,8 +160,15 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
       _urlController.clear();
       await _loadAll(showSpinner: false);
       if (!mounted) return;
+      final isVi = Localizations.localeOf(context).languageCode == 'vi';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Installed ${skill.name}')),
+        SnackBar(
+          content: Text(
+            isVi
+                ? 'Đã cài skill "${skill.name}"'
+                : 'Installed ${skill.name}',
+          ),
+        ),
       );
     } catch (error) {
       if (!mounted) return;
@@ -322,7 +330,14 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
                 onPressed: widget.onClose,
               )
             : null,
-        title: const Text('Module'),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedModuleGlyph(active: true, size: 20),
+            SizedBox(width: 8),
+            Text('Module'),
+          ],
+        ),
         elevation: 0,
         scrolledUnderElevation: 0,
         actions: [
@@ -354,20 +369,29 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
         ],
         bottom: TabBar(
           controller: _moduleTabController,
-          tabs: const [
+          tabs: [
             Tab(
-              key: ValueKey('module-tab-skills'),
-              icon: AlphaIcon(AlphaIcons.sparkles, size: 17),
+              key: const ValueKey('module-tab-skills'),
+              icon: AnimatedModuleTabIcon(
+                kind: ModuleTabKind.skills,
+                active: tabIdx == 0,
+              ),
               text: 'Skills',
             ),
             Tab(
-              key: ValueKey('module-tab-plugins'),
-              icon: AlphaIcon(AlphaIcons.plugin, size: 17),
+              key: const ValueKey('module-tab-plugins'),
+              icon: AnimatedModuleTabIcon(
+                kind: ModuleTabKind.plugins,
+                active: tabIdx == 1,
+              ),
               text: 'Plugins',
             ),
             Tab(
-              key: ValueKey('module-tab-link'),
-              icon: AlphaIcon(AlphaIcons.link, size: 17),
+              key: const ValueKey('module-tab-link'),
+              icon: AnimatedModuleTabIcon(
+                kind: ModuleTabKind.link,
+                active: tabIdx == 2,
+              ),
               text: 'Link',
             ),
           ],

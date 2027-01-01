@@ -170,7 +170,7 @@
   "shortcutSkills": "Skills – Manage Skills",
   "modelCooldownRemaining": "{model}: {seconds}s remaining",
   "oldConversationTitle": "New Conversation",
-  "apiKeysAndProviders": "Providers & API Keys",
+  "apiKeysAndProviders": "API Keys",
   "addApiKey": "Add API Key",
   "provider": "Provider",
   "keyLabel": "Label",

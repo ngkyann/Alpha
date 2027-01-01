@@ -1,4 +1,4 @@
-# Điều khoản sử dụng & bản quyền / Terms of Use — Alpha (`v1.3.1+6`)
+# Điều khoản sử dụng & bản quyền / Terms of Use — Alpha (`v2.0.0+7`)
 
 ## Tiếng Việt
 

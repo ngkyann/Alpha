@@ -229,23 +229,19 @@ void main() {
       findsNothing,
     );
     expect(
+      find.byKey(const ValueKey('settings-theme-carousel')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('settings-language-dropdown')),
+      findsOneWidget,
+    );
+    expect(
       find.byKey(const ValueKey('settings-seasonal-effects-switch')),
       findsOneWidget,
     );
     expect(
-      find.byKey(const ValueKey('settings-icon-pack-defaultFlutter')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-icon-pack-alpha')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-icon-pack-minimal')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-icon-pack-seasonal')),
+      find.byKey(const ValueKey('settings-icon-pack-dropdown')),
       findsOneWidget,
     );
 

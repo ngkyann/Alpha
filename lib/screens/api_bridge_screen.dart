@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../core/app_colors.dart';
+import '../services/ai_exceptions.dart';
 import '../services/api_server_service.dart';
 import '../widgets/alpha_icons.dart';
+import '../widgets/animated_nav_icons.dart';
 
 /// Local OpenAI-compatible HTTP API Gateway control panel, configuration console,
 /// copyable SDK snippets, request logs, and Web Bridge helper (`alpha-bet.pages.dev`).
@@ -39,6 +41,7 @@ class _ApiBridgeScreenState extends State<ApiBridgeScreen> {
   bool _healthOk = false;
 
   bool _errorsOnly = false;
+  bool _obscureNativeToken = true;
   bool _obscureBridgeToken = true;
   int _selectedSnippetIndex = 0;
 
@@ -134,7 +137,9 @@ class _ApiBridgeScreenState extends State<ApiBridgeScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$error')),
+        SnackBar(
+          content: Text(AiErrorClassifier.redactSecrets(error.toString())),
+        ),
       );
     }
   }
@@ -245,7 +250,8 @@ class _ApiBridgeScreenState extends State<ApiBridgeScreen> {
           : '';
       setState(() {
         _healthOk = false;
-        _healthResult = 'Error: $error$hint';
+        _healthResult =
+            'Error: ${AiErrorClassifier.redactSecrets(error.toString())}$hint';
       });
     } finally {
       if (mounted) setState(() => _testingHealth = false);
@@ -302,7 +308,7 @@ client = OpenAI(
 
 resp = client.chat.completions.create(
     model="$modelForSnippet",
-    messages=[{"role": "user", "content": "Viết hàm sắp xếp nhanh bằng Python"}],
+    messages=[{"role": "user", "content": "${isVi ? "Viết hàm sắp xếp nhanh bằng Python" : "Write a quicksort function in Python"}"}],
 )
 print(resp.choices[0].message.content)
 '''.trim(),
@@ -628,7 +634,9 @@ console.log(data.choices[0].message.content);
                         labelText: 'Bearer Token',
                       ),
                       child: Text(
-                        _server.token,
+                        _obscureNativeToken
+                            ? '•' * (_server.token.length.clamp(8, 24))
+                            : _server.token,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontFamily: 'monospace',
@@ -639,17 +647,28 @@ console.log(data.choices[0].message.content);
                   ),
                   const SizedBox(width: 4),
                   IconButton(
+                    tooltip: _obscureNativeToken
+                        ? (isVi ? 'Hiện' : 'Show')
+                        : (isVi ? 'Ẩn' : 'Hide'),
+                    onPressed: () => setState(
+                      () => _obscureNativeToken = !_obscureNativeToken,
+                    ),
+                    icon: AlphaIcon(
+                      _obscureNativeToken ? AlphaIcons.eye : AlphaIcons.eyeOff,
+                      size: 18,
+                    ),
+                  ),
+                  IconButton(
                     tooltip: isVi ? 'Sao chép' : 'Copy',
                     onPressed: () => _copy(_server.token),
                     icon: const AlphaIcon(AlphaIcons.copy),
                   ),
-                  IconButton(
+                  AnimatedRefreshButton(
                     tooltip: isVi ? 'Tạo mới' : 'Regenerate',
                     onPressed: () async {
                       await _server.regenerateToken();
                       if (mounted) setState(() {});
                     },
-                    icon: const AlphaIcon(AlphaIcons.refresh),
                   ),
                 ],
               ),
@@ -900,19 +919,29 @@ console.log(data.choices[0].message.content);
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
+            DropdownButtonFormField<int>(
+              key: const ValueKey('api-snippet-dropdown'),
+              initialValue: _selectedSnippetIndex.clamp(0, snippets.length - 1),
+              isExpanded: true,
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: isVi ? 'Chọn mẫu' : 'Template',
+              ),
+              items: [
                 for (var i = 0; i < snippets.length; i++)
-                  ChoiceChip(
-                    key: ValueKey('api-snippet-tab-$i'),
-                    label: Text(snippets[i].$1),
-                    selected: _selectedSnippetIndex == i,
-                    onSelected: (_) =>
-                        setState(() => _selectedSnippetIndex = i),
+                  DropdownMenuItem<int>(
+                    value: i,
+                    child: Text(
+                      snippets[i].$1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
               ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _selectedSnippetIndex = value);
+                }
+              },
             ),
             const SizedBox(height: 12),
             _codeSnippetCard(activeSnippet.$1, activeSnippet.$2),
@@ -966,24 +995,36 @@ console.log(data.choices[0].message.content);
                 const SizedBox(height: 8),
                 if (filtered.isEmpty)
                   Text(
-                    isVi ? 'Chưa có mục nhật ký phù hợp.' : 'No matching log entries.',
+                    isVi ? 'Chưa có log.' : 'No logs.',
                     style: theme.textTheme.bodySmall,
                   )
                 else
-                  for (final entry in filtered.take(16))
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Text(
-                        '[${entry.statusCode}] ${entry.method} ${entry.path}'
-                        '${entry.latencyMs > 0 ? " (${entry.latencyMs}ms)" : ""}'
-                        ' — ${entry.detail}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: entry.isError ? colors.error : null,
-                          fontFamily: 'monospace',
-                          fontFamilyFallback: AppColors.monoFontFallback,
-                        ),
+                  ConstrainedBox(
+                    key: const ValueKey('api-logs-scroll-container'),
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: Scrollbar(
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: filtered.length > 60 ? 60 : filtered.length,
+                        separatorBuilder: (_, _) => const Divider(height: 8),
+                        itemBuilder: (_, i) {
+                          final entry = filtered[i];
+                          return Text(
+                            '[${entry.statusCode}] ${entry.method} ${entry.path}'
+                            '${entry.latencyMs > 0 ? " (${entry.latencyMs}ms)" : ""}'
+                            ' — ${entry.detail}',
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: entry.isError ? colors.error : null,
+                              fontFamily: 'monospace',
+                              fontFamilyFallback: AppColors.monoFontFallback,
+                            ),
+                          );
+                        },
                       ),
                     ),
+                  ),
               ],
             );
           },
@@ -993,6 +1034,7 @@ console.log(data.choices[0].message.content);
   }
 
   Widget _codeSnippetCard(String title, String code) {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1007,7 +1049,7 @@ console.log(data.choices[0].message.content);
               Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
               const Spacer(),
               IconButton(
-                tooltip: 'Copy',
+                tooltip: isVi ? 'Sao chép' : 'Copy',
                 visualDensity: VisualDensity.compact,
                 onPressed: () => _copy(code),
                 icon: const AlphaIcon(AlphaIcons.copy, size: 16),

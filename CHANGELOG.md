@@ -1,13 +1,26 @@
 # Changelog
 
+## [2.0.0] - 2027-01-01
+
+Phiên bản đột phá UI/UX (**v2.0.0+7**): hiệu ứng chuyển trang trượt mượt toàn app, bảng so sánh `Standard Mode` vs `Advance Mode` tối giản, đồng bộ `API Keys` kèm dropdown nhà cung cấp, rút gọn triệt để mục **`AI`**, và tách **`Hồ sơ cá nhân` + `Trí nhớ AI`** sang **`Lưu trữ → Trò chuyện`**.
+
+### Tính năng & cải tiến mới
+- **Hiệu ứng trượt trang toàn app (`AlphaSlidePageTransitionsBuilder`):** Áp dụng chuyển trang trượt ngang có parallax (`300ms`, `Curves.easeOutCubic`) cho mọi `PageRoute` trên tất cả nền tảng, trượt có hướng Hub ↔ Detail trong `Cài đặt` (`buildAlphaDirectionalSlide`) và chuyển khu vực nội tuyến `Chat` / `Lưu trữ` / `Module` / `Cài đặt` trên Desktop/Web.
+- **Đổi tên & bảng so sánh `Standard Mode` vs `Advance Mode`:** Thay `Chat Mode` → **`Standard Mode`**, `Dev Mode` → **`Advance Mode`** (`SegmentedButton` hiển thị gọn `Standard` / `Advance`); thay 2 đoạn văn dài bằng bảng so sánh `✓` / `-`.
+- **Đồng bộ & tối giản `API Keys`:** Thống nhất tên **`API Keys`** ngoài Hub và trong trang; bỏ giải thích ngăn dài, ghi thẳng **`API Key`** / **`API Key Paid`** ngay trên nhãn ô nhập & nhóm; chuyển chọn nhà cung cấp sang dropdown với tên đại diện mặc định theo nhà cung cấp.
+- **Rút gọn `Settings → AI` & chuyển bộ nhớ sang `Lưu trữ → Trò chuyện`:** Đổi `AI & Memory` → **`AI`**, gỡ hộp giải thích 3 đoạn dài, tách **`PersonalProfileCard`** và **`AiMemoryCard`** mới sang **`Lưu trữ → Trò chuyện`** kèm 1 dòng lối tắt **`Hồ sơ & trí nhớ`** từ `Cài đặt → AI`.
+
+---
+
 ## [1.3.1] - 2027-01-01
 
-Cập nhật nhỏ (**v1.3.1+6**): gom nhóm nhánh hội thoại thành 1 dòng gọn gàng, dán ảnh nhanh từ clipboard/bàn phím mobile, tự nén văn bản dán dài thành tệp tạm `.txt`, và cấu hình URL mặc định tải `Monitor.gguf` cho CI native.
+Cập nhật nhỏ (**v1.3.1+6**): gom nhóm nhánh hội thoại thành 1 dòng gọn gàng, dán ảnh nhanh từ clipboard/bàn phím mobile, tự nén văn bản dán dài thành tệp tạm `.txt`, cấu hình URL mặc định tải `Monitor.gguf` cho CI native và rà soát `LICENSE`.
 
 ### Tính năng & cải tiến mới
 - **Gom nhóm nhánh hội thoại:** Ở thanh bên, các nhánh con cùng gốc được gom thành **1 dòng duy nhất** kèm badge đếm (nhấn badge để bung/thu danh sách nhánh con; tự bung khi tìm kiếm khớp nhánh con) và thêm nút chuyển nhánh nhanh (`1/2`) ngay trong khung chat.
 - **Dán ảnh nhanh & tự nén văn bản dài thành tệp tạm:** Hỗ trợ `Ctrl+V` / `Cmd+V` dán ảnh trực tiếp trên Windows/Android (`alpha/clipboard` — ưu tiên PNG, fallback `CF_DIB → BMP` ≤ 10 MB), chèn ảnh/GIF trực tiếp từ bàn phím mobile (`ContentInsertionConfiguration`), nút `Dán từ bộ nhớ tạm` trong menu `+`, và tự động gom văn bản dán dài (`>= 1500` ký tự hoặc `>= 30` dòng) thành tệp `.txt` tạm gọn gàng.
 - **CI native tự động kèm AI Local (`Monitor.gguf`):** Đặt fallback mặc định `LOCAL_AI_MODEL_URL` về bản Release `model` trên GitHub cho `build-android`, `build-windows`, `build-linux` (Web vẫn chặn cứng `0` file `.gguf`).
+- **Rà soát `LICENSE`:** Bỏ tham chiếu `Section 13` không tồn tại, cập nhật năm bản quyền `2026-2027`, dẫn kênh bảo mật `/security` & `/releases`, và thêm ngoại lệ hẹp cho quyền kỹ thuật Fork của GitHub ToS.
 
 ---
 

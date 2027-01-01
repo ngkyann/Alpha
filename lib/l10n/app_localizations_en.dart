@@ -563,7 +563,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get oldConversationTitle => 'New Conversation';
 
   @override
-  String get apiKeysAndProviders => 'Providers & API Keys';
+  String get apiKeysAndProviders => 'API Keys';
 
   @override
   String get addApiKey => 'Add API Key';

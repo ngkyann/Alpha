@@ -170,7 +170,7 @@
   "shortcutSkills": "Skills – Quản lý skills",
   "modelCooldownRemaining": "{model}: còn {seconds} giây",
   "oldConversationTitle": "Cuộc trò chuyện mới",
-  "apiKeysAndProviders": "Nhà cung cấp & API key",
+  "apiKeysAndProviders": "API Keys",
   "addApiKey": "Thêm API key",
   "provider": "Nhà cung cấp",
   "keyLabel": "Tên gợi nhớ",

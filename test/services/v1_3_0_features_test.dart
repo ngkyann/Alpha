@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:alpha/models/ai_generation_config.dart';
 import 'package:alpha/models/conversation.dart';
+import 'package:alpha/models/model_stats.dart';
 import 'package:alpha/models/personal_profile.dart';
 import 'package:alpha/screens/api_bridge_screen.dart';
 import 'package:alpha/screens/chat/widgets/conversation_sidebar.dart';
@@ -11,6 +12,7 @@ import 'package:alpha/services/floating_bubble_controller.dart';
 import 'package:alpha/services/lobby_suggestions_service.dart';
 import 'package:alpha/widgets/ai_controls_sheet.dart';
 import 'package:alpha/widgets/alpha_icons.dart';
+import 'package:alpha/widgets/alpha_motion.dart';
 import 'package:alpha/widgets/composer.dart';
 import 'package:alpha/widgets/floating_chat_bubble.dart';
 import 'package:alpha/widgets/lobby_swipe_transition.dart';
@@ -60,7 +62,7 @@ void main() {
     expect(picked.every((e) => e.isValid), isTrue);
   });
 
-  testWidgets('EdgePullAction triggers pullDown and pullUp past threshold', (tester) async {
+  testWidgets('EdgePullAction follows drag, uses 150px threshold, and cancels on reverse pull', (tester) async {
     var downTriggered = 0;
     var upTriggered = 0;
 
@@ -69,7 +71,6 @@ void main() {
         child: Scaffold(
           body: EdgePullAction(
             pullDown: true,
-            threshold: 70,
             icon: AlphaIcons.history,
             label: 'Latest',
             onTriggered: () => downTriggered++,
@@ -83,7 +84,28 @@ void main() {
         ),
       ),
     );
-    await tester.drag(find.byType(ListView), const Offset(0, 180));
+
+    // Light swipe under 150px must not trigger.
+    await tester.drag(find.byType(ListView), const Offset(0, 100));
+    await tester.pumpAndSettle();
+    expect(downTriggered, 0);
+
+    // Drag past 150px -> content moves with finger -> drag back up -> cancel!
+    final cancelGesture = await tester.startGesture(const Offset(200, 100));
+    await cancelGesture.moveBy(const Offset(0, 220));
+    await tester.pump();
+    final pulledTransform = tester.widget<Transform>(
+      find.byKey(const ValueKey('pull-down-content-offset')),
+    );
+    expect(pulledTransform.transform.getTranslation().y, greaterThan(60));
+    await cancelGesture.moveBy(const Offset(0, -140));
+    await tester.pump();
+    await cancelGesture.up();
+    await tester.pumpAndSettle();
+    expect(downTriggered, 0);
+
+    // Full drag past 150px triggers once.
+    await tester.drag(find.byType(ListView), const Offset(0, 220));
     await tester.pumpAndSettle();
     expect(downTriggered, 1);
 
@@ -92,7 +114,6 @@ void main() {
         child: Scaffold(
           body: EdgePullAction(
             pullDown: false,
-            threshold: 70,
             icon: AlphaIcons.add,
             label: 'New',
             onTriggered: () => upTriggered++,
@@ -106,7 +127,14 @@ void main() {
         ),
       ),
     );
-    await tester.drag(find.byType(ListView), const Offset(0, -180));
+    final upGesture = await tester.startGesture(const Offset(200, 300));
+    await upGesture.moveBy(const Offset(0, -220));
+    await tester.pump();
+    final pulledUpTransform = tester.widget<Transform>(
+      find.byKey(const ValueKey('pull-up-content-offset')),
+    );
+    expect(pulledUpTransform.transform.getTranslation().y, lessThan(-60));
+    await upGesture.up();
     await tester.pumpAndSettle();
     expect(upTriggered, 1);
   });
@@ -303,6 +331,27 @@ void main() {
     expect(
       Composer.shouldCollapseLongPaste(List.filled(30, 'line').join('\n')),
       isTrue,
+    );
+  });
+
+  test('ThemeManager uses AlphaSlidePageTransitionsBuilder globally', () {
+    final theme = buildTestApp(child: const SizedBox()) as MaterialApp;
+    final builder = theme.theme?.pageTransitionsTheme.builders[TargetPlatform.android];
+    expect(builder, isA<AlphaSlidePageTransitionsBuilder>());
+  });
+
+  test('PpScoreCalculator seeds baseline scores from Artificial Analysis tiers', () {
+    expect(
+      PpScoreCalculator.artificialAnalysisBaselineScore('gemini-2.5-pro'),
+      greaterThan(
+        PpScoreCalculator.artificialAnalysisBaselineScore('gemini-2.5-flash'),
+      ),
+    );
+    expect(
+      PpScoreCalculator.artificialAnalysisBaselineScore('gemini-2.5-flash'),
+      greaterThan(
+        PpScoreCalculator.artificialAnalysisBaselineScore('gemini-2.5-flash-lite'),
+      ),
     );
   });
 }

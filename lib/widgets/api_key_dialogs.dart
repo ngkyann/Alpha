@@ -197,33 +197,75 @@ class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(l10n.provider, style: theme.textTheme.labelLarge),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: ProviderRegistry.presets.map((item) {
-                  final selected = item.id == _providerId;
-                  return ChoiceChip(
-                    label: Text(item.displayName),
-                    selected: selected,
-                    onSelected: (_) {
-                      setState(() {
-                        _providerId = item.id;
-                        _providerManuallyPicked = true;
-                        _errorText = null;
-                      });
-                    },
-                  );
-                }).toList(),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('api-provider-dropdown'),
+                initialValue: _providerId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  isDense: true,
+                  labelText: l10n.provider,
+                ),
+                items: ProviderRegistry.presets
+                    .map(
+                      (item) => DropdownMenuItem<String>(
+                        value: item.id,
+                        child: Text(
+                          item.displayName,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(growable: false),
+                onChanged: (nextId) {
+                  if (nextId == null) return;
+                  setState(() {
+                    _providerId = nextId;
+                    _providerManuallyPicked = true;
+                    _errorText = null;
+                  });
+                },
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
+              SegmentedButton<KeyTierSlot>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: KeyTierSlot.general,
+                    label: Text('API Key'),
+                  ),
+                  ButtonSegment(
+                    value: KeyTierSlot.paidOnly,
+                    label: Text('API Key Paid'),
+                  ),
+                ],
+                selected: {_tierSlot},
+                onSelectionChanged: (selection) {
+                  setState(() {
+                    _tierSlot = selection.first;
+                    _errorText = null;
+                  });
+                },
+              ),
+              if (_tierSlot == KeyTierSlot.paidOnly && !hasSlot1) ...[
+                const SizedBox(height: 6),
+                Text(
+                  isVi
+                      ? 'Cần thêm API Key cho ${preset.displayName} trước.'
+                      : 'Add an API Key for ${preset.displayName} first.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
               TextField(
                 controller: _keyController,
                 obscureText: _obscure,
                 onChanged: _onKeyChanged,
                 decoration: InputDecoration(
-                  labelText: l10n.apiKey,
+                  labelText: _tierSlot == KeyTierSlot.paidOnly
+                      ? 'API Key Paid'
+                      : 'API Key',
                   hintText: l10n.apiKeyHint,
                   errorText: _errorText,
                   suffixIcon: IconButton(
@@ -260,56 +302,12 @@ class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
                 ),
               ],
               const SizedBox(height: 12),
-              Text(
-                isVi ? 'Ngăn API key' : 'API Key Slot',
-                style: theme.textTheme.labelLarge,
-              ),
-              const SizedBox(height: 6),
-              SegmentedButton<KeyTierSlot>(
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(
-                    value: KeyTierSlot.general,
-                    label: Text(isVi ? 'Ngăn 1' : 'Slot 1'),
-                  ),
-                  ButtonSegment(
-                    value: KeyTierSlot.paidOnly,
-                    label: Text(isVi ? 'Ngăn 2 • chỉ Paid' : 'Slot 2 • Paid Only'),
-                  ),
-                ],
-                selected: {_tierSlot},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _tierSlot = selection.first;
-                    _errorText = null;
-                  });
-                },
-              ),
-              const SizedBox(height: 6),
-              Text(
-                _tierSlot == KeyTierSlot.paidOnly
-                    ? (hasSlot1
-                          ? (isVi
-                                ? 'Chỉ nhập API key trả phí. AI Local sẽ ưu tiên ngăn 2 khi phát hiện thông tin cá nhân/nhạy cảm.'
-                                : 'PAID API keys only. Local AI prioritizes Slot 2 for personal or sensitive prompts.')
-                          : (isVi
-                                ? 'Ngăn 1 của ${preset.displayName} hiện đang trống — hãy thêm ít nhất 1 key vào ngăn 1 trước.'
-                                : 'Slot 1 for ${preset.displayName} is empty — add at least 1 key in Slot 1 first.'))
-                    : (isVi
-                          ? 'Ngăn 1 bắt buộc có đầu tiên; nhận cả key Free lẫn Paid (dùng ưu tiên cho prompt bình thường).'
-                          : 'Slot 1 is required first and accepts any Free or Paid key for standard prompts.'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: _tierSlot == KeyTierSlot.paidOnly && !hasSlot1
-                      ? colors.error
-                      : colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 12),
               TextField(
                 controller: _labelController,
                 decoration: InputDecoration(
+                  isDense: true,
                   labelText: l10n.keyLabel,
-                  hintText: l10n.keyLabelHint,
+                  hintText: preset.displayName,
                 ),
               ),
               const SizedBox(height: 10),

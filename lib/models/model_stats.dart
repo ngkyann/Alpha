@@ -196,6 +196,65 @@ abstract final class PpScoreCalculator {
     ModelCostTier.high => 0.44,
   };
 
+  /// Normalized initial performance baseline (0-100) anchored to public
+  /// Artificial Analysis (`https://artificialanalysis.ai/`) capability tiers.
+  /// Subsequent ranking changes come strictly from real user telemetry
+  /// (success rate, rate limits, and measured latency).
+  static double artificialAnalysisBaselineScore(String modelId) {
+    final lower = modelId.toLowerCase();
+
+    // Frontier reasoning & flagship tier (AA top bracket).
+    if (_hasToken(lower, 'o3') ||
+        _hasToken(lower, 'o4') ||
+        _hasToken(lower, 'o3-pro') ||
+        lower.contains('gpt-5') ||
+        RegExp(r'gemini-(2\.5|3(\.\d+)?)-pro').hasMatch(lower) ||
+        lower.contains('claude-opus-4') ||
+        lower.contains('claude-4') ||
+        lower.contains('claude-sonnet-4') ||
+        lower.contains('grok-4') ||
+        lower.contains('grok-3') ||
+        _hasToken(lower, 'r1') ||
+        lower.contains('deepseek-reasoner') ||
+        lower.contains('qwen3-235b')) {
+      return 90.0;
+    }
+
+    // Strong general-purpose & fast flagship tier.
+    if (lower.contains('gpt-4.1') ||
+        lower.contains('gpt-4o') ||
+        lower.contains('claude-3.7') ||
+        lower.contains('claude-3.5-sonnet') ||
+        RegExp(r'gemini-(2\.5|3(\.\d+)?)-flash(?!-lite)').hasMatch(lower) ||
+        lower.contains('deepseek-v3') ||
+        lower.contains('deepseek-chat') ||
+        lower.contains('llama-4') ||
+        lower.contains('llama-3.3-70b') ||
+        lower.contains('qwen-2.5-72b') ||
+        lower.contains('qwen3-32b') ||
+        lower.contains('mistral-large') ||
+        lower.contains('command-a')) {
+      return 82.0;
+    }
+
+    // Lightweight / high-speed / economy tier.
+    if (_hasToken(lower, 'flash-lite') ||
+        _hasToken(lower, 'mini') ||
+        _hasToken(lower, 'nano') ||
+        _hasToken(lower, 'haiku') ||
+        _hasToken(lower, 'lite') ||
+        _hasToken(lower, 'flash') ||
+        _hasToken(lower, '8b') ||
+        _hasToken(lower, '7b') ||
+        _hasToken(lower, 'small') ||
+        lower.contains('gemma-3') ||
+        lower.contains('distill')) {
+      return 72.0;
+    }
+
+    return 64.0;
+  }
+
   static ModelPpEvaluation evaluate({
     required AvailableAiModel model,
     required PromptIntent intent,
@@ -207,7 +266,7 @@ abstract final class PpScoreCalculator {
     final costTier = inferCostTier(model);
     final lower = model.name.toLowerCase();
 
-    var perf = 70.0;
+    var perf = artificialAnalysisBaselineScore(model.name);
     final reasons = <String>[];
 
     // 1. Vision enforcement if images are attached.

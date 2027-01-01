@@ -562,7 +562,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get oldConversationTitle => 'Cuộc trò chuyện mới';
 
   @override
-  String get apiKeysAndProviders => 'Nhà cung cấp & API key';
+  String get apiKeysAndProviders => 'API Keys';
 
   @override
   String get addApiKey => 'Thêm API key';

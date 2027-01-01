@@ -206,6 +206,9 @@ class GoogleAiClient implements AiClient {
           }
           searchFallbackUsed = true;
           await iterator.cancel();
+          deadline
+            ..reset()
+            ..start();
           responseStream = openStream(withSearch: false);
           iterator = StreamIterator<String>(
             responseStream

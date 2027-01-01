@@ -99,7 +99,7 @@ class AiGenerationConfig {
           : null,
       topK: topK?.clamp(1, 200),
       maxOutputTokens: maxOutputTokens?.clamp(64, 131072),
-      contextLimit: contextLimit?.clamp(1024, 2000000),
+      contextLimit: contextLimit?.clamp(1024, 1000000),
       reasoningMode: reasoningMode,
       webSearchMode: webSearchMode,
       typingSpeedCps: TypingSmoother.clampSpeedCps(typingSpeedCps),

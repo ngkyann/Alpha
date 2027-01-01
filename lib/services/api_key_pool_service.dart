@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -35,7 +36,8 @@ class ApiKeyPoolService {
           accounts.sort((a, b) => a.priority.compareTo(b.priority));
           return accounts;
         }
-      } catch (_) {
+      } catch (e) {
+        debugPrint('[ApiKeyPoolService] Corrupt pool JSON, falling back: $e');
         // Fall through to legacy migration if pool JSON is corrupted.
       }
     }
@@ -135,8 +137,8 @@ class ApiKeyPoolService {
           excludingAccountId: candidate.id,
         )) {
       return isVietnamese
-          ? 'Ngăn 1 (Bất kỳ Key) bắt buộc phải có ít nhất 1 key trước khi thêm key vào Ngăn 2 (PAID).'
-          : 'Slot 1 (Any Key) is required first before adding a dedicated key to Slot 2 (PAID).';
+          ? 'Cần ít nhất 1 API Key trước khi thêm API Key Paid.'
+          : 'At least 1 API Key is required before adding an API Key Paid.';
     }
     return null;
   }

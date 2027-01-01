@@ -18,6 +18,7 @@ import '../../../widgets/message_bubble.dart';
 /// Displays the active conversation's messages, centered reading column,
 /// floating scroll-to-bottom pill, and an actionable empty welcome state.
 class ChatMessageList extends StatelessWidget {
+  final String? conversationKey;
   final List<ChatMessage> messages;
   final ScrollController scrollController;
   final bool isWaitingFirstChunk;
@@ -61,6 +62,7 @@ class ChatMessageList extends StatelessWidget {
 
   const ChatMessageList({
     super.key,
+    this.conversationKey,
     required this.messages,
     required this.scrollController,
     required this.isWaitingFirstChunk,
@@ -124,8 +126,14 @@ class ChatMessageList extends StatelessWidget {
                 }
                 return false;
               },
-              child: ListView.builder(
-              controller: scrollController,
+              child: AlphaReveal(
+                key: ValueKey('chat-list-reveal-${conversationKey ?? 'active'}'),
+                duration: const Duration(milliseconds: 260),
+                beginOffset: const Offset(0, 0.032),
+                beginScale: 0.985,
+                child: ListView.builder(
+                  key: const ValueKey('chat-list-view'),
+                  controller: scrollController,
               physics: const AlwaysScrollableScrollPhysics(
                 parent: ClampingScrollPhysics(),
               ),
@@ -256,6 +264,7 @@ class ChatMessageList extends StatelessWidget {
                 );
               },
             ),
+              ),
             );
 
     return Stack(

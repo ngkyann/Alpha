@@ -91,12 +91,23 @@ class PdfExtractor {
       }
 
       final result = <String>[];
+      const maxTotalChars = 2000000;
+      var totalChars = 0;
 
       for (final page in pages) {
         final pageText = await page.loadText();
         final text = pageText.fullText.trim();
         if (text.isNotEmpty) {
-          result.add('--- Trang ${page.pageNumber} ---\n$text');
+          final block = '--- Trang ${page.pageNumber} ---\n$text';
+          totalChars += block.length;
+          if (totalChars > maxTotalChars) {
+            final remaining = maxTotalChars - (totalChars - block.length);
+            if (remaining > 0) {
+              result.add(block.substring(0, remaining));
+            }
+            break;
+          }
+          result.add(block);
         }
       }
 

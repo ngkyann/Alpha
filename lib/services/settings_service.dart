@@ -295,6 +295,35 @@ class SettingsService {
     await prefs.setInt(PreferenceKeys.storageQuotaGb, clamped);
   }
 
+  /// Whether exporting `.alpha.zip` prompts for destination every time.
+  /// Defaults to `false` (auto-save to Downloads or [getExportCustomDir]).
+  Future<bool> getExportAskEveryTime() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(PreferenceKeys.exportAskEveryTime) ?? false;
+  }
+
+  Future<void> saveExportAskEveryTime(bool ask) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(PreferenceKeys.exportAskEveryTime, ask);
+  }
+
+  /// Optional custom export directory path (used when `askEveryTime == false`).
+  Future<String?> getExportCustomDir() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(PreferenceKeys.exportCustomDir)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  Future<void> saveExportCustomDir(String? path) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = path?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      await prefs.remove(PreferenceKeys.exportCustomDir);
+    } else {
+      await prefs.setString(PreferenceKeys.exportCustomDir, trimmed);
+    }
+  }
+
   /// Returns the persisted typewriter streaming speed in chars/sec,
   /// strictly clamped within `[TypingSmoother.minSpeedCps, TypingSmoother.maxSpeedCps]`.
   Future<int> getTypingSpeedCps() async {

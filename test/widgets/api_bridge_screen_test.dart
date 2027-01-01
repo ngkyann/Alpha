@@ -53,19 +53,23 @@ void main() {
         findsOneWidget,
       );
 
-      // Switch snippet tabs (JavaScript / Fetch, VSCode Continue / Cursor).
-      await tester.ensureVisible(find.byKey(const ValueKey('api-snippet-tab-2')));
+      // Switch snippets via dropdown (JavaScript / Fetch, VSCode Continue / Cursor).
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('api-snippet-dropdown')),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('api-snippet-tab-2')));
+      await tester.tap(find.byKey(const ValueKey('api-snippet-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('JavaScript / Fetch').last);
       await tester.pumpAndSettle();
       final jsSnippet = tester.widget<SelectableText>(
         find.byType(SelectableText),
       );
       expect(jsSnippet.data, contains('await fetch'));
 
-      await tester.ensureVisible(find.byKey(const ValueKey('api-snippet-tab-3')));
+      await tester.tap(find.byKey(const ValueKey('api-snippet-dropdown')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('api-snippet-tab-3')));
+      await tester.tap(find.text('VSCode Continue / Cursor').last);
       await tester.pumpAndSettle();
       final continueSnippet = tester.widget<SelectableText>(
         find.byType(SelectableText),

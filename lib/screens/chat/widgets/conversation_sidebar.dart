@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme_manager.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/conversation.dart';
 import '../../../widgets/alpha_icons.dart';
 import '../../../widgets/alpha_signature_icons.dart';
+import '../../../widgets/animated_nav_icons.dart';
+import '../../../widgets/animated_new_chat_button.dart';
+import '../../../widgets/animated_storage_icons.dart';
 
 typedef RenameConversationCallback = void Function(String id, String title);
 
@@ -128,13 +132,32 @@ enum _SidebarTab { recent, archived, temporary }
 
 class _ConversationSidebarState extends State<ConversationSidebar> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
 
   _SidebarTab _activeTab = _SidebarTab.recent;
   String _query = '';
+  bool _searchFocused = false;
+  bool _settingsHovered = false;
+  int _settingsSpinTick = 0;
   final Set<String> _expandedGroupIds = {};
 
   @override
+  void initState() {
+    super.initState();
+    _searchFocusNode.addListener(_onSearchFocusChange);
+  }
+
+  void _onSearchFocusChange() {
+    if (!mounted) return;
+    if (_searchFocused != _searchFocusNode.hasFocus) {
+      setState(() => _searchFocused = _searchFocusNode.hasFocus);
+    }
+  }
+
+  @override
   void dispose() {
+    _searchFocusNode.removeListener(_onSearchFocusChange);
+    _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -262,24 +285,53 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
         top: isChildBranch ? 1 : 2,
         bottom: isChildBranch ? 1 : 2,
       ),
-      child: Material(
-        color: isHighlighted
-            ? (selected
-                  ? colorScheme.secondaryContainer
-                  : colorScheme.secondaryContainer.withValues(alpha: 0.55))
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: isHighlighted
+              ? (isTemp
+                    ? (expiringSoon ? warningAmber : colorScheme.primary)
+                          .withValues(alpha: selected ? 0.16 : 0.09)
+                    : (selected
+                          ? colorScheme.secondaryContainer
+                          : colorScheme.secondaryContainer.withValues(
+                              alpha: 0.55,
+                            )))
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(12),
-          onTap: () => widget.onSelect(conversation),
-          child: Padding(
-            padding: const EdgeInsets.only(
-              left: 12,
-              right: 4,
-              top: 5,
-              bottom: 5,
-            ),
-            child: Row(
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => widget.onSelect(conversation),
+            child: Stack(
+              alignment: Alignment.centerLeft,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  width: 3.5,
+                  height: selected ? 20 : 0,
+                  margin: const EdgeInsets.only(left: 2),
+                  decoration: BoxDecoration(
+                    color: isTemp
+                        ? (expiringSoon ? warningAmber : const Color(0xFFF59E0B))
+                        : colorScheme.primary,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(
+                    left: 12,
+                    right: 4,
+                    top: 5,
+                    bottom: 5,
+                  ),
+                  child: Row(
               children: [
                 if (isTemp)
                   AlphaIcon(
@@ -484,6 +536,9 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
               ],
             ),
           ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -581,16 +636,11 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                     ),
                   ),
                   if (widget.onOpenCommandPalette != null)
-                    IconButton(
+                    AnimatedSearchButton(
                       key: const ValueKey('sidebar-search-btn'),
                       tooltip: isVi ? 'Tìm kiếm (Ctrl + K)' : 'Search (Ctrl + K)',
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 34,
-                        minHeight: 34,
-                      ),
                       onPressed: widget.onOpenCommandPalette,
-                      icon: const AlphaIcon(AlphaIcons.search, size: 18),
+                      size: 18,
                     ),
                   IconButton(
                     key: const ValueKey('sidebar-collapse-btn'),
@@ -608,21 +658,9 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: FilledButton.icon(
+              child: AnimatedNewChatButton(
                 onPressed: widget.onNewChat,
-                icon: const AlphaSignatureIcon.newChat(size: 18),
-                label: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    l10n.newConversation,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
-                  alignment: Alignment.centerLeft,
-                ),
+                label: l10n.newConversation,
               ),
             ),
             if (widget.onOpenStorage != null ||
@@ -642,7 +680,11 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        leading: const AlphaIcon(AlphaIcons.storage, size: 18),
+                        leading: AnimatedStorageGlyph(
+                          active:
+                              widget.activeSection == WorkspaceSection.storage,
+                          size: 18,
+                        ),
                         title: Text(isVi ? 'Lưu trữ' : 'Storage'),
                         onTap: widget.onOpenStorage,
                       ),
@@ -657,7 +699,11 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        leading: const AlphaIcon(AlphaIcons.plugin, size: 18),
+                        leading: AnimatedModuleGlyph(
+                          active:
+                              widget.activeSection == WorkspaceSection.module,
+                          size: 18,
+                        ),
                         title: const Text('Module'),
                         onTap: widget.onOpenModule,
                       ),
@@ -665,102 +711,152 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                 ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
-              child: TextField(
-                controller: _searchController,
-                onChanged: (value) {
-                  setState(() => _query = value);
-                },
-                decoration: InputDecoration(
-                  hintText: l10n.searchConversations,
-                  prefixIcon: const AlphaIcon(AlphaIcons.search, size: 19),
-                  suffixIcon: _query.isEmpty
-                      ? null
-                      : IconButton(
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _query = '');
-                          },
-                          icon: const AlphaIcon(AlphaIcons.close, size: 18),
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 6),
+              child: Builder(
+                builder: (context) {
+                  final visual = ThemeVisualStyle.forMode(
+                    ThemeManager().effectiveThemeMode,
+                  );
+                  final active = _searchFocused || _query.isNotEmpty;
+                  final searchRadius = visual.inputRadius.clamp(4.0, 14.0);
+                  return AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      color: active
+                          ? colorScheme.surface
+                          : colorScheme.surfaceContainerHighest.withValues(
+                              alpha: 0.55,
+                            ),
+                      borderRadius: BorderRadius.circular(searchRadius),
+                      border: Border.all(
+                        color: active
+                            ? colorScheme.primary.withValues(alpha: 0.85)
+                            : colorScheme.outlineVariant.withValues(alpha: 0.7),
+                        width: active ? 1.4 : 1.0,
+                      ),
+                      boxShadow: active
+                          ? [
+                              BoxShadow(
+                                color: colorScheme.primary.withValues(
+                                  alpha: 0.16,
+                                ),
+                                blurRadius: 10,
+                                offset: const Offset(0, 2),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: TextField(
+                      controller: _searchController,
+                      focusNode: _searchFocusNode,
+                      onChanged: (value) {
+                        setState(() => _query = value);
+                      },
+                      decoration: InputDecoration(
+                        hintText: l10n.searchConversations,
+                        filled: false,
+                        prefixIcon: AnimatedScale(
+                          scale: active ? 1.12 : 1.0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOutBack,
+                          child: AlphaIcon(
+                            AlphaIcons.search,
+                            size: 18,
+                            color: active
+                                ? colorScheme.primary
+                                : colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
+                        suffixIcon: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 160),
+                          transitionBuilder: (child, anim) => ScaleTransition(
+                            scale: anim,
+                            child: FadeTransition(opacity: anim, child: child),
+                          ),
+                          child: _query.isEmpty
+                              ? const SizedBox.shrink(key: ValueKey('empty'))
+                              : IconButton(
+                                  key: const ValueKey('clear'),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                  icon: AlphaIcon(
+                                    AlphaIcons.close,
+                                    size: 16,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                        ),
+                        isDense: true,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 10,
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: SegmentedButton<_SidebarTab>(
-                style: ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  padding: WidgetStateProperty.all(
-                    const EdgeInsets.symmetric(horizontal: 6),
-                  ),
-                ),
-                segments: [
-                  ButtonSegment(
-                    value: _SidebarTab.recent,
-                    label: Text(
-                      l10n.recent,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: _SidebarTab.archived,
-                    label: Text(
-                      l10n.saved,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                  ButtonSegment(
-                    value: _SidebarTab.temporary,
-                    label: Text(
-                      isVi ? 'Tạm thời' : 'Temp',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                ],
-                selected: {_activeTab},
-                onSelectionChanged: (selection) {
-                  setState(() {
-                    _activeTab = selection.first;
-                  });
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+              child: _ColoredSidebarTabBar(
+                activeTab: _activeTab,
+                recentLabel: l10n.recent,
+                savedLabel: l10n.saved,
+                tempLabel: isVi ? 'Tạm thời' : 'Temp',
+                onChanged: (tab) {
+                  if (tab != _activeTab) {
+                    setState(() => _activeTab = tab);
+                  }
                 },
-                showSelectedIcon: false,
               ),
             ),
             Expanded(
-              child: groups.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          _query.isNotEmpty
-                              ? l10n.noConversationSearchResult
-                              : _activeTab == _SidebarTab.archived
-                              ? l10n.noArchivedConversations
-                              : _activeTab == _SidebarTab.temporary
-                              ? (isVi
-                                    ? 'Chưa có cuộc trò chuyện tạm thời'
-                                    : 'No temporary chats')
-                              : l10n.noConversations,
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.bodySmall,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.03),
+                      end: Offset.zero,
+                    ).animate(anim),
+                    child: child,
+                  ),
+                ),
+                child: groups.isEmpty
+                    ? Center(
+                        key: ValueKey('sidebar-empty-${_activeTab.name}'),
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Text(
+                            _query.isNotEmpty
+                                ? l10n.noConversationSearchResult
+                                : _activeTab == _SidebarTab.archived
+                                ? l10n.noArchivedConversations
+                                : _activeTab == _SidebarTab.temporary
+                                ? (isVi
+                                      ? 'Chưa có cuộc trò chuyện tạm thời'
+                                      : 'No temporary chats')
+                                : l10n.noConversations,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
                         ),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      itemCount: listRows.length,
-                      itemBuilder: (_, index) {
+                      )
+                    : ListView.builder(
+                        key: ValueKey('sidebar-list-${_activeTab.name}'),
+                        padding: const EdgeInsets.only(bottom: 16),
+                        itemCount: listRows.length,
+                        itemBuilder: (_, index) {
                         final row = listRows[index];
                         if (row.header != null) {
                           return _sectionTitle(row.header!);
@@ -809,23 +905,36 @@ class _ConversationSidebarState extends State<ConversationSidebar> {
                         );
                       },
                     ),
+              ),
             ),
             if (widget.onOpenSettings != null) ...[
               const Divider(height: 1),
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-                child: ListTile(
-                  key: const ValueKey('sidebar-settings-btn'),
-                  dense: true,
-                  visualDensity: VisualDensity.compact,
-                  selected: widget.activeSection == WorkspaceSection.settings,
-                  selectedTileColor: colorScheme.secondaryContainer,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+                child: MouseRegion(
+                  onEnter: (_) => setState(() => _settingsHovered = true),
+                  onExit: (_) => setState(() => _settingsHovered = false),
+                  child: ListTile(
+                    key: const ValueKey('sidebar-settings-btn'),
+                    dense: true,
+                    visualDensity: VisualDensity.compact,
+                    selected: widget.activeSection == WorkspaceSection.settings,
+                    selectedTileColor: colorScheme.secondaryContainer,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    leading: AnimatedSettingsGlyph(
+                      active: widget.activeSection == WorkspaceSection.settings,
+                      hovered: _settingsHovered,
+                      spinTrigger: _settingsSpinTick,
+                      size: 18,
+                    ),
+                    title: Text(l10n.settings),
+                    onTap: () {
+                      setState(() => _settingsSpinTick++);
+                      widget.onOpenSettings?.call();
+                    },
                   ),
-                  leading: const AlphaIcon(AlphaIcons.settings, size: 18),
-                  title: Text(l10n.settings),
-                  onTap: widget.onOpenSettings,
                 ),
               ),
             ],
@@ -965,21 +1074,17 @@ class ConversationSidebarRail extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            IconButton(
+            AnimatedNewChatButton.icon(
               key: const ValueKey('rail-new-chat-btn'),
               tooltip: l10n.newConversation,
               onPressed: onNewChat,
-              icon: AlphaSignatureIcon.newChat(
-                size: 20,
-                color: colors.primary,
-              ),
             ),
             if (onOpenCommandPalette != null)
-              IconButton(
+              AnimatedSearchButton(
                 key: const ValueKey('rail-search-btn'),
                 tooltip: isVi ? 'Tìm kiếm (Ctrl + K)' : 'Search (Ctrl + K)',
                 onPressed: onOpenCommandPalette,
-                icon: const AlphaIcon(AlphaIcons.search, size: 19),
+                size: 19,
               ),
             if (onOpenStorage != null)
               IconButton(
@@ -992,7 +1097,10 @@ class ConversationSidebarRail extends StatelessWidget {
                       : Colors.transparent,
                 ),
                 onPressed: onOpenStorage,
-                icon: const AlphaIcon(AlphaIcons.storage, size: 19),
+                icon: AnimatedStorageGlyph(
+                  active: activeSection == WorkspaceSection.storage,
+                  size: 19,
+                ),
               ),
             if (onOpenModule != null)
               IconButton(
@@ -1005,7 +1113,10 @@ class ConversationSidebarRail extends StatelessWidget {
                       : Colors.transparent,
                 ),
                 onPressed: onOpenModule,
-                icon: const AlphaIcon(AlphaIcons.plugin, size: 19),
+                icon: AnimatedModuleGlyph(
+                  active: activeSection == WorkspaceSection.module,
+                  size: 19,
+                ),
               ),
             if (visibleRecent.isNotEmpty) ...[
               const Padding(
@@ -1065,21 +1176,186 @@ class ConversationSidebarRail extends StatelessWidget {
               const Divider(height: 1),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
-                child: IconButton(
-                  key: const ValueKey('rail-settings-btn'),
+                child: _RailSettingsButton(
                   tooltip: l10n.settings,
-                  isSelected: activeSection == WorkspaceSection.settings,
-                  style: IconButton.styleFrom(
-                    backgroundColor: activeSection == WorkspaceSection.settings
-                        ? colors.secondaryContainer
-                        : Colors.transparent,
-                  ),
-                  onPressed: onOpenSettings,
-                  icon: const AlphaIcon(AlphaIcons.settings, size: 19),
+                  active: activeSection == WorkspaceSection.settings,
+                  onPressed: onOpenSettings!,
                 ),
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Colorful sliding-pill tab switcher for `Recent`, `Saved`, and `Temp`.
+/// Each tab carries its own signature accent tint and smoothly glides its
+/// active pill backdrop across the track.
+class _ColoredSidebarTabBar extends StatelessWidget {
+  final _SidebarTab activeTab;
+  final String recentLabel;
+  final String savedLabel;
+  final String tempLabel;
+  final ValueChanged<_SidebarTab> onChanged;
+
+  const _ColoredSidebarTabBar({
+    required this.activeTab,
+    required this.recentLabel,
+    required this.savedLabel,
+    required this.tempLabel,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final visual = ThemeVisualStyle.forMode(ThemeManager().effectiveThemeMode);
+    final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final duration = disableAnim
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
+    final radius = visual.buttonRadius.clamp(4.0, 12.0);
+    final innerRadius = (radius - 2).clamp(3.0, 10.0);
+
+    final tabs = <(_SidebarTab, String, Color)>[
+      (_SidebarTab.recent, recentLabel, colors.primary),
+      (_SidebarTab.archived, savedLabel, const Color(0xFF10B981)),
+      (_SidebarTab.temporary, tempLabel, const Color(0xFFF59E0B)),
+    ];
+    final activeIdx = tabs.indexWhere((t) => t.$1 == activeTab).clamp(0, 2);
+    final activeColor = tabs[activeIdx].$3;
+    final alignX = -1.0 + activeIdx * 1.0;
+
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.6),
+        ),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: duration,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment(alignX, 0),
+            child: FractionallySizedBox(
+              widthFactor: 1 / 3,
+              heightFactor: 1.0,
+              child: AnimatedContainer(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                decoration: BoxDecoration(
+                  color: activeColor.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(innerRadius),
+                  border: Border.all(
+                    color: activeColor.withValues(alpha: 0.65),
+                    width: 1.0,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: activeColor.withValues(alpha: 0.18),
+                      blurRadius: 8,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              for (final (tab, label, accent) in tabs)
+                Expanded(
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(innerRadius),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => onChanged(tab),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: AnimatedDefaultTextStyle(
+                            duration: duration,
+                            style: (Theme.of(context).textTheme.labelSmall ??
+                                    const TextStyle())
+                                .copyWith(
+                                  fontSize: 11.5,
+                                  fontWeight: tab == activeTab
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: tab == activeTab
+                                      ? accent
+                                      : colors.onSurfaceVariant,
+                                ),
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailSettingsButton extends StatefulWidget {
+  final String tooltip;
+  final bool active;
+  final VoidCallback onPressed;
+
+  const _RailSettingsButton({
+    required this.tooltip,
+    required this.active,
+    required this.onPressed,
+  });
+
+  @override
+  State<_RailSettingsButton> createState() => _RailSettingsButtonState();
+}
+
+class _RailSettingsButtonState extends State<_RailSettingsButton> {
+  bool _hovered = false;
+  int _spinTick = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: IconButton(
+        key: const ValueKey('rail-settings-btn'),
+        tooltip: widget.tooltip,
+        isSelected: widget.active,
+        style: IconButton.styleFrom(
+          backgroundColor: widget.active
+              ? colors.secondaryContainer
+              : Colors.transparent,
+        ),
+        onPressed: () {
+          setState(() => _spinTick++);
+          widget.onPressed();
+        },
+        icon: AnimatedSettingsGlyph(
+          active: widget.active,
+          hovered: _hovered,
+          spinTrigger: _spinTick,
+          size: 19,
         ),
       ),
     );

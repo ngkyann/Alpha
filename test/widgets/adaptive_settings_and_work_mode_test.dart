@@ -103,10 +103,10 @@ void main() {
       expect(find.byKey(const ValueKey('settings-nav-stats')), findsNothing);
       expect(find.byKey(const ValueKey('settings-nav-api-bridge')), findsNothing);
 
-      // Switch to Dev Mode -> both Dev-only entries appear immediately.
+      // Switch to Advance Mode -> both Advance-only entries appear immediately.
       await tester.tap(find.byKey(const ValueKey('settings-nav-workmode')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Dev Mode'));
+      await tester.tap(find.text('Advance').first);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('settings-nav-stats')), findsOneWidget);
       expect(find.byKey(const ValueKey('settings-nav-api-bridge')), findsOneWidget);

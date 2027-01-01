@@ -59,7 +59,6 @@ class StorageImportResult {
 class StorageArchiveService {
   static const int maxEntryCount = 10000;
   static const int maxSingleEntryBytes = 250 * 1024 * 1024; // 250 MB per entry
-  static const double maxCompressionRatio = 50.0;
   static const Uuid _uuid = Uuid();
 
   final DatabaseService _db;

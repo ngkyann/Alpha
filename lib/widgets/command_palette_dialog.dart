@@ -302,7 +302,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         id: 'setting-auto-recall',
         kind: _PaletteItemKind.setting,
         icon: AlphaIcons.reasoning,
-        title: 'Auto-Recall',
+        title: isVi ? 'Tự gợi nhớ' : 'Auto-Recall',
         subtitle: isVi
             ? 'Tự nạp ngữ cảnh & bộ nhớ liên quan khi gửi/gọi lại prompt'
             : 'Automatically attach relevant memory when sending or recalling',
@@ -328,7 +328,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         id: 'setting-auto-branch',
         kind: _PaletteItemKind.setting,
         icon: AlphaIcons.branch,
-        title: 'Auto-Branch',
+        title: isVi ? 'Tự tạo nhánh' : 'Auto-Branch',
         subtitle: isVi
             ? 'Tạo nhánh mới khi sửa/gọi lại prompt thay vì ghi đè'
             : 'Create a sibling branch on edit/recall instead of overwriting',
@@ -435,7 +435,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         icon: AlphaIcons.palette,
         title: isVi ? 'Giao diện (Theme)' : 'Theme',
         subtitle: isVi
-            ? 'Hệ thống • Sáng • Tối • Xám • 4 mùa'
+            ? 'Hệ thống • Sáng • Tối • Xám • Theo mùa'
             : 'System • Light • Dark • Gray • Seasonal',
         keywords: const [
           'theme',
@@ -463,7 +463,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
             (AppThemeMode.light, isVi ? 'Sáng' : 'Light'),
             (AppThemeMode.dark, isVi ? 'Tối' : 'Dark'),
             (AppThemeMode.gray, isVi ? 'Xám' : 'Gray'),
-      (AppThemeMode.seasonal, isVi ? '4 mùa' : 'Seasonal'),
+      (AppThemeMode.seasonal, isVi ? 'Theo mùa' : 'Seasonal'),
           ],
           onSelect: (m) async {
             await _themeManager.setTheme(m);
@@ -506,10 +506,10 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         id: 'setting-key-tier',
         kind: _PaletteItemKind.setting,
         icon: AlphaIcons.layers,
-        title: isVi ? 'Điều phối 2 ngăn key' : 'Key Tier Routing',
+        title: isVi ? 'Điều phối API Key' : 'Key Tier Routing',
         subtitle: isVi
-            ? 'Tự phân • Ngăn 1 • Chỉ Paid'
-            : 'Auto • Slot 1 • Paid Only',
+            ? 'Tự phân • API Key • Paid'
+            : 'Auto • API Key • Paid',
         keywords: const [
           'key tier',
           'tier',
@@ -525,7 +525,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
           current: _keyTier,
           items: [
             (KeyTierPreference.autoBySensitivity, isVi ? 'Tự phân' : 'Auto'),
-            (KeyTierPreference.preferGeneralFree, isVi ? 'Ngăn 1' : 'Slot 1'),
+            (KeyTierPreference.preferGeneralFree, 'API Key'),
             (KeyTierPreference.preferPaid, 'Paid'),
           ],
           onSelect: _setKeyTier,
@@ -588,10 +588,10 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         id: 'page-settings-ai',
         kind: _PaletteItemKind.page,
         icon: AlphaIcons.sparkles,
-        title: isVi ? 'Cài đặt → AI & bộ nhớ' : 'Settings → AI & Memory',
+        title: isVi ? 'Cài đặt → AI' : 'Settings → AI',
         subtitle: isVi
-            ? 'Auto-Recall, Auto-Branch, bộ nhớ dài hạn & điều phối'
-            : 'Auto-Recall, Auto-Branch, memory, and routing',
+            ? 'Tự gợi nhớ, tự tạo nhánh & điều phối'
+            : 'Auto-Recall, Auto-Branch, and routing',
         keywords: const ['settings', 'cai dat', 'ai', 'memory', 'bo nho', 'recall', 'branch'],
         onInvoke: () => _openPage(const SettingsScreen(initialCategoryIndex: 1)),
       ),
@@ -612,7 +612,7 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
         icon: AlphaIcons.palette,
         title: isVi ? 'Cài đặt → Giao diện' : 'Settings → Theme',
         subtitle: isVi
-            ? 'Theme, 4 mùa, bộ icon, cỡ chữ và ngôn ngữ'
+            ? 'Theme, theo mùa, bộ icon, cỡ chữ và ngôn ngữ'
             : 'Theme, seasonal, icon packs, text size, and language',
         keywords: const [
           'settings',

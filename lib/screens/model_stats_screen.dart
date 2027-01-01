@@ -1,20 +1,19 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
-import '../core/app_dependencies.dart';
-import '../core/constants.dart';
-import '../core/responsive.dart';
 import '../core/theme_manager.dart';
+import '../models/ai_provider_preset.dart';
+import '../models/api_key_account.dart';
 import '../models/model_stats.dart';
-import '../models/orchestration_plan.dart';
 import '../services/api_key_pool_service.dart';
-import '../services/atl_service.dart';
 import '../services/model_discovery_service.dart';
+import '../services/model_ping_coordinator.dart';
 import '../services/model_stats_service.dart';
-import '../services/orchestrator.dart';
 import '../widgets/alpha_icons.dart';
+import '../widgets/animated_nav_icons.dart';
 
-/// OpenRouter-inspired Model Statistics & Prompt-aware P/P Leaderboard.
+/// Single-column Model Analytics leaderboard anchored to Artificial Analysis
+/// (`https://artificialanalysis.ai/`) initial baseline scores and updated by
+/// real user telemetry + lightweight `"Kiểm tra phản hồi"` ping checks.
 class ModelStatsScreen extends StatefulWidget {
   const ModelStatsScreen({super.key});
 
@@ -23,134 +22,152 @@ class ModelStatsScreen extends StatefulWidget {
 }
 
 class _ModelStatsScreenState extends State<ModelStatsScreen> {
+  static const int _maxBatchPingCount = 6;
+
   final _poolService = ApiKeyPoolService();
   final _discovery = ModelDiscoveryService();
   final _statsService = ModelStatsService();
-  final _atlService = AtlService();
-  final _probeController = TextEditingController(
-    text: 'Write a clean Dart function to parse SSE streams and handle retries',
-  );
+  final _pingCoordinator = ModelPingCoordinator.instance;
 
   bool _loading = true;
-  bool _evaluating = false;
+  bool _switching = false;
   int _loadSeq = 0;
+
   PromptIntent _selectedIntent = PromptIntent.quickChat;
-  PromptIntent? _orchestratorOverrideIntent;
-  List<AvailableAiModel> _cachedModels = const [];
-  List<ModelPpEvaluation> _evaluations = [];
-  OrchestrationDecision? _lastDecision;
   String? _providerFilter;
+  List<ApiKeyAccount> _enabledAccounts = const [];
+  List<AvailableAiModel> _cachedModels = const [];
+  List<ModelPpEvaluation> _evaluations = const [];
 
   @override
   void initState() {
     super.initState();
+    _pingCoordinator.revision.addListener(_onPingStateChanged);
+    _pingCoordinator.statsRevision.addListener(_onPingStatsPersisted);
     _load();
   }
 
   @override
   void dispose() {
-    _probeController.dispose();
-    _atlService.dispose();
+    _pingCoordinator.revision.removeListener(_onPingStateChanged);
+    _pingCoordinator.statsRevision.removeListener(_onPingStatsPersisted);
     super.dispose();
   }
 
-  Future<void> _load({
-    bool evaluateSample = true,
-    bool showSpinner = true,
-  }) async {
+  void _onPingStateChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  void _onPingStatsPersisted() {
+    if (!mounted || _cachedModels.isEmpty) return;
+    _refreshRankingsOnly();
+  }
+
+  Future<void> _refreshRankingsOnly() async {
+    try {
+      final ranked = await _statsService.rankModelsForPrompt(
+        models: _cachedModels,
+        intent: _selectedIntent,
+      );
+      if (!mounted) return;
+      setState(() => _evaluations = ranked);
+    } catch (_) {}
+  }
+
+  Future<void> _load({bool showSpinner = true}) async {
     final reqId = ++_loadSeq;
     if (showSpinner) {
       setState(() => _loading = true);
     } else {
-      setState(() => _evaluating = true);
+      setState(() => _switching = true);
     }
     try {
       final accounts = await _poolService.loadAccounts();
-      final enabled = accounts.where((a) => a.enabled).toList();
+      final enabled = accounts
+          .where((a) => a.enabled && a.hasValidConfiguration)
+          .toList(growable: false);
       final models = enabled.isEmpty
           ? <AvailableAiModel>[]
           : await _discovery.getModelsForPool(enabled);
-
-      if (evaluateSample && !kIsWeb) {
-        final orchestrator = Orchestrator(
-          localAi,
-          atlService: _atlService,
-          statsService: _statsService,
-        );
-        final decision = await orchestrator.orchestrate(
-          userInput: _probeController.text,
-          availableModels: models,
-          captureMemory: false,
-        );
-        final effectiveIntent = _orchestratorOverrideIntent ?? decision.intent;
-        final ranked = effectiveIntent == decision.intent
-            ? decision.rankedModels
-            : await _statsService.rankModelsForPrompt(
-                models: models,
-                intent: effectiveIntent,
-              );
-        if (!mounted || reqId != _loadSeq) return;
-        setState(() {
-          _cachedModels = models;
-          _lastDecision = decision;
-          _selectedIntent = effectiveIntent;
-          _evaluations = ranked;
-          _loading = false;
-          _evaluating = false;
-        });
-      } else {
-        final ranked = await _statsService.rankModelsForPrompt(
-          models: models,
-          intent: _selectedIntent,
-        );
-        if (!mounted || reqId != _loadSeq) return;
-        setState(() {
-          _cachedModels = models;
-          _evaluations = ranked;
-          _loading = false;
-          _evaluating = false;
-        });
-      }
+      final ranked = await _statsService.rankModelsForPrompt(
+        models: models,
+        intent: _selectedIntent,
+      );
+      if (!mounted || reqId != _loadSeq) return;
+      setState(() {
+        _enabledAccounts = enabled;
+        _cachedModels = models;
+        _evaluations = ranked;
+        _loading = false;
+        _switching = false;
+      });
     } catch (_) {
       if (mounted && reqId == _loadSeq) {
         setState(() {
           _loading = false;
-          _evaluating = false;
+          _switching = false;
         });
       }
     }
   }
 
-  Future<void> _switchIntent(
-    PromptIntent intent, {
-    bool syncOverride = true,
-  }) async {
+  Future<void> _switchIntent(PromptIntent intent) async {
     final reqId = ++_loadSeq;
     setState(() {
       _selectedIntent = intent;
-      if (syncOverride) _orchestratorOverrideIntent = intent;
-      _evaluating = true;
+      _switching = true;
     });
-    final models = _cachedModels;
-    if (models.isEmpty) {
-      await _load(evaluateSample: false, showSpinner: false);
+    if (_cachedModels.isEmpty) {
+      await _load(showSpinner: false);
       return;
     }
     try {
       final ranked = await _statsService.rankModelsForPrompt(
-        models: models,
+        models: _cachedModels,
         intent: intent,
       );
       if (!mounted || reqId != _loadSeq) return;
       setState(() {
         _evaluations = ranked;
-        _evaluating = false;
+        _switching = false;
       });
     } catch (_) {
       if (mounted && reqId == _loadSeq) {
-        setState(() => _evaluating = false);
+        setState(() => _switching = false);
       }
     }
+  }
+
+  ApiKeyAccount? _accountForModel(AvailableAiModel model) {
+    for (final acc in _enabledAccounts) {
+      if (acc.providerId == model.providerId) return acc;
+    }
+    return null;
+  }
+
+  void _runResponseCheck(List<ModelPpEvaluation> targets) {
+    if (targets.isEmpty) return;
+    final subset = targets
+        .where((e) => !_pingCoordinator.isPinging(e.model.uniqueKey))
+        .take(_maxBatchPingCount)
+        .map((e) => e.model)
+        .toList(growable: false);
+    if (subset.isEmpty) return;
+    _pingCoordinator.pingManyParallel(
+      models: subset,
+      accounts: _enabledAccounts,
+      intent: _selectedIntent,
+    );
+  }
+
+  void _runSinglePing(AvailableAiModel model) {
+    if (_pingCoordinator.isPinging(model.uniqueKey)) return;
+    _pingCoordinator.pingOne(
+      model: model,
+      account: _accountForModel(model),
+      intent: _selectedIntent,
+    );
   }
 
   Future<void> _clearStats() async {
@@ -158,11 +175,11 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(isVi ? 'Xóa toàn bộ thống kê?' : 'Reset model telemetry?'),
+        title: Text(isVi ? 'Xóa thống kê?' : 'Reset stats?'),
         content: Text(
           isVi
-              ? 'Số lượt gọi, độ trễ và điểm P/P sẽ được đặt lại về 0.'
-              : 'All call counts, latency stats, and P/P history will be cleared.',
+              ? 'Đặt lại lượt gọi và độ trễ về 0.'
+              : 'Reset call counts and latency to 0.',
         ),
         actions: [
           TextButton(
@@ -178,30 +195,27 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
     );
     if (confirmed != true || !mounted) return;
     await _statsService.clearAllStats();
+    _pingCoordinator.clearResults();
     if (!mounted) return;
-    await _load(evaluateSample: false);
+    await _load(showSpinner: false);
   }
 
-  String _tierLabel(ModelCostTier tier, bool isVi) {
-    return switch (tier) {
-      ModelCostTier.free => 'Free',
-      ModelCostTier.low => isVi ? 'Giá thấp' : 'Low Cost',
-      ModelCostTier.medium => isVi ? 'Trung bình' : 'Standard',
-      ModelCostTier.high => isVi ? 'Cao cấp' : 'Premium',
-    };
-  }
+  String _tierLabel(ModelCostTier tier, bool isVi) => switch (tier) {
+    ModelCostTier.free => 'Free',
+    ModelCostTier.low => isVi ? 'Thấp' : 'Low',
+    ModelCostTier.medium => isVi ? 'Vừa' : 'Mid',
+    ModelCostTier.high => isVi ? 'Cao' : 'High',
+  };
 
-  String _intentLabel(PromptIntent intent, bool isVi) {
-    return switch (intent) {
-      PromptIntent.quickChat => isVi ? 'Chat nhanh' : 'Quick Chat',
-      PromptIntent.coding => isVi ? 'Lập trình' : 'Coding',
-      PromptIntent.reasoning => isVi ? 'Suy luận' : 'Reasoning',
-      PromptIntent.summarization => isVi ? 'Tóm tắt' : 'Summarization',
-      PromptIntent.creative => isVi ? 'Sáng tạo' : 'Creative',
-      PromptIntent.vision => isVi ? 'Hình ảnh' : 'Vision',
-      PromptIntent.longContext => isVi ? 'Ngữ cảnh dài' : 'Long Context',
-    };
-  }
+  String _intentLabel(PromptIntent intent, bool isVi) => switch (intent) {
+    PromptIntent.quickChat => isVi ? 'Chat nhanh' : 'Quick Chat',
+    PromptIntent.coding => isVi ? 'Lập trình' : 'Coding',
+    PromptIntent.reasoning => isVi ? 'Suy luận' : 'Reasoning',
+    PromptIntent.summarization => isVi ? 'Tóm tắt' : 'Summary',
+    PromptIntent.creative => isVi ? 'Sáng tạo' : 'Creative',
+    PromptIntent.vision => isVi ? 'Hình ảnh' : 'Vision',
+    PromptIntent.longContext => isVi ? 'Ngữ cảnh dài' : 'Long Context',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -219,7 +233,15 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
       (sum, e) => sum + e.stats.successCalls,
     );
     final overallSuccessPct =
-        totalCalls == 0 ? 100.0 : (totalSuccess / totalCalls) * 100.0;
+        totalCalls == 0 ? 0.0 : (totalSuccess / totalCalls) * 100.0;
+
+    final latencySamples = _evaluations
+        .where((e) => e.stats.avgFirstChunkMs > 0)
+        .map((e) => e.stats.avgFirstChunkMs)
+        .toList(growable: false);
+    final avgLatencyMs = latencySamples.isEmpty
+        ? 0.0
+        : latencySamples.reduce((a, b) => a + b) / latencySamples.length;
 
     final providerIds =
         _evaluations.map((e) => e.model.providerId).toSet().toList();
@@ -230,23 +252,27 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
     final filtered = effectiveProviderFilter == null
         ? _evaluations
         : _evaluations
-            .where((e) => e.model.providerId == effectiveProviderFilter)
-            .toList(growable: false);
+              .where((e) => e.model.providerId == effectiveProviderFilter)
+              .toList(growable: false);
+    final activePingCount = _pingCoordinator.activeCount;
+    final hasIdleBatchTarget = filtered
+        .take(_maxBatchPingCount)
+        .any((e) => !_pingCoordinator.isPinging(e.model.uniqueKey));
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          isVi ? 'Thống kê model' : 'Model Analytics',
-        ),
+        title: Text(isVi ? 'Thống kê model' : 'Model Analytics'),
         actions: [
-          IconButton(
+          AnimatedRefreshButton(
             tooltip: isVi ? 'Làm mới' : 'Refresh',
-            onPressed: () => _load(evaluateSample: true),
-            icon: const AlphaIcon(AlphaIcons.refresh),
+            spinning: _switching,
+            onPressed: () => _load(showSpinner: false),
           ),
           IconButton(
-            tooltip: isVi ? 'Xóa thống kê' : 'Reset Telemetry',
-            onPressed: totalCalls == 0 ? null : _clearStats,
+            tooltip: isVi ? 'Xóa thống kê' : 'Reset',
+            onPressed: (totalCalls == 0 && _pingCoordinator.lastResults.isEmpty)
+                ? null
+                : _clearStats,
             icon: const AlphaIcon(AlphaIcons.deleteSweep),
           ),
         ],
@@ -256,273 +282,186 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
           : Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 980),
+                constraints: const BoxConstraints(maxWidth: 720),
                 child: ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    // Orchestrator Simulation Banner (Native only — Web has no Local AI)
-                    if (!kIsWeb) ...[
-                      Card(
-                        key: const ValueKey('model-stats-local-orchestrator-card'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  AlphaIcon(
-                                    AlphaIcons.hub,
-                                    color: colors.primary,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      isVi
-                                          ? 'AI Local điều phối • ${localAi.isReady ? "${LocalAiConstants.modelName} sẵn sàng" : "Quy tắc cục bộ"}'
-                                          : 'Local AI Orchestrator • ${localAi.isReady ? "${LocalAiConstants.modelName} Ready" : "Local Rules"}',
-                                      style: theme.textTheme.titleSmall?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ),
-                                  if (_evaluating)
-                                    const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 10,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  SizedBox(
-                                    width: 460,
-                                    child: TextField(
-                                      controller: _probeController,
-                                      decoration: InputDecoration(
-                                        isDense: true,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                              horizontal: 12,
-                                              vertical: 12,
-                                            ),
-                                        labelText: isVi
-                                            ? 'Thử đánh giá P/P cho prompt bất kỳ'
-                                            : 'Simulate P/P routing for a sample prompt',
-                                      ),
-                                    ),
-                                  ),
-                                  DropdownButton<PromptIntent?>(
-                                    key: const ValueKey(
-                                      'model-stats-intent-override-dropdown',
-                                    ),
-                                    value: _orchestratorOverrideIntent,
-                                    underline: const SizedBox.shrink(),
-                                    hint: Text(
-                                      isVi ? 'Phân loại: Tự động' : 'Intent: Auto',
-                                    ),
-                                    items: [
-                                      DropdownMenuItem<PromptIntent?>(
-                                        value: null,
-                                        child: Text(
-                                          isVi
-                                              ? 'Phân loại: Tự động'
-                                              : 'Intent: Auto',
-                                        ),
-                                      ),
-                                      for (final intent in PromptIntent.values)
-                                        DropdownMenuItem<PromptIntent?>(
-                                          value: intent,
-                                          child: Text(
-                                            _intentLabel(intent, isVi),
-                                          ),
-                                        ),
-                                    ],
-                                    onChanged: (value) {
-                                      if (value == null) {
-                                        setState(
-                                          () => _orchestratorOverrideIntent =
-                                              null,
-                                        );
-                                        _load(
-                                          evaluateSample: true,
-                                          showSpinner: false,
-                                        );
-                                      } else {
-                                        _switchIntent(
-                                          value,
-                                          syncOverride: true,
-                                        );
-                                      }
-                                    },
-                                  ),
-                                  FilledButton.icon(
-                                    onPressed: _evaluating
-                                        ? null
-                                        : () => _load(
-                                              evaluateSample: true,
-                                              showSpinner: false,
-                                            ),
-                                    icon: const AlphaIcon(
-                                      AlphaIcons.bolt,
-                                      size: 18,
-                                    ),
-                                    label: Text(isVi ? 'Chấm P/P' : 'Evaluate'),
-                                  ),
-                                ],
-                              ),
-                              if (_lastDecision != null) ...[
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    Chip(
-                                      avatar: const AlphaIcon(
-                                        AlphaIcons.category,
-                                        size: 16,
-                                      ),
-                                      label: Text(
-                                        '${isVi ? "Phân loại" : "Intent"}: ${_intentLabel(_selectedIntent, isVi)}',
-                                      ),
-                                    ),
-                                    if (_evaluations.isNotEmpty)
-                                      Chip(
-                                        avatar: AlphaIcon(
-                                          AlphaIcons.premium,
-                                          size: 16,
-                                          color: statusColors?.success ??
-                                              colors.primary,
-                                        ),
-                                        label: Text(
-                                          '${isVi ? "P/P cao nhất" : "Best P/P"}: ${_evaluations.first.model.name} (${_evaluations.first.ppScore.round()}/100)',
-                                        ),
-                                      ),
-                                    if (_lastDecision!
-                                        .activatedSkillNames.isNotEmpty)
-                                      Chip(
-                                        avatar: const AlphaIcon(
-                                          AlphaIcons.plugin,
-                                          size: 16,
-                                        ),
-                                        label: Text(
-                                          'Skills: ${_lastDecision!.activatedSkillNames.join(", ")}',
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
+                    // Vertical single-column category selector dropdown
+                    DropdownButtonFormField<PromptIntent>(
+                      key: const ValueKey('model-stats-category-dropdown'),
+                      initialValue: _selectedIntent,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        isDense: true,
+                        labelText: isVi ? 'Phân loại' : 'Category',
+                        prefixIcon: const AlphaIcon(
+                          AlphaIcons.category,
+                          size: 18,
                         ),
                       ),
-                      const SizedBox(height: 14),
-                    ],
-                    // KPI Row
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final compact =
-                            constraints.maxWidth < AppBreakpoints.compactMax;
-                        final kpis = [
-                          _kpiCard(
-                            context,
-                            isVi ? 'Model khả dụng' : 'Usable Models',
-                            '${_evaluations.length}',
-                            AlphaIcons.memory,
-                          ),
-                          _kpiCard(
-                            context,
-                            isVi ? 'Tổng lượt gọi' : 'Total Requests',
-                            '$totalCalls',
-                            AlphaIcons.stats,
-                          ),
-                          _kpiCard(
-                            context,
-                            isVi ? 'Tỷ lệ thành công' : 'Success Rate',
-                            '${overallSuccessPct.toStringAsFixed(0)}%',
-                            AlphaIcons.verified,
-                          ),
-                        ];
-                        if (compact) {
-                          return Column(
-                            children: [
-                              for (var i = 0; i < kpis.length; i++) ...[
-                                kpis[i],
-                                if (i < kpis.length - 1)
-                                  const SizedBox(height: 8),
-                              ],
-                            ],
-                          );
+                      items: PromptIntent.values
+                          .map(
+                            (intent) => DropdownMenuItem<PromptIntent>(
+                              value: intent,
+                              child: Text(_intentLabel(intent, isVi)),
+                            ),
+                          )
+                          .toList(growable: false),
+                      onChanged: (value) {
+                        if (value != null && value != _selectedIntent) {
+                          _switchIntent(value);
                         }
-                        return Row(
-                          children: [
-                            for (var i = 0; i < kpis.length; i++) ...[
-                              Expanded(child: kpis[i]),
-                              if (i < kpis.length - 1)
-                                const SizedBox(width: 10),
-                            ],
-                          ],
-                        );
                       },
                     ),
-                    const SizedBox(height: 14),
-                    // Intent & Provider Filter Strip
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final intent in PromptIntent.values) ...[
-                            FilterChip(
-                              label: Text(_intentLabel(intent, isVi)),
-                              selected: _selectedIntent == intent,
-                              onSelected: (_) {
-                                _switchIntent(intent, syncOverride: true);
-                              },
+                    if (providerIds.length > 1) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String?>(
+                        key: const ValueKey('model-stats-provider-dropdown'),
+                        initialValue: effectiveProviderFilter,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          isDense: true,
+                          labelText: isVi ? 'Nhà cung cấp' : 'Provider',
+                        ),
+                        items: [
+                          DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text(isVi ? 'Tất cả' : 'All'),
+                          ),
+                          for (final id in providerIds)
+                            DropdownMenuItem<String?>(
+                              value: id,
+                              child: Text(
+                                ProviderRegistry.byId(id).displayName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                            const SizedBox(width: 6),
-                          ],
-                          if (providerIds.length > 1) ...[
-                            const SizedBox(width: 8),
-                            DropdownButton<String?>(
-                              value: effectiveProviderFilter,
-                              underline: const SizedBox.shrink(),
-                              hint: Text(isVi ? 'Tất cả nhà cung cấp' : 'All'),
-                              items: [
-                                DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text(isVi ? 'Tất cả nhà cung cấp' : 'All'),
+                        ],
+                        onChanged: (v) => setState(() => _providerFilter = v),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    // Lightweight Ping / Response Check card
+                    Card(
+                      key: const ValueKey('model-stats-ping-card'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                AlphaIcon(
+                                  AlphaIcons.bolt,
+                                  size: 18,
+                                  color: colors.primary,
                                 ),
-                                ...providerIds.map(
-                                  (id) => DropdownMenuItem<String?>(
-                                    value: id,
-                                    child: Text(id),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    isVi
+                                        ? 'Kiểm tra phản hồi'
+                                        : 'Response Check',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                FilledButton.icon(
+                                  key: const ValueKey('model-stats-ping-btn'),
+                                  onPressed: (!hasIdleBatchTarget || filtered.isEmpty)
+                                      ? null
+                                      : () => _runResponseCheck(filtered),
+                                  icon: activePingCount > 0
+                                      ? const SizedBox(
+                                          width: 14,
+                                          height: 14,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const AlphaIcon(
+                                          AlphaIcons.play,
+                                          size: 16,
+                                        ),
+                                  label: Text(
+                                    activePingCount > 0
+                                        ? (isVi
+                                              ? 'Đang gửi ($activePingCount)'
+                                              : 'Pinging ($activePingCount)')
+                                        : (isVi ? 'Kiểm tra' : 'Ping'),
                                   ),
                                 ),
                               ],
-                              onChanged: (v) =>
-                                  setState(() => _providerFilter = v),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _compactStatTile(
+                                    context,
+                                    label: isVi ? 'Phản hồi' : 'Success',
+                                    value: totalCalls == 0
+                                        ? '—'
+                                        : '${overallSuccessPct.round()}%',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _compactStatTile(
+                                    context,
+                                    label: isVi ? 'Trung bình' : 'Avg time',
+                                    value: avgLatencyMs <= 0
+                                        ? '—'
+                                        : '${avgLatencyMs.round()}ms',
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _compactStatTile(
+                                    context,
+                                    label: isVi ? 'Lượt gọi' : 'Calls',
+                                    value: '$totalCalls',
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    isVi
+                                        ? 'Điểm chuẩn: artificialanalysis.ai • cập nhật theo sử dụng thực tế.'
+                                        : 'Baseline: artificialanalysis.ai • adjusts with real usage.',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                                if (_switching)
+                                  const SizedBox(
+                                    width: 12,
+                                    height: 12,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.8,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     if (filtered.isEmpty)
                       Card(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
                           child: Text(
                             isVi
-                                ? 'Chưa có model nào được tải. Hãy thêm API key trong cài đặt.'
-                                : 'No models discovered yet. Add an API Key in Settings first.',
+                                ? 'Chưa có model. Hãy thêm API Key.'
+                                : 'No models yet. Add an API Key.',
                             textAlign: TextAlign.center,
                           ),
                         ),
@@ -545,47 +484,38 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
     );
   }
 
-  Widget _kpiCard(
-    BuildContext context,
-    String title,
-    String value,
-    AlphaGlyph icon,
-  ) {
+  Widget _compactStatTile(
+    BuildContext context, {
+    required String label,
+    required String value,
+  }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: colors.primary.withValues(alpha: 0.14),
-              child: AlphaIcon(icon, color: colors.primary, size: 20),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: colors.onSurfaceVariant,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  Text(
-                    value,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
+          ),
+          Text(
+            value,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -611,6 +541,8 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
     final successPct = eval.stats.totalCalls > 0
         ? '${(eval.stats.successRate * 100).round()}%'
         : '—';
+    final isPingingThis = _pingCoordinator.isPinging(eval.model.uniqueKey);
+    final lastResult = _pingCoordinator.resultFor(eval.model.uniqueKey);
 
     return Card(
       child: Padding(
@@ -649,7 +581,7 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       Text(
-                        '${eval.model.providerName} • ${eval.model.name}',
+                        '${eval.model.providerName} • ${_tierLabel(eval.costTier, isVi)}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall,
@@ -657,21 +589,27 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
                     ],
                   ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'P/P ${eval.ppScore.round()}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: gradeColor,
-                      ),
-                    ),
-                    Text(
-                      eval.costTier.name.toUpperCase(),
-                      style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
-                    ),
-                  ],
+                Text(
+                  '${eval.ppScore.round()}',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: gradeColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                IconButton(
+                  tooltip: isVi ? 'Kiểm tra phản hồi' : 'Ping model',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: isPingingThis
+                      ? null
+                      : () => _runSinglePing(eval.model),
+                  icon: isPingingThis
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const AlphaIcon(AlphaIcons.bolt, size: 18),
                 ),
               ],
             ),
@@ -689,21 +627,53 @@ class _ModelStatsScreenState extends State<ModelStatsScreen> {
               runSpacing: 4,
               children: [
                 Text(
-                  '${_tierLabel(eval.costTier, isVi)} • ${_intentLabel(_selectedIntent, isVi)}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                Text(
                   '${isVi ? "Gọi" : "Calls"}: ${eval.stats.totalCalls}',
                   style: theme.textTheme.bodySmall,
                 ),
                 Text(
-                  '${isVi ? "Thành công" : "OK"}: $successPct',
+                  '${isVi ? "Phản hồi" : "OK"}: $successPct',
                   style: theme.textTheme.bodySmall,
                 ),
                 Text(
-                  'TTFT: $latency',
+                  '${isVi ? "TB" : "Avg"}: $latency',
                   style: theme.textTheme.bodySmall,
                 ),
+                if (isPingingThis)
+                  Text(
+                    isVi ? '• Đang kiểm tra...' : '• Pinging...',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                else if (lastResult != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: lastResult.ok
+                          ? (statusColors?.success ?? colors.primary)
+                                .withValues(alpha: 0.14)
+                          : colors.error.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      lastResult.ok
+                          ? 'OK • ${lastResult.latencyMs}ms'
+                          : (lastResult.errorMessage ??
+                                (isVi ? 'Lỗi phản hồi' : 'Failed')),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: lastResult.ok
+                            ? (statusColors?.success ?? colors.primary)
+                            : colors.error,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ],

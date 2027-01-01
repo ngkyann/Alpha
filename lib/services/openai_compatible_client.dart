@@ -238,6 +238,9 @@ class OpenAiCompatibleClient implements AiClient {
           const Duration(seconds: 6),
         );
         if (_looksLikeSearchParamError(probeBody)) {
+          deadline
+            ..reset()
+            ..start();
           streamedResponse = await dispatch(withWebSearch: false);
         } else {
           final extractedMessage = _extractErrorMessage(

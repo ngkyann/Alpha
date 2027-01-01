@@ -12,6 +12,7 @@ import '../core/app_dependencies.dart';
 import '../core/app_version.dart';
 import '../models/ai_generation_config.dart';
 import '../models/chat_message.dart';
+import '../models/orchestration_plan.dart';
 import '../screens/chat/prompt_service.dart';
 import 'ai_exceptions.dart';
 import 'ai_manager.dart';
@@ -337,7 +338,12 @@ class AlphaApiServerService {
     _server = bound;
     _port = bound.port;
     _allowLan = candidateAllowLan;
-    await updateConfig(port: _port, allowLan: _allowLan);
+    if (candidatePort > 0 || allowLan != null) {
+      await updateConfig(
+        port: candidatePort > 0 ? _port : null,
+        allowLan: allowLan,
+      );
+    }
     isRunning.value = true;
     _appendLog('SYSTEM', 'BIND', 200, 'Listening on $baseUrl');
 
@@ -387,8 +393,18 @@ class AlphaApiServerService {
   }
 
   Future<void> _serveLoop(HttpServer server) async {
-    await for (final request in server) {
-      unawaited(_handleRequest(request));
+    try {
+      await for (final request in server) {
+        unawaited(_handleRequest(request));
+      }
+    } catch (error) {
+      final safe = AiErrorClassifier.redactSecrets(error.toString());
+      _appendLog('SYSTEM', 'ERROR', 500, 'Server loop error: $safe');
+    } finally {
+      if (identical(_server, server)) {
+        _server = null;
+        isRunning.value = false;
+      }
     }
   }
 
@@ -749,7 +765,7 @@ class AlphaApiServerService {
       chatMessages.add(
         ChatMessage(
           role: role == 'assistant' ? ChatRole.assistant : ChatRole.user,
-          content: content,
+          content: role == 'tool' ? '[Tool Result]:\n$content' : content,
         ),
       );
     }
@@ -791,12 +807,17 @@ class AlphaApiServerService {
     final isAuto = requestedModel.isEmpty || requestedModel == 'alpha/auto';
 
     final orchestrator = Orchestrator(localAi, statsService: statsService);
-    final decision = await orchestrator.orchestrate(
-      userInput: lastUserText,
-      availableModels: discovered,
-      captureMemory: false,
-      autoRecallEnabled: autoRecall,
-    );
+    final OrchestrationDecision decision;
+    try {
+      decision = await orchestrator.orchestrate(
+        userInput: lastUserText,
+        availableModels: discovered,
+        captureMemory: false,
+        autoRecallEnabled: autoRecall,
+      );
+    } finally {
+      orchestrator.dispose();
+    }
 
     final String systemPrompt;
     if (callerSystemPrompt != null) {

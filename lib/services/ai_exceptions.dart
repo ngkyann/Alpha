@@ -302,36 +302,38 @@ abstract final class AiErrorClassifier {
     return null;
   }
 
+  static final List<RegExp> _secretPatterns = <RegExp>[
+    RegExp(r'\bAIza[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bAQ\.[0-9A-Za-z_\-\.]{10,}'),
+    RegExp(r'\bsk-[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bcsk-[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bnvapi-[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bgsk_[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bxai-[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bpplx-[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bhf_[0-9A-Za-z_\-]{12,}'),
+    RegExp(r'\bgh[pousr]_[0-9A-Za-z]{16,}'),
+    RegExp(r'\bgithub_pat_[0-9A-Za-z_]{16,}'),
+    RegExp(r'\balpha_[0-9A-Za-z_\-]{16,}'),
+    RegExp(r'Bearer\s+[0-9A-Za-z_\-\.=]{10,}', caseSensitive: false),
+  ];
+
+  static final RegExp _secretParamPattern = RegExp(
+    r'((?:api_?key|x-goog-api-key|access_?token|auth_?token|authorization|key|token)["' "'" r']?\s*[:=]\s*["' "'" r']?)[^\s&"' "'" r';,}]+',
+    caseSensitive: false,
+  );
+
   /// Scrubs API keys, Bearer tokens, and secret query/JSON parameters before
   /// persisting error payloads or writing debug logs.
   static String redactSecrets(String raw) {
     var out = raw;
-    final patterns = <RegExp>[
-      RegExp(r'\bAIza[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bAQ\.[0-9A-Za-z_\-\.]{10,}'),
-      RegExp(r'\bsk-[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bcsk-[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bnvapi-[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bgsk_[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bxai-[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bpplx-[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bhf_[0-9A-Za-z_\-]{12,}'),
-      RegExp(r'\bgh[pousr]_[0-9A-Za-z]{16,}'),
-      RegExp(r'\bgithub_pat_[0-9A-Za-z_]{16,}'),
-      RegExp(r'\balpha_[0-9A-Za-z_\-]{16,}'),
-      RegExp(r'Bearer\s+[0-9A-Za-z_\-\.=]{10,}', caseSensitive: false),
-    ];
-    for (final pattern in patterns) {
+    for (final pattern in _secretPatterns) {
       out = out.replaceAll(pattern, '[REDACTED]');
     }
-    out = out.replaceAllMapped(
-      RegExp(
-        r'((?:api_?key|x-goog-api-key|access_?token|auth_?token|authorization|key|token)["' "'" r']?\s*[:=]\s*["' "'" r']?)[^\s&"' "'" r';,}]+',
-        caseSensitive: false,
-      ),
+    return out.replaceAllMapped(
+      _secretParamPattern,
       (m) => '${m.group(1)}[REDACTED]',
     );
-    return out;
   }
 
   /// Converts any runtime error into a localized, user-friendly [AiErrorPayload].

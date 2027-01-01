@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/locale_manager.dart';
 import 'floating_bubble_controller.dart';
 import 'settings_service.dart';
 
@@ -314,9 +315,11 @@ class WakeWordService {
         FloatingBubbleController.instance.setNativeOverlayActive(false);
         return hidden;
       }
+      final isVi = LocaleManager().locale.value.languageCode == 'vi';
       final result = await _overlayChannel.invokeMethod<bool>('show', {
         'conversationId': conversationId,
         'isTempChat': isTempChat ?? (conversationId == null || conversationId.isEmpty),
+        'isVi': isVi,
         'title': title,
         'autoTuckSeconds': autoTuckSeconds ?? FloatingBubbleController.instance.autoTuckSeconds,
         'minimizeApp': minimizeApp,
@@ -336,11 +339,12 @@ class WakeWordService {
   static void onWakeWordDetected() {
     FloatingBubbleController.instance.openFromWakeWord();
     if (supportsNativeOverlay) {
+      final isVi = LocaleManager().locale.value.languageCode == 'vi';
       syncNativeOverlay(
         enabled: true,
         conversationId: null,
         isTempChat: true,
-        title: 'Temp Chat (24h)',
+        title: isVi ? 'Chat tạm (24h)' : 'Temp Chat (24h)',
         minimizeApp: false,
       );
     }

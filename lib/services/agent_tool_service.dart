@@ -331,7 +331,7 @@ $callStart {"tool":"search_skills","args":{"query":"graphify"}} $callEnd''';
         'https://lite.duckduckgo.com/lite/?q=${Uri.encodeQueryComponent(query)}',
       );
       final req = http.Request('GET', uri)
-        ..headers['User-Agent'] = 'Alpha-BYOK-App/1.2'
+        ..headers['User-Agent'] = 'Alpha-BYOK-App/2.0'
         ..followRedirects = false;
       final streamed = await client.send(req).timeout(const Duration(seconds: 12));
       final response = await _readBoundedResponse(
@@ -385,7 +385,7 @@ $callStart {"tool":"search_skills","args":{"query":"graphify"}} $callEnd''';
       final res = await fetchPublicUrlSafely(
         client,
         url,
-        headers: {'User-Agent': 'Alpha-BYOK-App/1.1'},
+        headers: {'User-Agent': 'Alpha-BYOK-App/2.0'},
         urlSafetyCheck: _urlSafetyCheck,
       );
       if (res.statusCode != 200) {

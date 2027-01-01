@@ -18,6 +18,7 @@ void main() {
   });
 
   tearDown(() async {
+    await ThemeManager().setTheme(AppThemeMode.dark);
     await ThemeManager().setIconPack(AppIconPack.alpha);
     await ThemeManager().setSeasonalEffectsEnabled(false);
     SeasonalEffectsController.instance.resetForTest();
@@ -83,6 +84,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
+      await ThemeManager().setTheme(AppThemeMode.seasonal);
       await ThemeManager().setSeasonalEffectsEnabled(true);
       await tester.pumpWidget(
         buildTestApp(

@@ -56,6 +56,7 @@ class AlphaOverlayService : Service() {
         const val EXTRA_IS_TEMP = "is_temp_chat"
         const val EXTRA_TITLE = "title"
         const val EXTRA_AUTO_TUCK_SECONDS = "auto_tuck_seconds"
+        const val EXTRA_IS_VI = "is_vi"
         const val EXTRA_LAUNCH_FROM_BUBBLE = "launch_from_bubble"
 
         private const val CHANNEL_ID = "alpha_overlay_channel"
@@ -88,12 +89,14 @@ class AlphaOverlayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var tuckRunnable: Runnable? = null
     private var holdDisableRunnable: Runnable? = null
+    private var holdVisualRunnable: Runnable? = null
     private var replyTimeoutRunnable: Runnable? = null
 
     private var conversationId: String? = null
     private var isTempChat: Boolean = true
     private var chatTitle: String = "Alpha"
     private var autoTuckSeconds: Int = 5
+    private var isVi: Boolean = true
     private var isTucked: Boolean = false
     private var isExpanded: Boolean = false
     private var snappedRight: Boolean = true
@@ -117,8 +120,13 @@ class AlphaOverlayService : Service() {
 
         conversationId = intent?.getStringExtra(EXTRA_CONVERSATION_ID)?.takeIf { it.isNotBlank() }
         isTempChat = intent?.getBooleanExtra(EXTRA_IS_TEMP, conversationId == null) ?: (conversationId == null)
+        isVi = intent?.getBooleanExtra(EXTRA_IS_VI, isVi) ?: isVi
         chatTitle = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
-            ?: if (isTempChat) "Chat tạm (24h)" else "Alpha"
+            ?: if (isTempChat) {
+                if (isVi) "Chat tạm (24h)" else "Temp Chat (24h)"
+            } else {
+                "Alpha"
+            }
         autoTuckSeconds = (intent?.getIntExtra(EXTRA_AUTO_TUCK_SECONDS, 5) ?: 5).coerceIn(2, 30)
 
         startForegroundCompat()
@@ -179,7 +187,11 @@ class AlphaOverlayService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        val subtitle = if (isTempChat) "Chat tạm • 24h" else chatTitle
+        val subtitle = if (isTempChat) {
+            if (isVi) "Chat tạm • 24h" else "Temp Chat • 24h"
+        } else {
+            chatTitle
+        }
         return builder
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Alpha")
@@ -187,7 +199,7 @@ class AlphaOverlayService : Service() {
             .setOngoing(true)
             .setContentIntent(openPi)
             .addAction(
-                Notification.Action.Builder(null, "Ẩn", stopPi).build(),
+                Notification.Action.Builder(null, if (isVi) "Ẩn" else "Hide", stopPi).build(),
             )
             .build()
     }
@@ -298,13 +310,24 @@ class AlphaOverlayService : Service() {
                     startY = p.y
                     dragged = false
                     disabledByHold = false
-                    // Subtle visual cue while holding toward the 5s disable threshold.
-                    container.animate().scaleX(0.88f).scaleY(0.88f).setDuration(180).start()
-                    (container.background as? GradientDrawable)?.setStroke(dp(2), Color.parseColor("#EF4444"))
+                    // Delay red-border/shrink visual cue so quick taps & drags don't flash red.
+                    val visualRunnable = Runnable {
+                        if (!dragged) {
+                            container.animate().scaleX(0.88f).scaleY(0.88f).setDuration(180).start()
+                            (container.background as? GradientDrawable)?.setStroke(dp(2), Color.parseColor("#EF4444"))
+                        }
+                    }
+                    holdVisualRunnable = visualRunnable
+                    handler.postDelayed(visualRunnable, 350L)
                     val runnable = Runnable {
                         if (!dragged) {
                             disabledByHold = true
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            // Persist directly so disabling survives if Flutter process was killed.
+                            getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                                .edit()
+                                .putBoolean("flutter.bubble_enabled", false)
+                                .apply()
                             onHoldDisabledListener?.invoke()
                             stopSelf()
                         }
@@ -435,6 +458,8 @@ class AlphaOverlayService : Service() {
     private fun cancelHoldDisable() {
         holdDisableRunnable?.let { handler.removeCallbacks(it) }
         holdDisableRunnable = null
+        holdVisualRunnable?.let { handler.removeCallbacks(it) }
+        holdVisualRunnable = null
     }
 
     private fun cancelReplyTimeout() {
@@ -448,6 +473,11 @@ class AlphaOverlayService : Service() {
             if (awaitingReply) {
                 awaitingReply = false
                 sendBtnView?.alpha = 1f
+                if (messages.isNotEmpty() && !messages.last().isUser && messages.last().text == "...") {
+                    messages.last().text = if (isVi) "Hết thời gian chờ phản hồi." else "Response timed out."
+                    messages.last().isError = true
+                    if (isExpanded) renderMessages()
+                }
             }
         }
         replyTimeoutRunnable = runnable
@@ -526,7 +556,7 @@ class AlphaOverlayService : Service() {
         lastAssistantTextView = null
         if (messages.isEmpty()) {
             val hint = TextView(this).apply {
-                text = "Hỏi nhanh Alpha..."
+                text = if (isVi) "Hỏi nhanh Alpha..." else "Ask Alpha..."
                 setTextColor(Color.parseColor("#9CA3AF"))
                 textSize = 13f
                 gravity = Gravity.CENTER
@@ -631,7 +661,7 @@ class AlphaOverlayService : Service() {
         titleCol.addView(badgeView)
 
         val openBtn = TextView(this).apply {
-            text = "Mở"
+            text = if (isVi) "Mở" else "Open"
             setTextColor(Color.parseColor("#93C5FD"))
             textSize = 12f
             setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -676,7 +706,7 @@ class AlphaOverlayService : Service() {
             setPadding(dp(10), dp(6), dp(10), dp(10))
         }
         val edit = EditText(this).apply {
-            hint = "Nhắn Alpha..."
+            hint = if (isVi) "Nhắn Alpha..." else "Message Alpha..."
             setHintTextColor(Color.parseColor("#9CA3AF"))
             setTextColor(Color.WHITE)
             textSize = 13.5f
@@ -698,7 +728,7 @@ class AlphaOverlayService : Service() {
             }
         }
         val sendBtn = TextView(this).apply {
-            text = "Gửi"
+            text = if (isVi) "Gửi" else "Send"
             setTextColor(Color.WHITE)
             textSize = 13f
             gravity = Gravity.CENTER

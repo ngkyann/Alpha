@@ -100,6 +100,7 @@ void main() {
   testWidgets('SeasonalAmbientOverlay renders particles only when enabled', (
     tester,
   ) async {
+    await ThemeManager().setTheme(AppThemeMode.seasonal);
     await tester.pumpWidget(
       buildTestApp(
         child: SeasonalAmbientOverlay(
@@ -118,6 +119,28 @@ void main() {
     await tester.pump();
     expect(
       find.byKey(const ValueKey('seasonal-particles-winter')),
+      findsOneWidget,
+    );
+
+    // Light, Dark, and Gray themes also get subtle ambient effects.
+    await ThemeManager().setTheme(AppThemeMode.light);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('seasonal-particles-light')),
+      findsOneWidget,
+    );
+
+    await ThemeManager().setTheme(AppThemeMode.dark);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('seasonal-particles-dark')),
+      findsOneWidget,
+    );
+
+    await ThemeManager().setTheme(AppThemeMode.gray);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('seasonal-particles-gray')),
       findsOneWidget,
     );
 

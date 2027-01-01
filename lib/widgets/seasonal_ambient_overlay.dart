@@ -53,11 +53,26 @@ class SeasonalEffectsController {
   }
 }
 
-/// GPU-friendly ambient weather & seasonal particle overlay:
-/// - Winter: thick, slow, randomly drifting multi-depth snowfall (125 flakes),
-///   an accumulating bottom snowbank spanning the entire app width, and
-///   tactile pointer/touch swipe brushing snow aside with soft splash puffs.
-/// - Spring / Summer / Autumn: gentle petals, glowing warm sparkles, or leaves.
+/// Resolved ambient effect visual style across all themes.
+enum AmbientEffectStyle {
+  light,
+  dark,
+  gray,
+  spring,
+  summer,
+  autumn,
+  winter;
+
+  bool get isSeasonal =>
+      this == spring || this == summer || this == autumn || this == winter;
+}
+
+/// GPU-friendly ambient weather & theme particle overlay:
+/// - Seasonal: Winter multi-depth snowfall (125 flakes) + interactive bottom
+///   snowbank + Composer frost; Spring petals, Summer warm sparkles, Autumn leaves.
+/// - Light: soft warm sunlit drifting dust/bokeh motes.
+/// - Dark: calm twinkling starlight specks.
+/// - Gray: subtle monochrome mist motes.
 ///
 /// Always uses `HitTestBehavior.translucent` / `IgnorePointer` so it never
 /// blocks clicks, taps, text selection, or scrolling. Respects
@@ -80,6 +95,8 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
     with SingleTickerProviderStateMixin {
   static const int _winterParticleCount = 125;
   static const int _otherParticleCount = 48;
+  static const int _themeParticleCount = 38;
+  static const int _darkStarCount = 46;
   static const int _snowColumnCount = 64;
   static const double _maxSnowHeight = 34.0;
   static const double _snowInteractionZone = 82.0;
@@ -97,17 +114,46 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
   double _timeSeconds = 0.0;
   Offset? _lastPointerPos;
   bool _isPrimaryDragging = false;
-  AppSeason? _lastSeason;
+  AmbientEffectStyle? _lastStyle;
+
+  AmbientEffectStyle _resolveStyle([Brightness? platformBrightness]) {
+    final effective = _theme.effectiveThemeMode;
+    switch (effective) {
+      case AppThemeMode.seasonal:
+        return switch (_theme.activeSeason(widget.nowOverride)) {
+          AppSeason.spring => AmbientEffectStyle.spring,
+          AppSeason.summer => AmbientEffectStyle.summer,
+          AppSeason.autumn => AmbientEffectStyle.autumn,
+          AppSeason.winter => AmbientEffectStyle.winter,
+        };
+      case AppThemeMode.light:
+        return AmbientEffectStyle.light;
+      case AppThemeMode.dark:
+        return AmbientEffectStyle.dark;
+      case AppThemeMode.gray:
+        return AmbientEffectStyle.gray;
+      case AppThemeMode.system:
+        final b =
+            platformBrightness ??
+            (mounted
+                ? MediaQuery.platformBrightnessOf(context)
+                : Brightness.dark);
+        return b == Brightness.light
+            ? AmbientEffectStyle.light
+            : AmbientEffectStyle.dark;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     _snowColumns = _seedSnowBank();
-    _lastSeason = _theme.activeSeason(widget.nowOverride);
-    _particles = _generateParticles(_lastSeason!);
+    _lastStyle = _resolveStyle(Brightness.dark);
+    _particles = _generateParticles(_lastStyle!);
     _ticker = createTicker(_onTick);
     _theme.seasonalEffectsEnabled.addListener(_syncPlayback);
     _theme.themeMode.addListener(_syncPlayback);
+    _theme.previewThemeMode.addListener(_syncPlayback);
   }
 
   List<double> _seedSnowBank() {
@@ -121,8 +167,15 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
     });
   }
 
-  _SeasonParticle _spawnParticle(AppSeason season, {required bool randomY}) {
-    final isWinter = season == AppSeason.winter;
+  _SeasonParticle _spawnParticle(
+    AmbientEffectStyle style, {
+    required bool randomY,
+  }) {
+    final isWinter = style == AmbientEffectStyle.winter;
+    final isDark = style == AmbientEffectStyle.dark;
+    final isLight = style == AmbientEffectStyle.light;
+    final isGray = style == AmbientEffectStyle.gray;
+
     // Depth tiers for winter: dust (0), mid flake (1), crisp crystal (2).
     final depthRoll = _rng.nextDouble();
     final depth = !isWinter
@@ -131,36 +184,78 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
               ? 0
               : (depthRoll < 0.84 ? 1 : 2));
 
-    final double radius = switch (depth) {
-      0 => isWinter ? (0.9 + _rng.nextDouble() * 0.9) : (1.2 + _rng.nextDouble() * 1.1),
-      1 => isWinter ? (1.8 + _rng.nextDouble() * 1.4) : (2.2 + _rng.nextDouble() * 1.8),
-      _ => 3.1 + _rng.nextDouble() * 2.2,
+    final double radius = switch (style) {
+      AmbientEffectStyle.dark =>
+        depth == 0
+            ? (0.7 + _rng.nextDouble() * 0.7)
+            : (1.2 + _rng.nextDouble() * 1.1),
+      AmbientEffectStyle.light =>
+        depth == 0
+            ? (1.6 + _rng.nextDouble() * 1.8)
+            : (3.2 + _rng.nextDouble() * 2.8),
+      AmbientEffectStyle.gray =>
+        depth == 0
+            ? (1.4 + _rng.nextDouble() * 1.4)
+            : (2.6 + _rng.nextDouble() * 2.2),
+      _ => switch (depth) {
+        0 =>
+          isWinter
+              ? (0.9 + _rng.nextDouble() * 0.9)
+              : (1.2 + _rng.nextDouble() * 1.1),
+        1 =>
+          isWinter
+              ? (1.8 + _rng.nextDouble() * 1.4)
+              : (2.2 + _rng.nextDouble() * 1.8),
+        _ => 3.1 + _rng.nextDouble() * 2.2,
+      },
     };
 
     // Slow organic vertical velocity (fraction of viewport height per second).
-    final double vy = switch (depth) {
-      0 => 0.014 + _rng.nextDouble() * 0.014,
-      1 => 0.024 + _rng.nextDouble() * 0.018,
-      _ => 0.034 + _rng.nextDouble() * 0.020,
-    };
+    final double vy = isDark
+        ? (0.002 + _rng.nextDouble() * 0.005)
+        : (isLight || isGray)
+        ? (0.007 + _rng.nextDouble() * 0.011)
+        : switch (depth) {
+            0 => 0.014 + _rng.nextDouble() * 0.014,
+            1 => 0.024 + _rng.nextDouble() * 0.018,
+            _ => 0.034 + _rng.nextDouble() * 0.020,
+          };
 
-    final double alpha = switch (depth) {
-      0 => isWinter ? (0.24 + _rng.nextDouble() * 0.20) : (0.28 + _rng.nextDouble() * 0.22),
-      1 => isWinter ? (0.48 + _rng.nextDouble() * 0.28) : (0.46 + _rng.nextDouble() * 0.30),
-      _ => 0.72 + _rng.nextDouble() * 0.24,
-    };
+    final double alpha = isDark
+        ? (0.22 + _rng.nextDouble() * 0.45)
+        : isLight
+        ? (0.14 + _rng.nextDouble() * 0.22)
+        : isGray
+        ? (0.16 + _rng.nextDouble() * 0.20)
+        : switch (depth) {
+            0 =>
+              isWinter
+                  ? (0.24 + _rng.nextDouble() * 0.20)
+                  : (0.28 + _rng.nextDouble() * 0.22),
+            1 =>
+              isWinter
+                  ? (0.48 + _rng.nextDouble() * 0.28)
+                  : (0.46 + _rng.nextDouble() * 0.30),
+            _ => 0.72 + _rng.nextDouble() * 0.24,
+          };
+
+    final risesUp =
+        style == AmbientEffectStyle.summer ||
+        style == AmbientEffectStyle.light;
 
     return _SeasonParticle(
       x: _rng.nextDouble(),
       y: randomY
           ? _rng.nextDouble()
-          : (season == AppSeason.summer
+          : (risesUp
                 ? 1.03 + _rng.nextDouble() * 0.08
                 : -0.03 - _rng.nextDouble() * 0.08),
-      vxBias: (_rng.nextDouble() - 0.5) * 0.008,
+      vxBias: isGray
+          ? (0.006 + _rng.nextDouble() * 0.008)
+          : (_rng.nextDouble() - 0.5) * 0.008,
       vy: vy,
-      swayAmp: 0.006 + _rng.nextDouble() * 0.018,
-      swayFreq: 0.35 + _rng.nextDouble() * 0.9,
+      swayAmp: isDark ? 0.002 + _rng.nextDouble() * 0.004 : 0.006 + _rng.nextDouble() * 0.018,
+      swayFreq: isDark ? 0.2 + _rng.nextDouble() * 0.5 : 0.35 + _rng.nextDouble() * 0.9,
       phase: _rng.nextDouble() * math.pi * 2,
       radius: radius,
       alpha: alpha,
@@ -170,19 +265,22 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
     );
   }
 
-  List<_SeasonParticle> _generateParticles(AppSeason season) {
-    final count = season == AppSeason.winter
-        ? _winterParticleCount
-        : _otherParticleCount;
-    return List.generate(count, (_) => _spawnParticle(season, randomY: true));
+  List<_SeasonParticle> _generateParticles(AmbientEffectStyle style) {
+    final count = switch (style) {
+      AmbientEffectStyle.winter => _winterParticleCount,
+      AmbientEffectStyle.dark => _darkStarCount,
+      AmbientEffectStyle.light || AmbientEffectStyle.gray => _themeParticleCount,
+      _ => _otherParticleCount,
+    };
+    return List.generate(count, (_) => _spawnParticle(style, randomY: true));
   }
 
-  void _ensureSeason(AppSeason season) {
-    if (_lastSeason == season) return;
-    _lastSeason = season;
-    _particles = _generateParticles(season);
+  void _ensureStyle(AmbientEffectStyle style) {
+    if (_lastStyle == style) return;
+    _lastStyle = style;
+    _particles = _generateParticles(style);
     _puffs.clear();
-    if (season == AppSeason.winter) {
+    if (style == AmbientEffectStyle.winter) {
       _snowColumns = _seedSnowBank();
     }
   }
@@ -198,7 +296,7 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
     final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final active = _theme.seasonalEffectsEnabled.value && !disableAnim;
     if (active) {
-      _ensureSeason(_theme.activeSeason(widget.nowOverride));
+      _ensureStyle(_resolveStyle());
       if (!_ticker.isActive) {
         _lastElapsed = null;
         _ticker.start();
@@ -220,12 +318,16 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
         : ((elapsed - prev).inMicroseconds / 1000000.0).clamp(0.0, 0.05);
     _timeSeconds += dt;
 
-    final season = _theme.activeSeason(widget.nowOverride);
-    _ensureSeason(season);
+    final style = _resolveStyle();
+    _ensureStyle(style);
 
-    if (season == AppSeason.winter) {
+    if (style == AmbientEffectStyle.winter) {
       SeasonalEffectsController.instance.regrowComposerFrost(dt);
     }
+
+    final risesUp =
+        style == AmbientEffectStyle.summer ||
+        style == AmbientEffectStyle.light;
 
     for (var i = 0; i < _particles.length; i++) {
       final p = _particles[i];
@@ -239,15 +341,15 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
       if (p.x < -0.04) p.x += 1.08;
       if (p.x > 1.04) p.x -= 1.08;
 
-      if (season == AppSeason.summer) {
+      if (risesUp) {
         p.y -= p.vy * dt;
         if (p.y < -0.05) {
-          _particles[i] = _spawnParticle(season, randomY: false);
+          _particles[i] = _spawnParticle(style, randomY: false);
         }
       } else {
         p.y += p.vy * dt;
         if (p.y > 1.02) {
-          if (season == AppSeason.winter) {
+          if (style == AmbientEffectStyle.winter) {
             final col = (p.x.clamp(0.0, 0.9999) * _snowColumnCount).floor();
             final deposit = p.depth == 2 ? 0.42 : (p.depth == 1 ? 0.24 : 0.12);
             _snowColumns[col] = (_snowColumns[col] + deposit).clamp(
@@ -255,13 +357,13 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
               _maxSnowHeight,
             );
           }
-          _particles[i] = _spawnParticle(season, randomY: false);
+          _particles[i] = _spawnParticle(style, randomY: false);
         }
       }
     }
 
     // Smooth snowbank slightly every frame so drifts look fluffy and organic.
-    if (season == AppSeason.winter) {
+    if (style == AmbientEffectStyle.winter) {
       for (var i = 1; i < _snowColumnCount - 1; i++) {
         final avg = (_snowColumns[i - 1] + _snowColumns[i + 1]) * 0.5;
         final diff = avg - _snowColumns[i];
@@ -293,7 +395,7 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
 
   void _handlePointerDown(PointerDownEvent event) {
     if (!_theme.seasonalEffectsEnabled.value) return;
-    if (_theme.activeSeason(widget.nowOverride) != AppSeason.winter) return;
+    if (_resolveStyle() != AmbientEffectStyle.winter) return;
     if (!_isDragAllowed(event)) {
       _isPrimaryDragging = false;
       _lastPointerPos = null;
@@ -310,7 +412,7 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
 
   void _handlePointerMove(PointerMoveEvent event) {
     if (!_theme.seasonalEffectsEnabled.value) return;
-    if (_theme.activeSeason(widget.nowOverride) != AppSeason.winter) return;
+    if (_resolveStyle() != AmbientEffectStyle.winter) return;
     if (!_isPrimaryDragging || !_isDragAllowed(event)) {
       _isPrimaryDragging = false;
       _lastPointerPos = null;
@@ -391,6 +493,7 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
   void dispose() {
     _theme.seasonalEffectsEnabled.removeListener(_syncPlayback);
     _theme.themeMode.removeListener(_syncPlayback);
+    _theme.previewThemeMode.removeListener(_syncPlayback);
     _ticker.dispose();
     _paintTick.dispose();
     super.dispose();
@@ -399,15 +502,19 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
   @override
   Widget build(BuildContext context) {
     final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return ValueListenableBuilder<bool>(
-      valueListenable: _theme.seasonalEffectsEnabled,
-      builder: (context, enabled, child) {
-        if (!enabled || disableAnim) return child!;
-        final season = _theme.activeSeason(widget.nowOverride);
-        if (_lastSeason != season) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        _theme.seasonalEffectsEnabled,
+        _theme.themeMode,
+        _theme.previewThemeMode,
+      ]),
+      builder: (context, child) {
+        if (!_theme.seasonalEffectsEnabled.value || disableAnim) return child!;
+        final style = _resolveStyle(MediaQuery.platformBrightnessOf(context));
+        if (_lastStyle != style) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
-              setState(() => _ensureSeason(season));
+              setState(() => _ensureStyle(style));
             }
           });
         }
@@ -425,10 +532,11 @@ class _SeasonalAmbientOverlayState extends State<SeasonalAmbientOverlay>
                 child: IgnorePointer(
                   child: RepaintBoundary(
                     child: CustomPaint(
-                      key: ValueKey('seasonal-particles-${season.name}'),
+                      key: ValueKey('seasonal-particles-${style.name}'),
                       painter: SeasonParticlePainter._(
-                        season: season,
+                        style: style,
                         snowColumns: _snowColumns,
+                        timeSeconds: () => _timeSeconds,
                         _particles,
                         _puffs,
                         repaint: _paintTick,
@@ -496,8 +604,9 @@ class _SnowPuff {
 
 /// Exposed painter for tests verifying particle density and bottom snowbank state.
 class SeasonParticlePainter extends CustomPainter {
-  final AppSeason season;
+  final AmbientEffectStyle style;
   final List<double> snowColumns;
+  final double Function() _timeSeconds;
   final List<_SeasonParticle> _particles;
   final List<_SnowPuff> _puffs;
   Size? _cachedBankSize;
@@ -506,21 +615,26 @@ class SeasonParticlePainter extends CustomPainter {
   SeasonParticlePainter._(
     this._particles,
     this._puffs, {
-    required this.season,
+    required this.style,
     required this.snowColumns,
+    required double Function() timeSeconds,
     super.repaint,
-  });
+  }) : _timeSeconds = timeSeconds;
 
   int get particleCount => _particles.length;
   int get snowColumnCount => snowColumns.length;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final baseColor = switch (season) {
-      AppSeason.winter => const Color(0xFFEAF4FF),
-      AppSeason.spring => const Color(0xFFF9A8D4),
-      AppSeason.summer => const Color(0xFFFDE68A),
-      AppSeason.autumn => const Color(0xFFF59E56),
+    final t = _timeSeconds();
+    final baseColor = switch (style) {
+      AmbientEffectStyle.winter => const Color(0xFFEAF4FF),
+      AmbientEffectStyle.spring => const Color(0xFFF9A8D4),
+      AmbientEffectStyle.summer => const Color(0xFFFDE68A),
+      AmbientEffectStyle.autumn => const Color(0xFFF59E56),
+      AmbientEffectStyle.light => const Color(0xFFEAB308),
+      AmbientEffectStyle.dark => const Color(0xFFBFDBFE),
+      AmbientEffectStyle.gray => const Color(0xFFCBD5E1),
     };
     final fillPaint = Paint()..style = PaintingStyle.fill;
     final crystalPaint = Paint()
@@ -534,7 +648,7 @@ class SeasonParticlePainter extends CustomPainter {
         continue;
       }
 
-      if (season == AppSeason.winter && p.depth == 2) {
+      if (style == AmbientEffectStyle.winter && p.depth == 2) {
         // Foreground delicate 6-point crystal star flake.
         crystalPaint
           ..color = Colors.white.withValues(alpha: p.alpha)
@@ -562,7 +676,8 @@ class SeasonParticlePainter extends CustomPainter {
           );
         }
         canvas.restore();
-      } else if (season == AppSeason.spring || season == AppSeason.autumn) {
+      } else if (style == AmbientEffectStyle.spring ||
+          style == AmbientEffectStyle.autumn) {
         fillPaint.color = baseColor.withValues(alpha: p.alpha);
         canvas.save();
         canvas.translate(cx, cy);
@@ -576,13 +691,39 @@ class SeasonParticlePainter extends CustomPainter {
           fillPaint,
         );
         canvas.restore();
+      } else if (style == AmbientEffectStyle.dark) {
+        // Soft twinkling starlight speck with tiny cross-glint on brighter stars.
+        final twinkle = 0.45 + 0.55 * math.sin(t * (1.2 + p.swayFreq) + p.phase);
+        final a = (p.alpha * twinkle).clamp(0.06, 0.85);
+        fillPaint.color = baseColor.withValues(alpha: a);
+        canvas.drawCircle(Offset(cx, cy), p.radius, fillPaint);
+        if (p.depth == 1 && twinkle > 0.78) {
+          crystalPaint
+            ..color = Colors.white.withValues(alpha: a * 0.55)
+            ..strokeWidth = 0.7;
+          final g = p.radius * 2.4;
+          canvas.drawLine(Offset(cx - g, cy), Offset(cx + g, cy), crystalPaint);
+          canvas.drawLine(Offset(cx, cy - g), Offset(cx, cy + g), crystalPaint);
+        }
+      } else if (style == AmbientEffectStyle.light) {
+        // Warm sunlit bokeh mote: faint halo + soft golden core.
+        final pulse = 0.72 + 0.28 * math.sin(t * 0.9 + p.phase);
+        fillPaint.color = baseColor.withValues(alpha: (p.alpha * 0.38 * pulse).clamp(0.03, 0.22));
+        canvas.drawCircle(Offset(cx, cy), p.radius * 2.1, fillPaint);
+        fillPaint.color = const Color(0xFFFEF3C7).withValues(alpha: (p.alpha * pulse).clamp(0.08, 0.42));
+        canvas.drawCircle(Offset(cx, cy), p.radius * 0.75, fillPaint);
+      } else if (style == AmbientEffectStyle.gray) {
+        // Calm monochrome mist motes drifting horizontally.
+        final pulse = 0.68 + 0.32 * math.sin(t * 0.6 + p.phase);
+        fillPaint.color = baseColor.withValues(alpha: (p.alpha * pulse).clamp(0.05, 0.32));
+        canvas.drawCircle(Offset(cx, cy), p.radius * 1.4, fillPaint);
       } else {
         fillPaint.color = baseColor.withValues(alpha: p.alpha);
         canvas.drawCircle(Offset(cx, cy), p.radius, fillPaint);
       }
     }
 
-    if (season == AppSeason.winter && snowColumns.length >= 2) {
+    if (style == AmbientEffectStyle.winter && snowColumns.length >= 2) {
       _paintBottomSnowbank(canvas, size);
       for (final puff in _puffs) {
         fillPaint.color = Colors.white.withValues(
@@ -648,7 +789,7 @@ class SeasonParticlePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant SeasonParticlePainter oldDelegate) =>
-      oldDelegate.season != season;
+      oldDelegate.style != style;
 }
 
 /// Fluffy snow cap painted along the top edge of the Composer during winter.

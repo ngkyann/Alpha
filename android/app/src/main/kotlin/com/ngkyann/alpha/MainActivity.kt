@@ -86,7 +86,13 @@ class MainActivity : FlutterActivity() {
                     }
                     val convId = call.argument<String>("conversationId")
                     val isTemp = call.argument<Boolean>("isTempChat") ?: (convId.isNullOrBlank())
-                    val title = call.argument<String>("title") ?: if (isTemp) "Temp Chat (24h)" else "Alpha"
+                    val isVi = call.argument<Boolean>("isVi") ?: true
+                    val title = call.argument<String>("title")
+                        ?: if (isTemp) {
+                            if (isVi) "Chat tạm (24h)" else "Temp Chat (24h)"
+                        } else {
+                            "Alpha"
+                        }
                     val tuckSec = call.argument<Int>("autoTuckSeconds") ?: 5
                     val minimize = call.argument<Boolean>("minimizeApp") ?: true
 
@@ -94,6 +100,7 @@ class MainActivity : FlutterActivity() {
                         action = AlphaOverlayService.ACTION_SHOW
                         putExtra(AlphaOverlayService.EXTRA_CONVERSATION_ID, convId)
                         putExtra(AlphaOverlayService.EXTRA_IS_TEMP, isTemp)
+                        putExtra(AlphaOverlayService.EXTRA_IS_VI, isVi)
                         putExtra(AlphaOverlayService.EXTRA_TITLE, title)
                         putExtra(AlphaOverlayService.EXTRA_AUTO_TUCK_SECONDS, tuckSec)
                     }
@@ -236,7 +243,6 @@ class MainActivity : FlutterActivity() {
             Manifest.permission.RECORD_AUDIO,
         )
         if (!shouldShowRationale) {
-            openAppDetailsSettings()
             cb.success("permanently_denied")
         } else {
             cb.success("denied")

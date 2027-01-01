@@ -578,14 +578,14 @@ class AiRotationManager implements AiClient {
         throw const AiProviderException(
           kind: AiErrorKind.authInvalid,
           message:
-              'Chưa có API Key trả phí trong Ngăn 2 (Paid Only) cho nhà cung cấp này. Hãy thêm key vào Ngăn 2 hoặc chuyển sang Auto.',
+              'Chưa có API Key Paid cho nhà cung cấp này. Hãy thêm API Key Paid hoặc chuyển sang Auto.',
         );
       }
       if (isManual && tierPreference == KeyTierPreference.preferGeneralFree) {
         throw const AiProviderException(
           kind: AiErrorKind.authInvalid,
           message:
-              'Chưa có API Key trong Ngăn 1 (Free/General) cho nhà cung cấp này. Hãy thêm key vào Ngăn 1 hoặc chuyển sang Auto.',
+              'Chưa có API Key cho nhà cung cấp này. Hãy thêm API Key hoặc chuyển sang Auto.',
         );
       }
       throw StateError(

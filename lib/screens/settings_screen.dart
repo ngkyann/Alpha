@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
@@ -7,7 +10,6 @@ import 'package:flutter/services.dart';
 import '../core/app_colors.dart';
 import '../core/app_dependencies.dart';
 import '../core/app_policies.dart';
-import '../core/app_season.dart';
 import '../core/app_version.dart';
 import '../core/constants.dart';
 import '../core/locale_manager.dart';
@@ -17,25 +19,24 @@ import '../l10n/app_localizations.dart';
 import '../models/ai_generation_config.dart';
 import '../models/ai_provider_preset.dart';
 import '../models/api_key_account.dart';
-import '../models/memory_item.dart';
 import '../services/api_key_pool_service.dart';
 import '../services/app_command_palette.dart';
 import '../services/custom_shortcuts_service.dart';
 import '../services/floating_bubble_controller.dart';
 import '../services/internal_plugin_service.dart';
 import '../services/keyboard_shortcuts_service.dart';
-import '../services/memory_service.dart';
 import '../services/model_discovery_service.dart';
 import '../services/settings_service.dart';
 import '../services/wake_word_service.dart';
 import '../widgets/alpha_icons.dart';
+import '../widgets/alpha_motion.dart';
 import '../widgets/alpha_signature_icons.dart';
-import '../widgets/personal_profile_card.dart';
 import '../widgets/api_key_dialogs.dart';
 import '../widgets/api_key_guide_sheet.dart';
 import 'api_bridge_screen.dart';
 import 'model_stats_screen.dart';
 import 'skills_hub_screen.dart';
+import 'storage_screen.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -63,8 +64,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _poolService = ApiKeyPoolService();
   final _modelDiscovery = ModelDiscoveryService();
   final _customShortcutsService = CustomShortcutsService();
-  final _memoryService = MemoryService();
-  final _memoryController = TextEditingController();
   final ThemeManager _themeManager = ThemeManager();
   final LocaleManager _localeManager = LocaleManager();
 
@@ -79,8 +78,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<PromptShortcut> _promptShortcuts = [];
 
   List<ApiKeyAccount> _accounts = [];
-  List<MemoryItem> _memories = [];
-  List<MemoryRelation> _relations = [];
   WorkMode _workMode = WorkMode.chat;
   bool _bubbleEnabled = AssistantDefaults.bubbleEnabled;
   int _bubbleAutoTuckSeconds = AssistantDefaults.bubbleAutoTuckSeconds;
@@ -96,6 +93,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _autoRecallEnabled = true;
   bool _autoBranchEnabled = false;
   bool _localModelBusy = false;
+  bool _showCustomFontScale = false;
   int? _localModelSizeBytes;
   final Map<String, KeyValidationResult> _validationResults = {};
   final Set<String> _validatingKeyIds = {};
@@ -160,12 +158,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _loading = false;
     });
 
-    // Hydrate SQLite memories & conversation count asynchronously so initial
-    // Settings paint is never delayed on native FFI isolate startup.
-    await _loadDbData();
     if (!kIsWeb) {
       final size = await localAi.getActiveModelSizeBytes();
-      if (mounted) {
+      if (mounted && reqId == _loadSeq) {
         setState(() => _localModelSizeBytes = size);
       }
     }
@@ -291,48 +286,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _loadDbData() async {
-    try {
-      final memories = await _memoryService.loadMemories();
-      final relations = await _memoryService.loadRelations();
-      if (!mounted) return;
-      setState(() {
-        _memories = memories;
-        _relations = relations;
-      });
-    } catch (_) {
-      // Keep graceful defaults if SQLite is uninitialized in isolated widget tests.
-    }
-  }
-
-  Future<void> _reloadMemoryState() async {
-    try {
-      final memories = await _memoryService.loadMemories();
-      final relations = await _memoryService.loadRelations();
-      if (!mounted) return;
-      setState(() {
-        _memories = memories;
-        _relations = relations;
-        _settingsChanged = true;
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _addMemoryEntry() async {
-    final text = _memoryController.text.trim();
-    if (text.isEmpty) return;
-    try {
-      await _memoryService.saveMemory(content: text, category: 'manual');
-      _memoryController.clear();
-      await _reloadMemoryState();
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$e')),
-      );
-    }
-  }
-
   void _selectCategory(int index) {
     if (!_showingDetail && _hubScrollController.hasClients) {
       _hubScrollOffset = _hubScrollController.offset;
@@ -344,6 +297,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   void _returnToHub() {
+    _themeManager.clearPreviewTheme();
     setState(() => _showingDetail = false);
     final target = _hubScrollOffset;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -450,8 +404,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         SnackBar(
           content: Text(
             isVi
-                ? 'Đã tự động chuyển 1 key Ngăn 2 sang Ngăn 1 vì Ngăn 1 bắt buộc phải có.'
-                : 'Promoted a Slot 2 key to Slot 1 because Slot 1 is required first.',
+                ? 'Đã chuyển 1 API Key Paid sang API Key.'
+                : 'Moved 1 API Key Paid to API Key.',
           ),
         ),
       );
@@ -472,8 +426,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _selectTheme(AppThemeMode mode) => _themeManager.setTheme(mode);
-
   String _themeName(AppLocalizations l10n, AppThemeMode mode) {
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
     return switch (mode) {
@@ -482,7 +434,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       AppThemeMode.dark => l10n.darkMode,
       AppThemeMode.gray => l10n.grayMode,
       AppThemeMode.seasonal =>
-        '${isVi ? "4 mùa" : "Seasonal"} (${_themeManager.activeSeason().label(isVi: isVi)})',
+        '${isVi ? "Theo mùa" : "Seasonal"} (${_themeManager.activeSeason().label(isVi: isVi)})',
     };
   }
 
@@ -555,11 +507,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _surface({required Widget child}) =>
       Card(margin: EdgeInsets.zero, child: child);
 
-  Widget _buildAppearance(AppThemeMode activeMode) {
+  Widget _buildThemeCard(AppThemeMode activeMode) {
     final l10n = AppLocalizations.of(context);
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final platformBrightness = MediaQuery.platformBrightnessOf(context);
 
     return _surface(
@@ -575,164 +526,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final columns = constraints.maxWidth < 460 ? 2 : 4;
-                final spacing = 10.0;
-                final itemWidth =
-                    (constraints.maxWidth - spacing * (columns - 1)) / columns;
-
-                return Wrap(
-                  spacing: spacing,
-                  runSpacing: spacing,
-                  children: AppThemeMode.values.map((mode) {
-                    final palette = _paletteFor(mode, platformBrightness);
-                    final selected = mode == activeMode;
-                    final isSystem = mode == AppThemeMode.system;
-
-                    return SizedBox(
-                      width: itemWidth,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: () => _selectTheme(mode),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: palette.background,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: selected
-                                  ? colors.primary
-                                  : palette.outline,
-                              width: selected ? 2 : 1,
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  if (isSystem)
-                                    AlphaIcon(
-                                      AlphaIcons.themeSystem,
-                                      size: 16,
-                                      color: palette.primary,
-                                    )
-                                  else ...[
-                                    Container(
-                                      width: 14,
-                                      height: 14,
-                                      decoration: BoxDecoration(
-                                        color: palette.primary,
-                                        shape: BoxShape.circle,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Container(
-                                      width: 14,
-                                      height: 14,
-                                      decoration: BoxDecoration(
-                                        color: palette.surface,
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: palette.outline,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                  const Spacer(),
-                                  if (selected)
-                                    AlphaIcon(
-                                      AlphaIcons.checkCircle,
-                                      size: 18,
-                                      color: colors.primary,
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Text(
-                                _themeName(l10n, mode),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: palette.foreground,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                );
+            _SwipeThemeCard(
+              themeManager: _themeManager,
+              savedMode: activeMode,
+              isVi: isVi,
+              labelFor: (mode) => _themeName(l10n, mode),
+              paletteFor: (mode) => _paletteFor(mode, platformBrightness),
+              onSaved: () {
+                if (mounted) setState(() => _settingsChanged = true);
               },
             ),
-            const SizedBox(height: 10),
-            Builder(
-              builder: (context) {
-                final currentSeason = _themeManager.activeSeason();
-                return Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final s in AppSeason.values)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: s == currentSeason
-                              ? s.accentColor.withValues(alpha: 0.16)
-                              : colors.surfaceContainerHighest.withValues(
-                                  alpha: 0.5,
-                                ),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: s == currentSeason
-                                ? s.accentColor
-                                : colors.outlineVariant,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            AlphaIcon(
-                              s == currentSeason
-                                  ? AlphaIcons.sparkles
-                                  : AlphaIcons.lock,
-                              size: 12,
-                              color: s == currentSeason
-                                  ? s.accentColor
-                                  : colors.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              s.label(isVi: isVi),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: s == currentSeason
-                                    ? s.accentColor
-                                    : colors.onSurfaceVariant,
-                                fontWeight: s == currentSeason
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAppearanceOptions() {
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return _surface(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             ValueListenableBuilder<bool>(
               valueListenable: _themeManager.seasonalEffectsEnabled,
               builder: (context, enabled, _) => SwitchListTile(
@@ -740,12 +560,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 contentPadding: EdgeInsets.zero,
                 secondary: const AlphaIcon(AlphaIcons.sparkles, size: 20),
                 title: Text(
-                  isVi ? 'Hiệu ứng theo mùa' : 'Seasonal effects',
+                  isVi ? 'Hiệu ứng nền' : 'Ambient effects',
                 ),
                 subtitle: Text(
-                  isVi
-                      ? 'Bật hiệu ứng cho mùa hiện tại.'
-                      : 'Ambient seasonal effects.',
+                  isVi ? 'Áp dụng cho mọi giao diện.' : 'Applies to all themes.',
                   style: theme.textTheme.bodySmall,
                 ),
                 value: enabled,
@@ -758,16 +576,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               builder: (context, activePack, _) {
                 final currentSeason = _themeManager.activeSeason();
                 final packs = <(AppIconPack, String)>[
+                  (AppIconPack.alpha, 'Alpha'),
                   (
                     AppIconPack.defaultFlutter,
-                    isVi ? 'Mặc định (Flutter)' : 'Flutter Default',
+                    isVi ? 'Cơ bản' : 'Basic',
                   ),
-                  (AppIconPack.alpha, 'Alpha'),
-                  (AppIconPack.minimal, isVi ? 'Tối giản' : 'Minimal'),
                   (
                     AppIconPack.seasonal,
-                    '${isVi ? "4 mùa" : "Seasonal"} (${currentSeason.label(isVi: isVi)})',
+                    '${isVi ? "Theo mùa" : "Seasonal"} (${currentSeason.label(isVi: isVi)})',
                   ),
+                  (AppIconPack.minimal, isVi ? 'Tối giản' : 'Minimal'),
                 ];
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -777,18 +595,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       style: theme.textTheme.labelLarge,
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final (pack, label) in packs)
-                          ChoiceChip(
-                            key: ValueKey('settings-icon-pack-${pack.name}'),
-                            label: Text(label),
-                            selected: activePack == pack,
-                            onSelected: (_) => _themeManager.setIconPack(pack),
+                    KeyedSubtree(
+                      key: const ValueKey('settings-icon-pack-dropdown'),
+                      child: DropdownButtonFormField<AppIconPack>(
+                        key: ValueKey(activePack),
+                        initialValue: activePack,
+                        isExpanded: true,
+                        borderRadius: BorderRadius.circular(14),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
                           ),
-                      ],
+                          filled: true,
+                          fillColor: colors.surfaceContainerLow,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide(color: colors.outlineVariant),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide(color: colors.outlineVariant),
+                          ),
+                        ),
+                        icon: const AlphaIcon(AlphaIcons.expandMore, size: 18),
+                        items: [
+                          for (final (pack, label) in packs)
+                            DropdownMenuItem<AppIconPack>(
+                              value: pack,
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (pack) {
+                          if (pack != null) {
+                            _themeManager.setIconPack(pack);
+                          }
+                        },
+                      ),
                     ),
                   ],
                 );
@@ -798,41 +646,162 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ValueListenableBuilder<double>(
               valueListenable: _themeManager.fontScale,
               builder: (context, scale, _) {
-                final bucket = scale < 0.95
-                    ? 0.9
-                    : scale > 1.05
-                    ? 1.12
-                    : 1.0;
+                final clamped = scale.clamp(
+                  ThemeManager.minFontScale,
+                  ThemeManager.maxFontScale,
+                );
+                const small = ThemeManager.smallFontScale;
+                const standard = ThemeManager.standardFontScale;
+                const large = ThemeManager.largeFontScale;
+                double? matchedPreset;
+                if ((clamped - small).abs() < 0.005) {
+                  matchedPreset = small;
+                } else if ((clamped - standard).abs() < 0.005) {
+                  matchedPreset = standard;
+                } else if ((clamped - large).abs() < 0.005) {
+                  matchedPreset = large;
+                }
+                final pct = (clamped * 100).round();
+                final showSlider = _showCustomFontScale || matchedPreset == null;
+
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      isVi ? 'Cỡ chữ hiển thị' : 'Text Size',
-                      style: theme.textTheme.labelLarge,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isVi ? 'Cỡ chữ hiển thị' : 'Text Size',
+                            style: theme.textTheme.labelLarge,
+                          ),
+                        ),
+                        TextButton.icon(
+                          key: const ValueKey('settings-font-custom-btn'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () {
+                            setState(
+                              () =>
+                                  _showCustomFontScale = !_showCustomFontScale,
+                            );
+                          },
+                          icon: AlphaIcon(
+                            showSlider ? AlphaIcons.check : AlphaIcons.controls,
+                            size: 15,
+                          ),
+                          label: Text(
+                            isVi ? 'Tùy chỉnh ($pct%)' : 'Custom ($pct%)',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     SegmentedButton<double>(
                       showSelectedIcon: false,
+                      emptySelectionAllowed: true,
                       segments: [
                         ButtonSegment(
-                          value: 0.9,
+                          value: small,
                           label: Text(isVi ? 'Nhỏ' : 'Small'),
                         ),
                         ButtonSegment(
-                          value: 1.0,
+                          value: standard,
                           label: Text(isVi ? 'Tiêu chuẩn' : 'Standard'),
                         ),
                         ButtonSegment(
-                          value: 1.12,
+                          value: large,
                           label: Text(isVi ? 'Lớn' : 'Large'),
                         ),
                       ],
-                      selected: {bucket},
+                      selected: matchedPreset != null ? {matchedPreset} : {},
                       onSelectionChanged: (sel) {
+                        if (sel.isEmpty) return;
                         _themeManager.setFontScale(sel.first);
                         setState(() => _settingsChanged = true);
                       },
                     ),
+                    if (showSlider) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          IconButton(
+                            key: const ValueKey('settings-font-minus-btn'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: clamped <= ThemeManager.minFontScale
+                                ? null
+                                : () {
+                                    _themeManager.setFontScale(clamped - 0.02);
+                                    setState(() => _settingsChanged = true);
+                                  },
+                            icon: const Text(
+                              '−',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Slider(
+                              key: const ValueKey('settings-font-slider'),
+                              value: clamped,
+                              min: ThemeManager.minFontScale,
+                              max: ThemeManager.maxFontScale,
+                              divisions: 25,
+                              label: '$pct%',
+                              onChanged: (value) {
+                                _themeManager.setFontScale(value);
+                                setState(() => _settingsChanged = true);
+                              },
+                            ),
+                          ),
+                          IconButton(
+                            key: const ValueKey('settings-font-plus-btn'),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: clamped >= ThemeManager.maxFontScale
+                                ? null
+                                : () {
+                                    _themeManager.setFontScale(clamped + 0.02);
+                                    setState(() => _settingsChanged = true);
+                                  },
+                            icon: const Text(
+                              '+',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${(ThemeManager.minFontScale * 100).round()}%',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          Text(
+                            '$pct%',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.primary,
+                            ),
+                          ),
+                          Text(
+                            '${(ThemeManager.maxFontScale * 100).round()}%',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -845,7 +814,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ? 'Xem trước: Cỡ chữ này được áp dụng cho tin nhắn và toàn bộ ứng dụng.'
                             : 'Preview: This text scale applies across messages and menus.',
                         style: theme.textTheme.bodyMedium?.copyWith(
-                          fontSize: 13.5 * bucket,
+                          fontSize: 14.0 * clamped,
                         ),
                       ),
                     ),
@@ -861,7 +830,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildMultiKeySection() {
     final l10n = AppLocalizations.of(context);
-    final isVi = Localizations.localeOf(context).languageCode == 'vi';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final statusColors = theme.extension<AppStatusColors>();
@@ -913,22 +881,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
-            if (_workMode == WorkMode.dev) ...[
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer.withValues(alpha: 0.25),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  isVi
-                      ? 'Mỗi nhà cung cấp gồm 2 ngăn: ngăn 1 nhận mọi loại key và phải có trước; ngăn 2 chỉ dành cho key trả phí để bảo vệ thông tin riêng tư.'
-                      : 'Each provider uses 2 slots: Slot 1 is required first and accepts any key; Slot 2 is reserved for Paid keys on private prompts.',
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
-            ],
             const SizedBox(height: 12),
             if (_accounts.isEmpty)
               Container(
@@ -1019,9 +971,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  isVi
-                      ? 'Ngăn 1: ${slot1Items.length} • Paid: ${slot2Items.length}'
-                      : 'Slot 1: ${slot1Items.length} • Paid: ${slot2Items.length}',
+                  'API Key: ${slot1Items.length} • Paid: ${slot2Items.length}',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -1036,7 +986,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    isVi ? 'Ngăn 1 • chung' : 'Slot 1 • General',
+                    'API Key',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: colors.primary,
@@ -1049,7 +999,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     initialSlot: KeyTierSlot.general,
                   ),
                   icon: const AlphaIcon(AlphaIcons.add, size: 16),
-                  label: Text(isVi ? 'Ngăn 1' : 'Slot 1'),
+                  label: Text(isVi ? 'Thêm' : 'Add'),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
@@ -1066,7 +1016,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    isVi ? 'Ngăn 2 • chỉ Paid' : 'Slot 2 • Paid Only',
+                    'API Key Paid',
                     style: theme.textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: hasSlot1 ? colors.secondary : colors.onSurfaceVariant,
@@ -1084,8 +1034,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             SnackBar(
                               content: Text(
                                 isVi
-                                    ? 'Ngăn 1 bắt buộc có key trước khi thêm key vào ngăn 2.'
-                                    : 'Slot 1 requires a key first before adding a Slot 2 key.',
+                                    ? 'Cần thêm API Key trước.'
+                                    : 'Add an API Key first.',
                               ),
                             ),
                           );
@@ -1094,7 +1044,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     hasSlot1 ? AlphaIcons.shieldCheck : AlphaIcons.lock,
                     size: 15,
                   ),
-                  label: Text(isVi ? 'Ngăn 2' : 'Slot 2'),
+                  label: Text(isVi ? 'Thêm' : 'Add'),
                   style: TextButton.styleFrom(
                     visualDensity: VisualDensity.compact,
                   ),
@@ -1127,7 +1077,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final statusColors = theme.extension<AppStatusColors>();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1141,11 +1090,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _autoRecallEnabled,
-                  title: const Text('Auto-Recall'),
+                  title: Text(isVi ? 'Tự gợi nhớ' : 'Auto-Recall'),
                   subtitle: Text(
-                    isVi
-                        ? 'Tự động nạp bộ nhớ ngữ cảnh khi gửi hoặc gọi lại prompt.'
-                        : 'Automatically attach relevant conversation memory when sending or recalling prompts.',
+                    isVi ? 'Nạp ngữ cảnh khi gửi.' : 'Attach context on send.',
                     style: theme.textTheme.bodySmall,
                   ),
                   onChanged: (value) async {
@@ -1160,11 +1107,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _autoBranchEnabled,
-                  title: const Text('Auto-Branch'),
+                  title: Text(isVi ? 'Tự tạo nhánh' : 'Auto-Branch'),
                   subtitle: Text(
-                    isVi
-                        ? 'Tạo nhánh phiên bản mới khi sửa hoặc gọi lại prompt thay vì xóa nội dung cũ.'
-                        : 'Create a new sibling branch when editing or recalling prompts instead of overwriting history.',
+                    isVi ? 'Giữ bản cũ khi sửa.' : 'Keep old prompt versions.',
                     style: theme.textTheme.bodySmall,
                   ),
                   onChanged: (value) async {
@@ -1178,7 +1123,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  isVi ? 'Chế độ phối hợp nhánh & Recall' : 'Branch & Recall Mode',
+                  isVi ? 'Chế độ' : 'Mode',
                   style: theme.textTheme.labelLarge,
                 ),
                 const SizedBox(height: 8),
@@ -1187,9 +1132,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   runSpacing: 8,
                   children: [
                     ChoiceChip(
-                      label: Text(
-                        isVi ? 'Recall trực tiếp' : 'Direct Recall',
-                      ),
+                      label: Text(isVi ? 'Gợi nhớ' : 'Recall'),
                       selected: !_autoBranchEnabled && _autoRecallEnabled,
                       onSelected: (_) async {
                         await _service.saveAutoBranchEnabled(false);
@@ -1203,9 +1146,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       },
                     ),
                     ChoiceChip(
-                      label: Text(
-                        isVi ? 'Tạo nhánh phiên bản' : 'Version Branching',
-                      ),
+                      label: Text(isVi ? 'Nhánh' : 'Branch'),
                       selected: _autoBranchEnabled && !_autoRecallEnabled,
                       onSelected: (_) async {
                         await _service.saveAutoBranchEnabled(true);
@@ -1219,7 +1160,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       },
                     ),
                     ChoiceChip(
-                      label: const Text('A/B Testing'),
+                      label: const Text('A/B'),
                       selected: _autoBranchEnabled && _autoRecallEnabled,
                       onSelected: (_) async {
                         await _service.saveAutoBranchEnabled(true);
@@ -1238,69 +1179,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   switch ((_autoBranchEnabled, _autoRecallEnabled)) {
                     (false, true) => isVi
-                        ? 'Tắt nhánh tự động, bật Recall: giữ hành vi cập nhật trực tiếp trên hội thoại hiện tại và nạp bộ nhớ liên quan.'
-                        : 'Branch off, Recall on: updates the current thread in place while injecting relevant recalled memory.',
+                        ? 'Cập nhật trực tiếp + nạp ngữ cảnh.'
+                        : 'Update in place + recall context.',
                     (true, false) => isVi
-                        ? 'Bật nhánh tự động, tắt Recall: giữ nguyên câu trả lời cũ và tạo nhánh phiên bản mới cho mỗi lần sửa hoặc gọi lại prompt.'
-                        : 'Branch on, Recall off: preserves prior responses intact and forks a new sibling branch for each prompt revision.',
+                        ? 'Tách nhánh, giữ bản cũ.'
+                        : 'Fork sibling branch, keep history.',
                     (true, true) => isVi
-                        ? 'A/B Testing: vừa tách nhánh giữ nguyên phiên bản cũ, vừa nạp Auto-Recall để so sánh chất lượng giữa các nhánh.'
-                        : 'A/B Testing: preserves prior versions on sibling branches while attaching Auto-Recall context for side-by-side comparison.',
+                        ? 'Tách nhánh + nạp ngữ cảnh.'
+                        : 'Fork branch + recall context.',
                     (false, false) => isVi
-                        ? 'Đều đang tắt: chạy thẳng prompt mới trên hội thoại hiện tại mà không chèn ký ức tự động.'
-                        : 'Both off: runs prompts directly on the active thread without auto-recalled memory or automatic branching.',
+                        ? 'Gửi trực tiếp.'
+                        : 'Direct send.',
                   },
                   style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.outlineVariant),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          AlphaIcon(
-                            AlphaIcons.hub,
-                            size: 16,
-                            color: colors.primary,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              isVi
-                                  ? 'Cơ chế Auto-Recall & Auto-Branch'
-                                  : 'How Auto-Recall & Auto-Branch Work',
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        isVi
-                            ? '1. Ghi nhớ & Recall: Trích xuất thông tin bền vững từ cuộc trò chuyện và tự nạp ngữ cảnh liên quan cùng bản tóm tắt đã nén.\n'
-                                  '2. Auto-Branch: Khi bật, mỗi lần sửa hoặc gọi lại prompt cũ sẽ tách thành Nhánh 1, Nhánh 2 để giữ nguyên lịch sử trước đó.\n'
-                                  '3. Trích nhánh thủ công vẫn luôn dùng được ngay trên từng tin nhắn để rẽ nhánh từ mọi đoạn bất kỳ.'
-                            : '1. Capture & Recall: Extracts persistent facts from conversations and hydrates relevant memory plus compressed summaries.\n'
-                                  '2. Auto-Branch: When enabled, editing or recalling a prompt creates sibling branches without erasing previous answers.\n'
-                                  '3. Manual branch extraction remains available directly on every message bubble.',
-                        style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
-                      ),
-                    ],
-                  ),
                 ),
                 if (_workMode == WorkMode.dev) ...[
                   const Divider(height: 20),
                   Text(
-                    isVi ? 'Điều phối 2 ngăn key' : 'Key Tier Routing',
+                    isVi ? 'Ưu tiên key' : 'Key Tier Routing',
                     style: theme.textTheme.labelLarge,
                   ),
                   const SizedBox(height: 8),
@@ -1309,15 +1205,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     segments: [
                       ButtonSegment(
                         value: KeyTierPreference.autoBySensitivity,
-                        label: Text(isVi ? 'AI tự chọn' : 'Auto'),
+                        label: Text(isVi ? 'Tự động' : 'Auto'),
                       ),
                       ButtonSegment(
                         value: KeyTierPreference.preferGeneralFree,
-                        label: Text(isVi ? 'Ngăn 1' : 'Slot 1'),
+                        label: const Text('API Key'),
                       ),
                       ButtonSegment(
                         value: KeyTierPreference.preferPaid,
-                        label: Text(isVi ? 'Ngăn 2' : 'Slot 2'),
+                        label: const Text('API Key Paid'),
                       ),
                     ],
                     selected: {_keyTierPreference},
@@ -1335,16 +1231,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Text(switch (_keyTierPreference) {
                     KeyTierPreference.autoBySensitivity =>
                       isVi
-                          ? 'Prompt thông thường dùng ngăn 1; prompt có thông tin cá nhân ưu tiên ngăn 2.'
-                          : 'Standard prompts use Slot 1; sensitive prompts prioritize Slot 2.',
+                          ? 'Thường → API Key • Nhạy cảm → Paid.'
+                          : 'Normal → API Key • Sensitive → Paid.',
                     KeyTierPreference.preferGeneralFree =>
-                      isVi
-                          ? 'Luôn ưu tiên ngăn 1 trước cho mọi prompt.'
-                          : 'Always prefer Slot 1 first across all prompts.',
+                      isVi ? 'Ưu tiên API Key.' : 'Prefer API Key.',
                     KeyTierPreference.preferPaid =>
-                      isVi
-                          ? 'Luôn ưu tiên ngăn 2 trước nếu nhà cung cấp có key trả phí.'
-                          : 'Always prioritize Slot 2 keys when available.',
+                      isVi ? 'Ưu tiên API Key Paid.' : 'Prefer API Key Paid.',
                   }, style: theme.textTheme.bodySmall),
                   const Divider(height: 20),
                   Text(l10n.rotationStrategy, style: theme.textTheme.labelLarge),
@@ -1419,9 +1311,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        isVi
-                            ? '${LocalAiConstants.modelName} (Local)'
-                            : '${LocalAiConstants.modelName} (Local)',
+                        '${LocalAiConstants.modelName} (Local)',
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -1439,16 +1329,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 6),
                 Text(
                   kIsWeb
-                      ? (isVi
-                            ? 'Bản Web không hỗ trợ chạy model GGUF cục bộ.'
-                            : 'Local GGUF models are unavailable on Web.')
-                      : !_isDesktopModelManagementSupported
-                      ? (isVi
-                            ? 'Đang dùng: ${localAi.activeModelName} (tính năng xuất/nhập tệp .gguf chỉ hỗ trợ trên Windows, Linux và macOS).'
-                            : 'Active: ${localAi.activeModelName} (custom .gguf export/import is available on Windows, Linux, and macOS).')
-                      : (isVi
-                            ? 'Model đang dùng: ${localAi.activeModelName}'
-                            : 'Active model: ${localAi.activeModelName}'),
+                      ? (isVi ? 'Không hỗ trợ trên Web.' : 'Unavailable on Web.')
+                      : localAi.activeModelName,
                   style: theme.textTheme.bodySmall,
                 ),
                 if (_isDesktopModelManagementSupported) ...[
@@ -1461,26 +1343,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         key: const ValueKey('local-model-export-btn'),
                         onPressed: _localModelBusy ? null : _exportLocalModel,
                         icon: const AlphaIcon(AlphaIcons.fileDownload, size: 17),
-                        label: Text(
-                          isVi ? 'Trích xuất model' : 'Export Model',
-                        ),
+                        label: Text(isVi ? 'Xuất' : 'Export'),
                       ),
                       FilledButton.tonalIcon(
                         key: const ValueKey('local-model-import-btn'),
                         onPressed: _localModelBusy ? null : _importLocalModel,
                         icon: const AlphaIcon(AlphaIcons.fileUpload, size: 17),
-                        label: Text(
-                          isVi ? 'Nhập model' : 'Import Model',
-                        ),
+                        label: Text(isVi ? 'Nhập' : 'Import'),
                       ),
                       if (localAi.isUsingCustomModel)
                         TextButton.icon(
                           key: const ValueKey('local-model-reset-btn'),
                           onPressed: _localModelBusy ? null : _resetLocalModel,
                           icon: const AlphaIcon(AlphaIcons.restore, size: 17),
-                          label: Text(
-                            isVi ? 'Khôi phục mặc định' : 'Restore Default',
-                          ),
+                          label: Text(isVi ? 'Mặc định' : 'Reset'),
                         ),
                     ],
                   ),
@@ -1491,183 +1367,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 14),
         _surface(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    AlphaIcon(
-                      AlphaIcons.reasoning,
-                      size: 19,
-                      color: colors.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        isVi
-                            ? 'Bộ nhớ AI (${_memories.length})'
-                            : 'AI Memory (${_memories.length})',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (statusColors?.info ?? colors.primary)
-                            .withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        isVi ? 'Liên kết: ${_relations.length}' : 'Graph: ${_relations.length}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: statusColors?.info ?? colors.primary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  isVi
-                      ? 'Thêm các ghi nhớ dài hạn để AI tự động áp dụng xuyên suốt mọi cuộc trò chuyện.'
-                      : 'Store persistent facts so AI applies your preferences across conversations.',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _memoryController,
-                        onSubmitted: (_) => _addMemoryEntry(),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: isVi
-                              ? 'Thói quen hoặc sở thích cá nhân...'
-                              : 'Personal habit or preference...',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _addMemoryEntry,
-                      child: Text(isVi ? 'Lưu' : 'Save'),
-                    ),
-                  ],
-                ),
-                if (_relations.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    isVi
-                        ? 'Đồ thị liên kết thực thể'
-                        : 'Context Entity Graph',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _relations
-                        .map(
-                          (r) => InputChip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(
-                              r.displayTriple,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            onDeleted: () async {
-                              await _memoryService.deleteRelation(r.id);
-                              await _reloadMemoryState();
-                            },
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                if (_memories.isEmpty)
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      isVi
-                          ? 'Chưa có ký ức nào được lưu. Bạn có thể nhập ở ô phía trên hoặc nhắn "nhớ rằng..." trong lúc trò chuyện.'
-                          : 'No saved memories yet. Add one above or say "remember that..." during chat.',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  )
-                else
-                  for (var i = 0; i < _memories.length; i++) ...[
-                    Container(
-                      margin: EdgeInsets.only(
-                        bottom: i < _memories.length - 1 ? 8 : 0,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.outlineVariant),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _memories[i].content,
-                                  style: theme.textTheme.bodyMedium,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _memories[i].category,
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: l10n.delete,
-                            icon: AlphaIcon(
-                              AlphaIcons.delete,
-                              size: 18,
-                              color: colors.error,
-                            ),
-                            onPressed: () async {
-                              await _memoryService.deleteMemory(_memories[i].id);
-                              await _reloadMemoryState();
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ],
+          child: ListTile(
+            key: const ValueKey('settings-open-memory-storage-tile'),
+            leading: const AlphaIcon(AlphaIcons.memory, size: 19),
+            title: Text(isVi ? 'Hồ sơ & trí nhớ' : 'Profile & Memory'),
+            subtitle: Text(
+              isVi ? 'Lưu trữ → Trò chuyện' : 'Storage → Chats',
+              style: theme.textTheme.bodySmall,
             ),
+            trailing: const AlphaIcon(AlphaIcons.chevronRight, size: 18),
+            onTap: () {
+              if (widget.onOpenStorage != null) {
+                widget.onOpenStorage!(2);
+              } else {
+                Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const StorageScreen(initialTabIndex: 2),
+                  ),
+                );
+              }
+            },
           ),
-        ),
-        const SizedBox(height: 12),
-        PersonalProfileCard(
-          onSettingsChanged: () {
-            if (mounted) _settingsChanged = true;
-          },
         ),
       ],
     );
@@ -2028,8 +1749,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 8),
                 Text(
                   isVi
-                      ? 'Alpha công khai mã nguồn theo giấy phép Source-Available (Non-Commercial Research & Security Audit License v1.0) tại github.com/ngkyann/Alpha để kiểm chứng tính an toàn và học hỏi cá nhân; nghiêm cấm thương mại hoặc phân phối lại. Toàn bộ API key, lịch sử trò chuyện, bộ nhớ AI và thống kê P/P được lưu cục bộ 100% trên thiết bị.'
-                      : 'Alpha is published under a strict Source-Available (Non-Commercial Research & Security Audit License v1.0) at github.com/ngkyann/Alpha for security auditing and personal learning; commercial use and redistribution are prohibited. All API keys, chat logs, AI memories, and telemetry reside 100% locally on your device.',
+                      ? 'Alpha công khai mã nguồn theo giấy phép Source-Available (Non-Commercial Research & Security Audit License v1.1) tại github.com/ngkyann/Alpha để kiểm chứng tính an toàn và học hỏi cá nhân; nghiêm cấm thương mại hoặc phân phối lại. Toàn bộ API key, lịch sử trò chuyện, bộ nhớ AI và thống kê P/P được lưu cục bộ 100% trên thiết bị.'
+                      : 'Alpha is published under a strict Source-Available (Non-Commercial Research & Security Audit License v1.1) at github.com/ngkyann/Alpha for security auditing and personal learning; commercial use and redistribution are prohibited. All API keys, chat logs, AI memories, and telemetry reside 100% locally on your device.',
                   style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
                 ),
               ],
@@ -2048,8 +1769,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 subtitle: Text(
                   isVi
-                      ? 'Quản lý phiên bản, cập nhật và bật/tắt ATL trong Module → Plugins.'
-                      : 'Manage version, updates, and toggles in Module → Plugins.',
+                      ? 'Cấu hình trong Module → Plugins.'
+                      : 'Manage in Module → Plugins.',
                   style: theme.textTheme.bodySmall,
                 ),
                 trailing: const AlphaIcon(AlphaIcons.chevronRight),
@@ -2496,8 +2217,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _themeManager.clearPreviewTheme();
     AppSettingsEvents.revision.removeListener(_onExternalSettingsChanged);
-    _memoryController.dispose();
     _wakeWordController.dispose();
     _hubScrollController.dispose();
     super.dispose();
@@ -2506,9 +2227,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget _buildBubbleAndWakeWordSection(bool isVi) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final phraseValid = SettingsService.isValidWakeWordPhrase(
-      _wakeWordController.text,
-    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2670,7 +2388,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       final perm = await WakeWordService.requestMicPermission();
                       if (perm == MicPermissionResult.denied ||
                           perm == MicPermissionResult.permanentlyDenied) {
-                        if (perm == MicPermissionResult.denied) {
+                        if (perm == MicPermissionResult.permanentlyDenied) {
                           await WakeWordService.openMicPermissionSettings();
                         }
                         if (!mounted) return;
@@ -2712,37 +2430,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: _wakeWordController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    labelText: isVi
-                        ? 'Khẩu lệnh tiếng Anh'
-                        : 'English Wake Phrase',
-                    hintText: AssistantDefaults.wakeWordPhrase,
-                    helperText: isVi
-                        ? 'Chỉ chữ cái Latin không dấu, tối thiểu 2 từ.'
-                        : 'ASCII English words only, minimum 2 words.',
-                    errorText: phraseValid
-                        ? null
-                        : (isVi
-                              ? 'Khẩu lệnh phải gồm ít nhất 2 từ tiếng Anh.'
-                              : 'Enter at least 2 ASCII English words.'),
-                    suffixIcon: TextButton(
-                      onPressed: phraseValid
-                          ? () async {
-                              final phrase = _wakeWordController.text.trim();
-                              await _service.saveWakeWordPhrase(phrase);
-                              if (!mounted) return;
-                              setState(() {
-                                _wakeWordPhrase = phrase;
-                                _settingsChanged = true;
-                              });
-                            }
-                          : null,
-                      child: Text(isVi ? 'Lưu' : 'Save'),
-                    ),
-                  ),
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _wakeWordController,
+                  builder: (context, value, _) {
+                    final phraseValid = SettingsService.isValidWakeWordPhrase(
+                      value.text,
+                    );
+                    return TextField(
+                      controller: _wakeWordController,
+                      decoration: InputDecoration(
+                        labelText: isVi
+                            ? 'Khẩu lệnh tiếng Anh'
+                            : 'English Wake Phrase',
+                        hintText: AssistantDefaults.wakeWordPhrase,
+                        helperText: isVi
+                            ? 'Chỉ chữ cái Latin không dấu, tối thiểu 2 từ.'
+                            : 'ASCII English words only, minimum 2 words.',
+                        errorText: phraseValid
+                            ? null
+                            : (isVi
+                                  ? 'Khẩu lệnh phải gồm ít nhất 2 từ tiếng Anh.'
+                                  : 'Enter at least 2 ASCII English words.'),
+                        suffixIcon: TextButton(
+                          onPressed: phraseValid
+                              ? () async {
+                                  final phrase = _wakeWordController.text.trim();
+                                  await _service.saveWakeWordPhrase(phrase);
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _wakeWordPhrase = phrase;
+                                    _settingsChanged = true;
+                                  });
+                                }
+                              : null,
+                          child: Text(isVi ? 'Lưu' : 'Save'),
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 8),
                 SwitchListTile(
@@ -2781,19 +2506,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildWorkModeSection(bool isVi) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final rows = <(String, bool, bool)>[
+      // Core features available in both modes
+      (isVi ? 'Chat, ảnh & tệp' : 'Chat, images & files', true, true),
+      (isVi ? 'Lệnh /, nhánh & A/B' : '/ commands, branch & A/B', true, true),
+      (
+        isVi ? 'Chat tạm 24h & nén ngữ cảnh' : 'Temp chat 24h & compress',
+        true,
+        true,
+      ),
+      (isVi ? 'AI Local ngoại tuyến' : 'Offline Local AI', true, true),
+      (
+        isVi ? 'Tự gợi nhớ & hồ sơ cá nhân' : 'Auto-Recall & Profile',
+        true,
+        true,
+      ),
+      (isVi ? 'Bong bóng chat & khẩu lệnh' : 'Bubble & voice wake', true, true),
+      (
+        isVi ? 'Module (Skills, Link)' : 'Module (Skills, Link)',
+        true,
+        true,
+      ),
+      (
+        isVi ? 'Lưu trữ & sao lưu .alpha.zip' : 'Storage & .alpha.zip backup',
+        true,
+        true,
+      ),
+      // Power features unlocked in Advance Mode
+      (isVi ? 'Thống kê model' : 'Model Analytics', false, true),
+      (isVi ? 'Cổng API cục bộ' : 'Local API Gateway', false, true),
+      (isVi ? 'Gợi ý thẻ ATL ([)' : 'ATL tag popup ([)', false, true),
+      (isVi ? 'Điều phối API Key / Paid' : 'Key tier routing', false, true),
+      (
+        isVi ? 'Xuất / nhập JSON hội thoại' : 'Export / import JSON',
+        false,
+        true,
+      ),
+      (isVi ? 'Thông số AI nâng cao' : 'Advanced AI tuning', false, true),
+      (
+        isVi ? 'Tốc độ nhả chữ tùy chỉnh' : 'Custom typing speed',
+        false,
+        true,
+      ),
+      (isVi ? 'Chi tiết lỗi kỹ thuật thô' : 'Raw technical errors', false, true),
+    ];
+    final isDev = _workMode == WorkMode.dev;
+
+    Widget mark(bool supported, {required bool activeCol}) {
+      if (!supported) {
+        return Center(
+          child: Text(
+            '-',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant.withValues(alpha: 0.65),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+      }
+      return Center(
+        child: AlphaIcon(
+          AlphaIcons.check,
+          size: 16,
+          color: activeCol ? colors.primary : colors.onSurface,
+        ),
+      );
+    }
+
     return _surface(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              isVi
-                  ? 'Chọn chế độ hiển thị phù hợp. Chuyển đổi không làm mất dữ liệu hay cấu hình nâng cao.'
-                  : 'Choose how Alpha presents controls. Switching modes never deletes your data or advanced settings.',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
             SegmentedButton<WorkMode>(
               key: const ValueKey('settings-work-mode-segmented'),
               showSelectedIcon: false,
@@ -2801,28 +2587,80 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ButtonSegment(
                   value: WorkMode.chat,
                   icon: AlphaSignatureIcon.chatBubble(size: 17),
-                  label: Text('Chat Mode'),
+                  label: Text('Standard'),
                 ),
                 ButtonSegment(
                   value: WorkMode.dev,
                   icon: AlphaIcon(AlphaIcons.developerMode, size: 17),
-                  label: Text('Dev Mode'),
+                  label: Text('Advance'),
                 ),
               ],
               selected: {_workMode},
               onSelectionChanged: (sel) => _setWorkMode(sel.first),
             ),
-            const SizedBox(height: 12),
-            Text(
-              _workMode == WorkMode.chat
-                  ? (isVi
-                        ? 'Chat Mode: ưu tiên gọn gàng, dùng ngay — ẩn công cụ chuyên sâu như Thống kê model, Cổng API cục bộ, ATL, JSON và thông số nâng cao.'
-                        : 'Chat Mode: streamlined everyday chat — hides advanced tools such as Model Analytics, Local API Gateway, ATL, JSON, and raw tuning.')
-                  : (isVi
-                        ? 'Dev Mode: mở khóa toàn bộ công cụ nâng cao (Thống kê model, Cổng API cục bộ, ATL, 2 ngăn key, Chiến lược xoay, JSON Backup, chi tiết lỗi API).'
-                        : 'Dev Mode: unlocks all advanced controls (Model Analytics, Local API Gateway, ATL, 2-slot key routing, rotation strategy, JSON backup, raw error details).'),
-              style: theme.textTheme.bodySmall,
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    isVi ? 'Tính năng' : 'Feature',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 74,
+                  child: Text(
+                    'Standard',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: !isDev ? colors.primary : colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 68,
+                  child: Text(
+                    'Advance',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: isDev ? colors.primary : colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ),
+            const Divider(height: 12),
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i == 8) const Divider(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        rows[i].$1,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 74,
+                      child: mark(rows[i].$2, activeCol: !isDev),
+                    ),
+                    SizedBox(
+                      width: 68,
+                      child: mark(rows[i].$3, activeCol: isDev),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -2849,7 +2687,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _sectionHeader(
-            isVi ? 'Điều phối AI & bộ nhớ' : 'AI Orchestrator & Memory',
+            'AI',
           ),
           _buildAiAndOrchestratorSection(),
         ],
@@ -2871,9 +2709,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _sectionHeader(
             isVi ? 'Giao diện' : 'Theme',
           ),
-          _buildAppearance(mode),
+          _buildThemeCard(mode),
           const SizedBox(height: 12),
           _buildLanguage(Localizations.localeOf(context)),
+          const SizedBox(height: 12),
+          _buildAppearanceOptions(),
         ],
       ),
       5 => Column(
@@ -2899,7 +2739,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _sectionHeader(
-            isVi ? 'Chính sách & mã nguồn' : 'Policies & Source Code',
+            isVi ? 'Chính sách' : 'Policies',
           ),
           _buildSystemInfo(),
         ],
@@ -2919,60 +2759,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
       required AlphaGlyph icon,
       required String title,
       String? subtitle,
+      required Color accent,
       bool selected = false,
-      Widget? trailing,
+      bool showChevron = false,
       VoidCallback? onTap,
     }) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 4),
-        child: ListTile(
-          key: key,
-          dense: isWide,
-          enabled: onTap != null,
-          selected: isWide && selected,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: _AnimatedSettingsHubTile(
+            key: key,
+            icon: icon,
+            title: title,
+            subtitle: subtitle,
+            accent: accent,
+            selected: isWide && selected,
+            compact: isWide,
+            showChevron: showChevron || (!isWide && onTap != null),
+            onTap: onTap,
           ),
-          selectedTileColor: colors.primaryContainer.withValues(alpha: 0.72),
-          leading: AlphaIcon(
-            icon,
-            size: 20,
-            color: (isWide && selected)
-                ? colors.primary
-                : colors.onSurfaceVariant,
-          ),
-          title: Text(
-            title,
-            style: TextStyle(
-              fontSize: isWide ? 13.5 : 15,
-              fontWeight: (isWide && selected)
-                  ? FontWeight.w700
-                  : FontWeight.w500,
-            ),
-          ),
-          subtitle: subtitle != null
-              ? Text(subtitle, style: Theme.of(context).textTheme.bodySmall)
-              : null,
-          trailing: trailing ??
-              (!isWide && onTap != null
-                  ? const AlphaIcon(AlphaIcons.chevronRight, size: 20)
-                  : null),
-          onTap: onTap,
         ),
       );
     }
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(isWide ? 12 : 14, 14, isWide ? 12 : 14, 24),
+      padding: EdgeInsets.fromLTRB(isWide ? 10 : 14, 14, isWide ? 10 : 14, 24),
       children: [
         // 1. Work Mode
         navTile(
           key: const ValueKey('settings-nav-workmode'),
-          icon: isDev
-              ? AlphaIcons.developerMode
-              : AlphaIcons.chatBubble,
+          icon: isDev ? AlphaIcons.developerMode : AlphaIcons.chatBubble,
           title: isVi ? 'Chế độ làm việc' : 'Work Mode',
-          subtitle: isDev ? 'Dev Mode' : 'Chat Mode',
+          subtitle: isDev ? 'Advance Mode' : 'Standard Mode',
+          accent: colors.primary,
           selected: _activeCategoryIndex == 6,
           onTap: () => _selectCategory(6),
         ),
@@ -2984,6 +2804,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           subtitle: isVi
               ? 'Đồng bộ Zero-Knowledge E2EE ở bản sau.'
               : 'Zero-Knowledge E2EE sync planned.',
+          accent: colors.onSurfaceVariant,
           onTap: null,
         ),
         const Divider(height: 16),
@@ -2991,72 +2812,95 @@ class _SettingsScreenState extends State<SettingsScreen> {
         navTile(
           key: const ValueKey('settings-nav-keys'),
           icon: AlphaIcons.key,
-          title: isVi ? 'API Keys' : 'API Keys',
+          title: 'API Keys',
+          subtitle: isVi
+              ? 'Nhà cung cấp và API Key'
+              : 'Providers and API keys',
+          accent: colors.primary,
           selected: _activeCategoryIndex == 0,
           onTap: () => _selectCategory(0),
         ),
-        // 4. AI & Memory
+        // 4. AI
         navTile(
           key: const ValueKey('settings-nav-ai'),
           icon: AlphaIcons.sparkles,
-          title: isVi ? 'AI & Memory' : 'AI & Memory',
+          title: 'AI',
+          subtitle: isVi
+              ? 'Tự gợi nhớ, tự tạo nhánh và Alpha AI'
+              : 'Auto-Recall, Auto-Branch, and Alpha AI',
+          accent: colors.primary,
           selected: _activeCategoryIndex == 1,
           onTap: () => _selectCategory(1),
         ),
-        // 5. Model Stats (Dev Mode only)
+        // 5. Model Analytics (Advance Mode only)
         if (isDev)
           navTile(
             key: const ValueKey('settings-nav-stats'),
             icon: AlphaIcons.analytics,
             title: isVi ? 'Thống kê model' : 'Model Analytics',
-            trailing: const AlphaIcon(AlphaIcons.chevronRight, size: 18),
+            accent: colors.primary,
+            showChevron: true,
             onTap: () => Navigator.push<void>(
               context,
               MaterialPageRoute(builder: (_) => const ModelStatsScreen()),
             ),
           ),
-        // 6. Local API Gateway (Dev Mode only)
+        // 6. Local API Gateway (Advance Mode only)
         if (isDev)
           navTile(
             key: const ValueKey('settings-nav-api-bridge'),
             icon: AlphaIcons.api,
             title: isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
-            trailing: const AlphaIcon(AlphaIcons.chevronRight, size: 18),
+            accent: colors.primary,
+            showChevron: true,
             onTap: () => Navigator.push<void>(
               context,
               MaterialPageRoute(builder: (_) => const ApiBridgeScreen()),
             ),
           ),
+        const Divider(height: 16),
         // 7. Shortcuts
         navTile(
           key: const ValueKey('settings-nav-shortcuts'),
           icon: AlphaIcons.bolt,
           title: isVi ? 'Lệnh tắt' : 'Shortcuts',
+          subtitle: isVi ? 'Lệnh /prompt và phím tắt' : '/prompt and hotkeys',
+          accent: colors.primary,
           selected: _activeCategoryIndex == 2,
           onTap: () => _selectCategory(2),
         ),
-        // 8. Bubble & Wake Word
+        // 8. Bubble & Voice
         navTile(
           key: const ValueKey('settings-nav-assistant'),
           icon: AlphaIcons.voice,
           title: isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
           subtitle: _wakeWordPhrase,
+          accent: colors.primary,
           selected: _activeCategoryIndex == 5,
           onTap: () => _selectCategory(5),
         ),
+        const Divider(height: 16),
         // 9. Theme
         navTile(
           key: const ValueKey('settings-nav-theme'),
           icon: AlphaIcons.palette,
           title: isVi ? 'Giao diện' : 'Theme',
+          subtitle: isVi
+              ? 'Màu, mùa, icon, chữ, ngôn ngữ'
+              : 'Colors, season, icons, font, language',
+          accent: colors.primary,
           selected: _activeCategoryIndex == 3,
           onTap: () => _selectCategory(3),
         ),
-        // 10. Policies & Source Code
+        // 10. Policies
         navTile(
           key: const ValueKey('settings-nav-policies'),
           icon: AlphaIcons.policy,
-          title: isVi ? 'Chính sách & mã nguồn' : 'Policies & Source Code',
+          title: isVi ? 'Chính sách' : 'Policies',
+          subtitle: isVi
+              ? 'Riêng tư, điều khoản, giấy phép'
+              : 'Privacy, terms, license',
+          accent: colors.primary,
           selected: _activeCategoryIndex == 4,
           onTap: () => _selectCategory(4),
         ),
@@ -3089,36 +2933,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
       required AlphaGlyph icon,
       required String title,
       String? subtitle,
+      Color? accent,
       VoidCallback? onTap,
     }) {
-      return ListTile(
+      return _AnimatedSettingsHubTile(
         key: key,
-        enabled: onTap != null,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
-        leading: AlphaIcon(
-          icon,
-          size: 21,
-          color: onTap == null ? colors.onSurfaceVariant : colors.primary,
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-        ),
-        subtitle: subtitle != null
-            ? Text(
-                subtitle,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              )
-            : null,
-        trailing: onTap != null
-            ? AlphaIcon(
-                AlphaIcons.chevronRight,
-                size: 18,
-                color: colors.onSurfaceVariant,
-              )
-            : null,
+        icon: icon,
+        title: title,
+        subtitle: subtitle,
+        accent: accent ?? colors.primary,
         onTap: onTap,
       );
     }
@@ -3132,105 +2955,131 @@ class _SettingsScreenState extends State<SettingsScreen> {
           controller: _hubScrollController,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
           children: [
-            groupCard([
-              hubTile(
-                key: const ValueKey('settings-nav-workmode'),
-                icon: isDev ? AlphaIcons.developerMode : AlphaIcons.chatBubble,
-                title: isVi ? 'Chế độ làm việc' : 'Work Mode',
-                subtitle: isDev ? 'Dev Mode' : 'Chat Mode',
-                onTap: () => _selectCategory(6),
-              ),
-              hubTile(
-                key: const ValueKey('settings-nav-account'),
-                icon: AlphaIcons.account,
-                title: isVi ? 'Tài khoản (Sắp ra mắt)' : 'Account (Coming Soon)',
-                subtitle: isVi
-                    ? 'Đồng bộ Zero-Knowledge E2EE ở bản sau.'
-                    : 'Zero-Knowledge E2EE sync planned.',
-                onTap: null,
-              ),
-            ]),
-            const SizedBox(height: 14),
-            groupCard([
-              hubTile(
-                key: const ValueKey('settings-nav-keys'),
-                icon: AlphaIcons.key,
-                title: 'API Keys',
-                subtitle: isVi
-                    ? 'Quản lý nhà cung cấp và 2 ngăn key'
-                    : 'Manage providers and 2-slot keys',
-                onTap: () => _selectCategory(0),
-              ),
-              hubTile(
-                key: const ValueKey('settings-nav-ai'),
-                icon: AlphaIcons.sparkles,
-                title: 'AI & Memory',
-                subtitle: isVi
-                    ? 'Auto-Recall, Auto-Branch và Alpha AI'
-                    : 'Auto-Recall, Auto-Branch, and Alpha AI',
-                onTap: () => _selectCategory(1),
-              ),
-              if (isDev)
+            AlphaReveal(
+              duration: AlphaMotion.normal,
+              beginOffset: const Offset(0, 0.04),
+              child: groupCard([
                 hubTile(
-                  key: const ValueKey('settings-nav-stats'),
-                  icon: AlphaIcons.analytics,
-                  title: isVi ? 'Thống kê model' : 'Model Analytics',
-                  onTap: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ModelStatsScreen()),
-                  ),
+                  key: const ValueKey('settings-nav-workmode'),
+                  icon: isDev ? AlphaIcons.developerMode : AlphaIcons.chatBubble,
+                  title: isVi ? 'Chế độ làm việc' : 'Work Mode',
+                  subtitle: isDev ? 'Advance Mode' : 'Standard Mode',
+                  accent: colors.primary,
+                  onTap: () => _selectCategory(6),
                 ),
-              if (isDev)
                 hubTile(
-                  key: const ValueKey('settings-nav-api-bridge'),
-                  icon: AlphaIcons.api,
-                  title: isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
-                  onTap: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(builder: (_) => const ApiBridgeScreen()),
-                  ),
+                  key: const ValueKey('settings-nav-account'),
+                  icon: AlphaIcons.account,
+                  title: isVi ? 'Tài khoản (Sắp ra mắt)' : 'Account (Coming Soon)',
+                  subtitle: isVi
+                      ? 'Đồng bộ Zero-Knowledge E2EE ở bản sau.'
+                      : 'Zero-Knowledge E2EE sync planned.',
+                  accent: colors.onSurfaceVariant,
+                  onTap: null,
                 ),
-            ]),
+              ]),
+            ),
             const SizedBox(height: 14),
-            groupCard([
-              hubTile(
-                key: const ValueKey('settings-nav-shortcuts'),
-                icon: AlphaIcons.bolt,
-                title: isVi ? 'Lệnh tắt' : 'Shortcuts',
-                subtitle: isVi
-                    ? 'Lệnh /prompt và phím tắt'
-                    : '/prompt and hotkeys',
-                onTap: () => _selectCategory(2),
-              ),
-              hubTile(
-                key: const ValueKey('settings-nav-assistant'),
-                icon: AlphaIcons.voice,
-                title: isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
-                subtitle: _wakeWordPhrase,
-                onTap: () => _selectCategory(5),
-              ),
-            ]),
+            AlphaReveal(
+              duration: const Duration(milliseconds: 280),
+              beginOffset: const Offset(0, 0.055),
+              child: groupCard([
+                hubTile(
+                  key: const ValueKey('settings-nav-keys'),
+                  icon: AlphaIcons.key,
+                  title: 'API Keys',
+                  subtitle: isVi
+                      ? 'Nhà cung cấp và API Key'
+                      : 'Providers and API keys',
+                  accent: colors.primary,
+                  onTap: () => _selectCategory(0),
+                ),
+                hubTile(
+                  key: const ValueKey('settings-nav-ai'),
+                  icon: AlphaIcons.sparkles,
+                  title: 'AI',
+                  subtitle: isVi
+                      ? 'Tự gợi nhớ, tự tạo nhánh và Alpha AI'
+                      : 'Auto-Recall, Auto-Branch, and Alpha AI',
+                  accent: colors.primary,
+                  onTap: () => _selectCategory(1),
+                ),
+                if (isDev)
+                  hubTile(
+                    key: const ValueKey('settings-nav-stats'),
+                    icon: AlphaIcons.analytics,
+                    title: isVi ? 'Thống kê model' : 'Model Analytics',
+                    accent: colors.primary,
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(builder: (_) => const ModelStatsScreen()),
+                    ),
+                  ),
+                if (isDev)
+                  hubTile(
+                    key: const ValueKey('settings-nav-api-bridge'),
+                    icon: AlphaIcons.api,
+                    title: isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
+                    accent: colors.primary,
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(builder: (_) => const ApiBridgeScreen()),
+                    ),
+                  ),
+              ]),
+            ),
             const SizedBox(height: 14),
-            groupCard([
-              hubTile(
-                key: const ValueKey('settings-nav-theme'),
-                icon: AlphaIcons.palette,
-                title: isVi ? 'Giao diện' : 'Theme',
-                subtitle: isVi
-                    ? 'Màu, mùa, icon, chữ, ngôn ngữ'
-                    : 'Colors, season, icons, font, language',
-                onTap: () => _selectCategory(3),
-              ),
-              hubTile(
-                key: const ValueKey('settings-nav-policies'),
-                icon: AlphaIcons.policy,
-                title: isVi ? 'Chính sách' : 'Policies',
-                subtitle: isVi
-                    ? 'Riêng tư, điều khoản, giấy phép'
-                    : 'Privacy, terms, license',
-                onTap: () => _selectCategory(4),
-              ),
-            ]),
+            AlphaReveal(
+              duration: const Duration(milliseconds: 320),
+              beginOffset: const Offset(0, 0.07),
+              child: groupCard([
+                hubTile(
+                  key: const ValueKey('settings-nav-shortcuts'),
+                  icon: AlphaIcons.bolt,
+                  title: isVi ? 'Lệnh tắt' : 'Shortcuts',
+                  subtitle: isVi
+                      ? 'Lệnh /prompt và phím tắt'
+                      : '/prompt and hotkeys',
+                  accent: colors.primary,
+                  onTap: () => _selectCategory(2),
+                ),
+                hubTile(
+                  key: const ValueKey('settings-nav-assistant'),
+                  icon: AlphaIcons.voice,
+                  title: isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
+                  subtitle: _wakeWordPhrase,
+                  accent: colors.primary,
+                  onTap: () => _selectCategory(5),
+                ),
+              ]),
+            ),
+            const SizedBox(height: 14),
+            AlphaReveal(
+              duration: const Duration(milliseconds: 360),
+              beginOffset: const Offset(0, 0.085),
+              child: groupCard([
+                hubTile(
+                  key: const ValueKey('settings-nav-theme'),
+                  icon: AlphaIcons.palette,
+                  title: isVi ? 'Giao diện' : 'Theme',
+                  subtitle: isVi
+                      ? 'Màu, mùa, icon, chữ, ngôn ngữ'
+                      : 'Colors, season, icons, font, language',
+                  accent: colors.primary,
+                  onTap: () => _selectCategory(3),
+                ),
+                hubTile(
+                  key: const ValueKey('settings-nav-policies'),
+                  icon: AlphaIcons.policy,
+                  title: isVi ? 'Chính sách' : 'Policies',
+                  subtitle: isVi
+                      ? 'Riêng tư, điều khoản, giấy phép'
+                      : 'Privacy, terms, license',
+                  accent: colors.primary,
+                  onTap: () => _selectCategory(4),
+                ),
+              ]),
+            ),
           ],
         ),
       ),
@@ -3240,7 +3089,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _detailTitle(AppLocalizations l10n, bool isVi) =>
       switch (_activeCategoryIndex) {
         0 => l10n.apiKeysAndProviders,
-        1 => isVi ? 'AI & bộ nhớ' : 'AI & Memory',
+        1 => 'AI',
         2 => isVi ? 'Lệnh tắt' : 'Shortcuts',
         3 => isVi ? 'Giao diện' : 'Theme',
         5 => isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
@@ -3268,6 +3117,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: ValueListenableBuilder<AppThemeMode>(
         valueListenable: _themeManager.themeMode,
         builder: (context, mode, _) {
+          final activeSectionWidget = _buildActiveCategorySection(
+            _activeCategoryIndex,
+            mode,
+            l10n,
+            isVi,
+          );
           final detailPane = SingleChildScrollView(
             padding: EdgeInsets.fromLTRB(
               isWide ? 28 : 14,
@@ -3276,18 +3131,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
               32,
             ),
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 180),
-              switchInCurve: Curves.easeOutCubic,
-              child: _buildActiveCategorySection(
-                _activeCategoryIndex,
-                mode,
-                l10n,
-                isVi,
-              ),
+              duration: AlphaMotion.effective(context, AlphaMotion.normal),
+              switchInCurve: AlphaMotion.easeOut,
+              switchOutCurve: AlphaMotion.easeIn,
+              transitionBuilder: (child, animation) =>
+                  buildAlphaDirectionalSlide(
+                    child: child,
+                    animation: animation,
+                    incomingKey: activeSectionWidget.key ?? const ValueKey('sec'),
+                    forward: true,
+                    enterDistance: 0.08,
+                    exitParallax: 0.05,
+                  ),
+              child: activeSectionWidget,
             ),
           );
 
           final showBack = _showingDetail || widget.embedded;
+          final appBarTitle = (_showingDetail && !isWide)
+              ? _detailTitle(l10n, isVi)
+              : l10n.settings;
+          final pageViewKey = !_showingDetail
+              ? const ValueKey('settings-hub-view')
+              : (isWide
+                    ? const ValueKey('settings-split-detail')
+                    : const ValueKey('settings-mobile-detail'));
 
           return Scaffold(
             key: widget.embedded ? const ValueKey('embedded-settings-pane') : null,
@@ -3311,23 +3179,61 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       },
                     )
                   : null,
-              title: Text(
-                (_showingDetail && !isWide)
-                    ? _detailTitle(l10n, isVi)
-                    : l10n.settings,
+              title: AnimatedSwitcher(
+                duration: AlphaMotion.effective(context, AlphaMotion.fast),
+                switchInCurve: AlphaMotion.easeOut,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0.06, 0),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: Align(
+                  key: ValueKey('settings-title-$appBarTitle'),
+                  alignment: Alignment.centerLeft,
+                  child: Text(appBarTitle),
+                ),
               ),
             ),
             body: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : SafeArea(
                     child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      switchInCurve: Curves.easeOutCubic,
+                      duration: AlphaMotion.effective(
+                        context,
+                        AlphaMotion.page,
+                      ),
+                      switchInCurve: AlphaMotion.easeOut,
+                      switchOutCurve: AlphaMotion.easeIn,
+                      layoutBuilder: (currentChild, previousChildren) => Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ...previousChildren,
+                          ?currentChild,
+                        ],
+                      ),
+                      transitionBuilder: (child, animation) =>
+                          buildAlphaDirectionalSlide(
+                            child: child,
+                            animation: animation,
+                            incomingKey: pageViewKey,
+                            forward: _showingDetail,
+                          ),
                       child: !_showingDetail
-                          ? _buildGroupedHubMenu(isVi: isVi, colors: colors)
+                          ? KeyedSubtree(
+                              key: pageViewKey,
+                              child: _buildGroupedHubMenu(
+                                isVi: isVi,
+                                colors: colors,
+                              ),
+                            )
                           : (isWide
                                 ? Row(
-                                    key: const ValueKey('settings-split-detail'),
+                                    key: pageViewKey,
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
@@ -3365,7 +3271,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ],
                                   )
                                 : KeyedSubtree(
-                                    key: const ValueKey('settings-mobile-detail'),
+                                    key: pageViewKey,
                                     child: detailPane,
                                   )),
                     ),
@@ -3480,6 +3386,864 @@ class _ShortcutCaptureDialogState extends State<_ShortcutCaptureDialog> {
               ? () => Navigator.pop(context, _value)
               : null,
           child: Text(l10n.apply),
+        ),
+      ],
+    );
+  }
+}
+
+/// Interactive Settings navigation row shared identically by both the
+/// Settings Hub (outside) and the split-pane side menu (inside).
+///
+/// Each icon plays its own distinct physics animation on hover, tap, and
+/// active selection (not a single shared tilt).
+class _AnimatedSettingsHubTile extends StatefulWidget {
+  final AlphaGlyph icon;
+  final String title;
+  final String? subtitle;
+  final Color accent;
+  final bool selected;
+  final bool compact;
+  final bool showChevron;
+  final VoidCallback? onTap;
+
+  const _AnimatedSettingsHubTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.accent,
+    this.subtitle,
+    this.selected = false,
+    this.compact = false,
+    this.showChevron = true,
+    this.onTap,
+  });
+
+  @override
+  State<_AnimatedSettingsHubTile> createState() =>
+      _AnimatedSettingsHubTileState();
+}
+
+class _AnimatedSettingsHubTileState extends State<_AnimatedSettingsHubTile>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _anim;
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _anim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _AnimatedSettingsHubTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!disableAnim && widget.selected && !oldWidget.selected) {
+      _anim.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  void _triggerIconMotion() {
+    final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!disableAnim && widget.onTap != null) {
+      _anim.forward(from: 0.0);
+    }
+  }
+
+  Widget _buildDistinctAnimatedIcon(Widget child, double t) {
+    if (!_anim.isAnimating && t == 0.0) return child;
+    final sin1 = math.sin(t * math.pi);
+    final sin2 = math.sin(t * math.pi * 2);
+    final sin3 = math.sin(t * math.pi * 3);
+
+    return switch (widget.icon) {
+      // API Keys: mechanical key-turn unlock (-36° -> +12° -> 0°).
+      AlphaGlyph.freeKey => Transform.rotate(
+        angle: -0.62 * sin1 + 0.18 * sin2,
+        child: child,
+      ),
+      // AI: radiant star burst spin + expand.
+      AlphaGlyph.sparkles => Transform.rotate(
+        angle: Curves.easeOutBack.transform(t) * (math.pi / 2),
+        child: Transform.scale(scale: 1.0 + 0.24 * sin1, child: child),
+      ),
+      // Model Analytics: rising bar-chart pulse anchored at bottom.
+      AlphaGlyph.analytics => Transform.scale(
+        alignment: Alignment.bottomCenter,
+        scaleX: 1.0 - 0.05 * sin1,
+        scaleY: 1.0 + 0.28 * sin1,
+        child: child,
+      ),
+      // Local API Gateway: quick ping-pop bounce + subtle ring handled on badge.
+      AlphaGlyph.api => Transform.scale(
+        scale: 1.0 + 0.18 * sin2.abs(),
+        child: child,
+      ),
+      // Shortcuts: electric double-zap rapid horizontal jitter.
+      AlphaGlyph.bolt => Transform.translate(
+        offset: Offset(sin3 * 2.8, -sin1 * 1.4),
+        child: Transform.scale(scale: 1.0 + 0.14 * sin1, child: child),
+      ),
+      // Bubble & Voice: soundwave elastic stretch rhythm.
+      AlphaGlyph.voice => Transform.scale(
+        scaleX: 1.0 - 0.08 * sin2,
+        scaleY: 1.0 + 0.30 * sin2.abs(),
+        child: child,
+      ),
+      // Theme: smooth full 360° color-wheel spin.
+      AlphaGlyph.palette => Transform.rotate(
+        angle: Curves.easeOutCubic.transform(t) * math.pi * 2,
+        child: child,
+      ),
+      // Policies: crisp upward document lift & settle.
+      AlphaGlyph.policy => Transform.translate(
+        offset: Offset(0, -sin1 * 4.2),
+        child: child,
+      ),
+      // Work Mode (Standard / Advance): snappy horizontal nudge bounce.
+      _ => Transform.translate(
+        offset: Offset(sin2 * 3.0, 0),
+        child: Transform.scale(scale: 1.0 + 0.12 * sin1, child: child),
+      ),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final enabled = widget.onTap != null;
+    final active = enabled && (_hovered || widget.selected);
+    final visual = ThemeVisualStyle.forMode(ThemeManager().effectiveThemeMode);
+    final badgeRadius = visual.iconBtnRadius.clamp(4.0, 12.0);
+    final badgeSize = widget.compact ? 32.0 : 36.0;
+    final duration = disableAnim
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+
+    return MouseRegion(
+      onEnter: (_) {
+        setState(() => _hovered = true);
+        _triggerIconMotion();
+      },
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: AnimatedScale(
+        scale: (_pressed && enabled) ? 0.985 : 1.0,
+        duration: disableAnim
+            ? Duration.zero
+            : const Duration(milliseconds: 120),
+        curve: Curves.easeOutCubic,
+        child: AnimatedContainer(
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          color: widget.selected
+              ? widget.accent.withValues(alpha: 0.12)
+              : (active
+                    ? widget.accent.withValues(alpha: 0.065)
+                    : Colors.transparent),
+          child: Material(
+            color: Colors.transparent,
+            clipBehavior: Clip.hardEdge,
+            child: InkWell(
+              onTap: enabled
+                  ? () {
+                      _triggerIconMotion();
+                      widget.onTap?.call();
+                    }
+                  : null,
+              onTapDown: (_) {
+                if (enabled) setState(() => _pressed = true);
+              },
+              onTapUp: (_) {
+                if (_pressed) setState(() => _pressed = false);
+              },
+              onTapCancel: () {
+                if (_pressed) setState(() => _pressed = false);
+              },
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.compact ? 10 : 16,
+                  vertical: widget.compact ? 8 : 11,
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: badgeSize,
+                      height: badgeSize,
+                      child: AnimatedBuilder(
+                        animation: _anim,
+                        builder: (context, _) {
+                          final t = _anim.value;
+                          final showPing =
+                              widget.icon == AlphaGlyph.api &&
+                              _anim.isAnimating &&
+                              t > 0;
+                          return Stack(
+                            alignment: Alignment.center,
+                            clipBehavior: Clip.none,
+                            children: [
+                              if (showPing)
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: _SettingsPingWavePainter(
+                                        color: widget.accent,
+                                        radius: badgeRadius,
+                                        progress: t,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              AnimatedContainer(
+                                duration: duration,
+                                curve: Curves.easeOutCubic,
+                                width: badgeSize,
+                                height: badgeSize,
+                                decoration: BoxDecoration(
+                                  color: enabled
+                                      ? widget.accent.withValues(
+                                          alpha: active ? 0.22 : 0.12,
+                                        )
+                                      : colors.surfaceContainerHighest.withValues(
+                                          alpha: 0.6,
+                                        ),
+                                  borderRadius: BorderRadius.circular(badgeRadius),
+                                  boxShadow: active
+                                      ? [
+                                          BoxShadow(
+                                            color: widget.accent.withValues(
+                                              alpha: 0.24,
+                                            ),
+                                            blurRadius: 10,
+                                            offset: const Offset(0, 2),
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                                alignment: Alignment.center,
+                                child: _buildDistinctAnimatedIcon(
+                                  AlphaIcon(
+                                    widget.icon,
+                                    size: widget.compact ? 17 : 19,
+                                    color: enabled
+                                        ? widget.accent
+                                        : colors.onSurfaceVariant,
+                                  ),
+                                  t,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    SizedBox(width: widget.compact ? 11 : 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: widget.compact ? 13.5 : 15,
+                              fontWeight: widget.selected
+                                  ? FontWeight.w700
+                                  : (active ? FontWeight.w600 : FontWeight.w500),
+                              color: widget.selected
+                                  ? widget.accent
+                                  : (enabled
+                                        ? colors.onSurface
+                                        : colors.onSurfaceVariant),
+                            ),
+                          ),
+                          if (widget.subtitle != null) ...[
+                            const SizedBox(height: 1),
+                            Text(
+                              widget.subtitle!,
+                              maxLines: widget.compact ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (enabled && widget.showChevron)
+                      AnimatedSlide(
+                        offset: _hovered ? const Offset(0.22, 0) : Offset.zero,
+                        duration: duration,
+                        curve: Curves.easeOutCubic,
+                        child: AlphaIcon(
+                          AlphaIcons.chevronRight,
+                          size: 18,
+                          color: _hovered
+                              ? widget.accent
+                              : colors.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Non-layout expanding ping wave painted strictly behind the icon badge;
+/// clipped cleanly at the enclosing tile edge so it never shifts row text.
+class _SettingsPingWavePainter extends CustomPainter {
+  final Color color;
+  final double radius;
+  final double progress;
+
+  const _SettingsPingWavePainter({
+    required this.color,
+    required this.radius,
+    required this.progress,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = Curves.easeOutCubic.transform(progress);
+    final alpha = (1.0 - t) * 0.50;
+    if (alpha <= 0.01) return;
+    final spread = t * 28.0;
+    final rect = Rect.fromCenter(
+      center: Offset(size.width * 0.5, size.height * 0.5),
+      width: size.width + spread,
+      height: size.height + spread,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(radius + spread * 0.35)),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = (2.0 * (1.0 - t)).clamp(0.6, 2.0)
+        ..color = color.withValues(alpha: alpha),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SettingsPingWavePainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.color != color ||
+      oldDelegate.radius != radius;
+}
+
+/// Single-card swipeable theme selector:
+/// - Shows one theme at a time.
+/// - Swiping live-previews the theme temporarily without persisting.
+/// - Tapping saves the currently displayed theme.
+/// - Holding for 5 seconds resets & saves [AppThemeMode.system].
+class _SwipeThemeCard extends StatefulWidget {
+  final ThemeManager themeManager;
+  final AppThemeMode savedMode;
+  final bool isVi;
+  final String Function(AppThemeMode mode) labelFor;
+  final AppColorPalette Function(AppThemeMode mode) paletteFor;
+  final VoidCallback onSaved;
+
+  const _SwipeThemeCard({
+    required this.themeManager,
+    required this.savedMode,
+    required this.isVi,
+    required this.labelFor,
+    required this.paletteFor,
+    required this.onSaved,
+  });
+
+  @override
+  State<_SwipeThemeCard> createState() => _SwipeThemeCardState();
+}
+
+class _SwipeThemeCardState extends State<_SwipeThemeCard>
+    with SingleTickerProviderStateMixin {
+  static const Duration _resetHoldDuration = Duration(seconds: 5);
+  static const double _dragCancelSlop = 10.0;
+  static const List<AppThemeMode> _modes = AppThemeMode.values;
+
+  late final PageController _pageController;
+  late final AnimationController _holdProgress;
+  Timer? _holdTimer;
+  Timer? _showBarDelayTimer;
+  Offset? _pointerDownPos;
+  bool _showHoldBar = false;
+  static const int _virtualItemCount = 10000;
+  static const int _virtualBasePage = 5000;
+  bool _justResetToSystem = false;
+  late int _virtualPage;
+  late int _currentIndex;
+
+  int _modeIndexForPage(int page) => page % _modes.length;
+
+  int _nearestPageForModeIndex(int targetModeIndex) {
+    final diff = targetModeIndex - _currentIndex;
+    final len = _modes.length;
+    var delta = diff;
+    if (delta > len / 2) delta -= len;
+    if (delta < -len / 2) delta += len;
+    return _virtualPage + delta;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final initialMode = widget.themeManager.effectiveThemeMode;
+    _currentIndex = _modes.indexOf(initialMode).clamp(0, _modes.length - 1);
+    _virtualPage =
+        _virtualBasePage - (_virtualBasePage % _modes.length) + _currentIndex;
+    _pageController = PageController(initialPage: _virtualPage);
+    _holdProgress = AnimationController(
+      vsync: this,
+      duration: _resetHoldDuration,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _SwipeThemeCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.savedMode != widget.savedMode &&
+        widget.themeManager.previewThemeMode.value == null) {
+      final idx = _modes.indexOf(widget.savedMode);
+      if (idx >= 0 && idx != _currentIndex && _pageController.hasClients) {
+        final targetPage = _nearestPageForModeIndex(idx);
+        _currentIndex = idx;
+        _virtualPage = targetPage;
+        _pageController.animateToPage(
+          targetPage,
+          duration: AlphaMotion.normal,
+          curve: AlphaMotion.easeOut,
+        );
+      }
+    }
+  }
+
+  void _cancelHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    _showBarDelayTimer?.cancel();
+    _showBarDelayTimer = null;
+    _holdProgress
+      ..stop()
+      ..value = 0.0;
+    if (_showHoldBar && mounted) {
+      setState(() => _showHoldBar = false);
+    }
+  }
+
+  void _startHold() {
+    _cancelHold();
+    _justResetToSystem = false;
+    _showBarDelayTimer = Timer(const Duration(milliseconds: 220), () {
+      if (!mounted) return;
+      setState(() => _showHoldBar = true);
+      _holdProgress.forward(from: 0.04);
+    });
+    _holdTimer = Timer(_resetHoldDuration, () async {
+      _justResetToSystem = true;
+      _cancelHold();
+      HapticFeedback.mediumImpact();
+      await widget.themeManager.setTheme(AppThemeMode.system);
+      widget.onSaved();
+      final sysIdx = _modes.indexOf(AppThemeMode.system);
+      if (mounted && _pageController.hasClients && sysIdx >= 0) {
+        final targetPage = _nearestPageForModeIndex(sysIdx);
+        setState(() {
+          _currentIndex = sysIdx;
+          _virtualPage = targetPage;
+        });
+        _pageController.animateToPage(
+          targetPage,
+          duration: AlphaMotion.normal,
+          curve: AlphaMotion.easeOut,
+        );
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(milliseconds: 1600),
+            content: Text(
+              widget.isVi
+                  ? 'Đã đưa về theo hệ thống'
+                  : 'Reset to system theme',
+            ),
+          ),
+        );
+    });
+  }
+
+  Future<void> _saveCurrent(AppThemeMode mode) async {
+    if (_justResetToSystem) {
+      _justResetToSystem = false;
+      return;
+    }
+    _cancelHold();
+    HapticFeedback.lightImpact();
+    await widget.themeManager.setTheme(mode);
+    widget.onSaved();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(milliseconds: 1200),
+          content: Text(
+            widget.isVi
+                ? 'Đã lưu: ${widget.labelFor(mode)}'
+                : 'Saved: ${widget.labelFor(mode)}',
+          ),
+        ),
+      );
+  }
+
+  void _stepPage(int delta) {
+    if (!_pageController.hasClients) return;
+    _cancelHold();
+    _pageController.animateToPage(
+      _virtualPage + delta,
+      duration: AlphaMotion.normal,
+      curve: AlphaMotion.easeOut,
+    );
+  }
+
+  @override
+  void dispose() {
+    _cancelHold();
+    _holdProgress.dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final activePreviewMode = _modes[_currentIndex];
+    final isCurrentSaved = activePreviewMode == widget.savedMode;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox(
+              key: const ValueKey('settings-theme-carousel'),
+              height: 126,
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: _virtualItemCount,
+                onPageChanged: (page) {
+                  _cancelHold();
+                  final modeIdx = _modeIndexForPage(page);
+                  final mode = _modes[modeIdx];
+                  setState(() {
+                    _virtualPage = page;
+                    _currentIndex = modeIdx;
+                  });
+                  if (mode == widget.savedMode) {
+                    widget.themeManager.clearPreviewTheme();
+                  } else {
+                    widget.themeManager.setPreviewTheme(mode);
+                  }
+                },
+                itemBuilder: (context, page) {
+                  final mode = _modes[_modeIndexForPage(page)];
+                  final palette = widget.paletteFor(mode);
+                  final visual = ThemeVisualStyle.forMode(mode);
+                  final saved = mode == widget.savedMode;
+                  final isSystem = mode == AppThemeMode.system;
+
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Listener(
+                      onPointerDown: (e) {
+                        _pointerDownPos = e.position;
+                        _startHold();
+                      },
+                      onPointerMove: (e) {
+                        final start = _pointerDownPos;
+                        if (start != null &&
+                            (e.position - start).distance > _dragCancelSlop) {
+                          _cancelHold();
+                        }
+                      },
+                      onPointerUp: (_) {
+                        _pointerDownPos = null;
+                        _cancelHold();
+                      },
+                      onPointerCancel: (_) {
+                        _pointerDownPos = null;
+                        _cancelHold();
+                      },
+                      child: Material(
+                        key: ValueKey('settings-theme-card-${mode.name}'),
+                        color: palette.background,
+                        borderRadius: BorderRadius.circular(visual.cardRadius),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _saveCurrent(mode),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(
+                                visual.cardRadius,
+                              ),
+                              border: Border.all(
+                                color: saved ? colors.primary : palette.outline,
+                                width: saved ? visual.borderWidth + 0.8 : visual.borderWidth,
+                              ),
+                            ),
+                            child: Stack(
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 44,
+                                    vertical: 14,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          if (isSystem)
+                                            AlphaIcon(
+                                              AlphaIcons.themeSystem,
+                                              size: 20,
+                                              color: palette.primary,
+                                            )
+                                          else ...[
+                                            // Mini button-shape swatch mirroring the theme's true geometry.
+                                            Container(
+                                              width: 34,
+                                              height: 16,
+                                              decoration: BoxDecoration(
+                                                color: palette.primary,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      visual.buttonRadius,
+                                                    ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            // Mini surface-card swatch mirroring corner radius & border.
+                                            Container(
+                                              width: 22,
+                                              height: 16,
+                                              decoration: BoxDecoration(
+                                                color: palette.surface,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      (visual.cardRadius * 0.35)
+                                                          .clamp(2.0, 8.0),
+                                                    ),
+                                                border: Border.all(
+                                                  color: palette.outline,
+                                                  width: visual.borderWidth,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Container(
+                                              width: 16,
+                                              height: 16,
+                                              decoration: BoxDecoration(
+                                                color: palette.surfaceVariant,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      (visual.inputRadius * 0.4)
+                                                          .clamp(2.0, 8.0),
+                                                    ),
+                                                border: Border.all(
+                                                  color: palette.outline,
+                                                  width: visual.borderWidth,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        widget.labelFor(mode),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: palette.foreground,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 16,
+                                          letterSpacing:
+                                              visual.titleLetterSpacing,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: saved
+                                              ? colors.primary.withValues(
+                                                  alpha: 0.16,
+                                                )
+                                              : palette.surface,
+                                          borderRadius:
+                                              BorderRadius.circular(
+                                                visual.buttonRadius,
+                                              ),
+                                          border: Border.all(
+                                            color: saved
+                                                ? colors.primary
+                                                : palette.outline,
+                                            width: visual.borderWidth,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (saved) ...[
+                                              AlphaIcon(
+                                                AlphaIcons.checkCircle,
+                                                size: 13,
+                                                color: colors.primary,
+                                              ),
+                                              const SizedBox(width: 4),
+                                            ],
+                                            Text(
+                                              saved
+                                                  ? (widget.isVi
+                                                        ? 'Đã lưu'
+                                                        : 'Saved')
+                                                  : (widget.isVi
+                                                        ? 'Xem tạm'
+                                                        : 'Preview'),
+                                              style: TextStyle(
+                                                color: saved
+                                                    ? colors.primary
+                                                    : palette.muted,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_showHoldBar)
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: AnimatedBuilder(
+                                      animation: _holdProgress,
+                                      builder: (_, _) =>
+                                          LinearProgressIndicator(
+                                            minHeight: 3.5,
+                                            value: _holdProgress.value,
+                                            backgroundColor: Colors.transparent,
+                                            valueColor:
+                                                AlwaysStoppedAnimation<Color>(
+                                                  colors.primary,
+                                                ),
+                                          ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              left: 4,
+              child: IconButton(
+                key: const ValueKey('settings-theme-prev-btn'),
+                tooltip: widget.isVi ? 'Trước' : 'Previous',
+                onPressed: () => _stepPage(-1),
+                icon: AlphaIcon(
+                  AlphaIcons.chevronLeft,
+                  size: 20,
+                  color: widget.paletteFor(activePreviewMode).foreground,
+                ),
+              ),
+            ),
+            Positioned(
+              right: 4,
+              child: IconButton(
+                key: const ValueKey('settings-theme-next-btn'),
+                tooltip: widget.isVi ? 'Sau' : 'Next',
+                onPressed: () => _stepPage(1),
+                icon: AlphaIcon(
+                  AlphaIcons.chevronRight,
+                  size: 20,
+                  color: widget.paletteFor(activePreviewMode).foreground,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 0; i < _modes.length; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: i == _currentIndex ? 18 : 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: i == _currentIndex
+                      ? (isCurrentSaved
+                            ? colors.primary
+                            : colors.onSurfaceVariant)
+                      : (_modes[i] == widget.savedMode
+                            ? colors.primary.withValues(alpha: 0.45)
+                            : colors.outlineVariant),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          widget.isVi
+              ? 'Vuốt xem · Chạm lưu · Giữ 5s hệ thống'
+              : 'Swipe preview · Tap save · Hold 5s system',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
         ),
       ],
     );

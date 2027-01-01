@@ -63,12 +63,15 @@ std::optional<flutter::EncodableMap> ReadClipboardImage(HWND hwnd) {
                      header.biSize == sizeof(BITMAPINFOHEADER)) {
             color_count = 3;
           }
-          const DWORD offset = 14 + header.biSize + color_count * 4;
-          if (offset <= dib_size + 14) {
+          const size_t header_size = static_cast<size_t>(header.biSize);
+          const size_t color_bytes = static_cast<size_t>(color_count) * 4;
+          if (header_size <= dib_size &&
+              color_bytes <= dib_size - header_size) {
+            const size_t offset = 14 + header_size + color_bytes;
             BITMAPFILEHEADER file_header{};
             file_header.bfType = 0x4D42;  // 'BM'
             file_header.bfSize = static_cast<DWORD>(14 + dib_size);
-            file_header.bfOffBits = offset;
+            file_header.bfOffBits = static_cast<DWORD>(offset);
 
             std::vector<uint8_t> bytes(14 + dib_size);
             std::memcpy(bytes.data(), &file_header, 14);

@@ -598,8 +598,8 @@ class _SkillsHubScreenState extends State<SkillsHubScreen>
                         decoration: InputDecoration(
                           isDense: true,
                           hintText: isVi
-                              ? 'VD: spec-kit, memory, flutter...'
-                              : 'e.g. spec-kit, memory, flutter...',
+                              ? 'spec-kit, memory, flutter...'
+                              : 'spec-kit, memory, flutter...',
                           prefixIcon: const AlphaIcon(AlphaIcons.search),
                         ),
                       ),

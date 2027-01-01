@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0] - 2027-01-01
+
+Nâng cấp trải nghiệm mở ứng dụng, cử chỉ vuốt 2 chiều, gợi ý sảnh động, bong bóng chat AI Zalo-style trên OS overlay, UI `Cổng API cục bộ` gọn gàng, nguyên tắc **`word-less`**, `%` ở Lưu trữ và giới hạn ngữ cảnh **`1M`**.
+
+### Tính năng & cải tiến mới
+- **Cold start vào sảnh chính & cử chỉ vuốt 2 chiều:** Mở app từ trạng thái cold luôn vào sảnh chính (không tự mở chat cũ); kéo xuống ở sảnh chính mở cuộc trò chuyện gần nhất, vuốt lên ở cuối cuộc trò chuyện tạo chat mới về sảnh chính (`EdgePullAction`, có vòng tiến trình + haptic).
+- **Gợi ý sảnh ngẫu nhiên (`LobbySuggestionsService`):** Lưu kho gợi ý JSON cục bộ (`lobby_suggestions.json`, fallback `SharedPreferences` trên Web) kết hợp bộ có sẵn + thói quen từ `PersonalProfileSnapshot` (loại trừ Trò chuyện tạm `24h`), hỗ trợ AI Local chạy ngầm làm mới khi sẵn sàng và chọn ngẫu nhiên 3 mục mỗi lần mở sảnh.
+- **Dropdown ngôn ngữ:** Thay popup chọn ngôn ngữ trong `Cài đặt` bằng `DropdownButton` nội tuyến.
+- **Bong bóng chat AI Zalo-style, giữ 5s & ẩn/hiện theo vòng đời:** Tự ẩn/xóa bong bóng khi vào app (`resumed`) và tự hiện lại khi thoát app (`paused`) nếu còn bật trong `Cài đặt`; **giữ 5s** để tắt trong `Cài đặt` và gỡ bong bóng; Android `AlphaOverlayService` nâng cấp khung chat trực tiếp (`EditText` + tin nhắn cuộn + stream qua Flutter `MethodChannel`).
+- **Sửa UI `Cổng API cục bộ` (Mobile & Desktop):** Bố cục đầu thẻ gọn gàng toàn chiều rộng, không còn bó cột chữ dọc; hàng `Port`/`LAN`, `Model mặc định`/`Timeout`, `Stream SSE` và thanh trượt `Max body` cân đối.
+- **Nguyên tắc `word-less` toàn bộ tệp:** Rút gọn tiêu đề, phụ đề, mô tả và hint trên `l10n/*.arb`, `Cài đặt`, `Module`, `Command Palette`, `Model Selector`...; gỡ bỏ các từ thừa như `"ví dụ"`, `"VD:"`, `"e.g."`.
+- **Phần trăm `%` ở Lưu trữ:** Hiển thị `%` ngay cạnh thanh tiến trình dung lượng trong `StorageScreen`.
+- **Giới hạn ngữ cảnh tối đa `1M`:** Trong `Điều chỉnh AI`, thêm preset `256K`, `512K`, `1M` và ô nhập tùy chỉnh (`1K–1M`, hỗ trợ `k`/`m`).
+
+---
+
 ## [1.2.1] - 2026-12-25
 
 Phiên bản cập nhật trải nghiệm & sửa lỗi thực tế (**v1.2.1+4**): bong bóng chat nổi cấp hệ điều hành ngoài ứng dụng (Android `SYSTEM_ALERT_WINDOW`), xin quyền micro/overlay kèm chuyển hướng Cài đặt, làm gọn Hồ sơ cá nhân, nâng cấp `Thống kê model` không reset khi chuyển phân loại, cập nhật bộ lệnh `/`, sửa điều hướng back trên điện thoại và độ chính xác nút cuộn xuống cuối.

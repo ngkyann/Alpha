@@ -29,6 +29,23 @@ class MainActivity : FlutterActivity() {
 
         val oChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, OVERLAY_CHANNEL)
         overlayChannel = oChannel
+        AlphaOverlayService.onSendPromptListener = { prompt, convId, isTemp ->
+            runOnUiThread {
+                oChannel.invokeMethod(
+                    "onOverlaySendMessage",
+                    mapOf(
+                        "prompt" to prompt,
+                        "conversationId" to convId,
+                        "isTempChat" to isTemp,
+                    ),
+                )
+            }
+        }
+        AlphaOverlayService.onHoldDisabledListener = {
+            runOnUiThread {
+                oChannel.invokeMethod("onOverlayHoldDisabled", null)
+            }
+        }
         oChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "hasOverlayPermission" -> {
@@ -97,6 +114,13 @@ class MainActivity : FlutterActivity() {
                     pendingBubbleLaunch = null
                     result.success(payload)
                 }
+                "updateOverlayReply" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val isDone = call.argument<Boolean>("isDone") ?: true
+                    val isError = call.argument<Boolean>("isError") ?: false
+                    AlphaOverlayService.pushReply(text, isDone, isError)
+                    result.success(true)
+                }
                 "openAppSettings" -> {
                     openAppDetailsSettings()
                     result.success(true)
@@ -148,6 +172,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun onDestroy() {
+        AlphaOverlayService.onSendPromptListener = null
+        AlphaOverlayService.onHoldDisabledListener = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

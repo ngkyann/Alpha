@@ -740,12 +740,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 contentPadding: EdgeInsets.zero,
                 secondary: const AlphaIcon(AlphaIcons.sparkles, size: 20),
                 title: Text(
-                  isVi ? 'Hiệu ứng nâng cao' : 'Enhanced seasonal effects',
+                  isVi ? 'Hiệu ứng theo mùa' : 'Seasonal effects',
                 ),
                 subtitle: Text(
                   isVi
-                      ? 'Hiển thị hiệu ứng theo mùa hiện tại (vd: tuyết rơi vào mùa đông).'
-                      : 'Ambient effects for the current season (e.g. winter snowfall).',
+                      ? 'Bật hiệu ứng cho mùa hiện tại.'
+                      : 'Ambient seasonal effects.',
                   style: theme.textTheme.bodySmall,
                 ),
                 value: enabled,
@@ -1552,8 +1552,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         decoration: InputDecoration(
                           isDense: true,
                           hintText: isVi
-                              ? 'VD: Tôi lập trình Flutter và thích code gọn, tối giản...'
-                              : 'e.g. I write Flutter and prefer concise answers...',
+                              ? 'Thói quen hoặc sở thích cá nhân...'
+                              : 'Personal habit or preference...',
                         ),
                       ),
                     ),
@@ -2449,40 +2449,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _buildLanguage(Locale locale) {
     final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
     String languageName(String code) =>
         code == 'vi' ? l10n.vietnamese : l10n.english;
 
     return _surface(
-      child: PopupMenuButton<Locale>(
-        tooltip: l10n.language,
-        onSelected: (value) async {
-          await _localeManager.setLocale(value);
-          if (!mounted) return;
-          setState(() => _settingsChanged = true);
-        },
-        itemBuilder: (_) => AppLocalizations.supportedLocales
-            .map(
-              (item) => PopupMenuItem<Locale>(
-                value: item,
-                child: Row(
-                  children: [
-                    Expanded(child: Text(languageName(item.languageCode))),
-                    if (item.languageCode == locale.languageCode)
-                      AlphaIcon(
-                        AlphaIcons.check,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                  ],
-                ),
-              ),
-            )
-            .toList(),
-        child: ListTile(
-          leading: const AlphaIcon(AlphaIcons.language),
-          title: Text(l10n.language),
-          subtitle: Text(languageName(locale.languageCode)),
-          trailing: const AlphaIcon(AlphaIcons.expandMore),
+      child: ListTile(
+        leading: const AlphaIcon(AlphaIcons.language),
+        title: Text(l10n.language),
+        trailing: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest.withValues(alpha: 0.7),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: colors.outlineVariant.withValues(alpha: 0.7),
+            ),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              key: const ValueKey('settings-language-dropdown'),
+              value: locale.languageCode,
+              isDense: true,
+              borderRadius: BorderRadius.circular(12),
+              icon: const AlphaIcon(AlphaIcons.expandMore, size: 18),
+              items: AppLocalizations.supportedLocales
+                  .map(
+                    (item) => DropdownMenuItem<String>(
+                      value: item.languageCode,
+                      child: Text(languageName(item.languageCode)),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: (code) async {
+                if (code == null || code == locale.languageCode) return;
+                await _localeManager.setLocale(Locale(code));
+                if (!mounted) return;
+                setState(() => _settingsChanged = true);
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -2518,12 +2524,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   value: _bubbleEnabled,
                   title: Text(
-                    isVi ? 'Bong bóng chat AI nổi' : 'Floating AI Chat Bubble',
+                    isVi ? 'Bong bóng chat' : 'Chat Bubble',
                   ),
                   subtitle: Text(
                     isVi
-                        ? 'Tự ẩn cạnh sau $_bubbleAutoTuckSeconds giây • Chạm 1 đánh thức, chạm 2 mở khung chat.'
-                        : 'Auto-tucks after ${_bubbleAutoTuckSeconds}s • Tap once to wake, twice to open.',
+                        ? 'Tự ẩn khi vào app • Giữ 5s để tắt.'
+                        : 'Hides in-app • Hold 5s to disable.',
                     style: theme.textTheme.bodySmall,
                   ),
                   onChanged: (value) async {
@@ -2537,8 +2543,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           SnackBar(
                             content: Text(
                               isVi
-                                  ? 'Hãy cấp quyền "Hiển thị trên ứng dụng khác" để bật bong bóng chat nổi.'
-                                  : 'Grant "Display over other apps" permission to enable the floating bubble.',
+                                  ? 'Cần cấp quyền hiển thị trên ứng dụng khác.'
+                                  : 'Grant overlay permission first.',
                             ),
                           ),
                         );
@@ -2548,20 +2554,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       FloatingBubbleController.instance.setConversationContext(
                         conversationId: null,
                         isTemporaryChat: true,
-                        title: isVi ? 'Trò chuyện tạm thời (24h)' : 'Temp Chat (24h)',
+                        title: isVi ? 'Chat tạm (24h)' : 'Temp Chat (24h)',
                       );
                       FloatingBubbleController.instance.configure(
                         enabled: true,
                         autoTuckSeconds: _bubbleAutoTuckSeconds,
                       );
-                      await WakeWordService.syncNativeOverlay(
-                        enabled: true,
-                        conversationId: null,
-                        isTempChat: true,
-                        title: isVi ? 'Trò chuyện tạm thời (24h)' : 'Temp Chat (24h)',
-                        autoTuckSeconds: _bubbleAutoTuckSeconds,
-                        minimizeApp: true,
-                      );
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              isVi
+                                  ? 'Đã bật — tự hiện khi thoát app.'
+                                  : 'Enabled — shows when leaving app.',
+                            ),
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                      }
                     } else {
                       await _service.saveBubbleEnabled(value);
                       FloatingBubbleController.instance.configure(
@@ -2586,9 +2596,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           WakeWordService.requestOverlayPermission(),
                       icon: const AlphaIcon(AlphaIcons.settings, size: 16),
                       label: Text(
-                        isVi
-                            ? 'Mở cài đặt quyền hiển thị nổi'
-                            : 'Open overlay permission settings',
+                        isVi ? 'Quyền hiển thị nổi' : 'Overlay permission',
                       ),
                     ),
                   ),
@@ -2649,14 +2657,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   contentPadding: EdgeInsets.zero,
                   value: _wakeWordEnabled,
                   title: Text(
-                    isVi
-                        ? 'Gọi trợ lý bằng khẩu lệnh'
-                        : 'Wake Word Assistant',
+                    isVi ? 'Khẩu lệnh' : 'Wake Word',
                   ),
                   subtitle: Text(
                     isVi
-                        ? 'Dùng sherpa_onnx offline (chỉ tiếng Anh, mặc định tắt).'
-                        : 'Offline sherpa_onnx engine (English phrases only, off by default).',
+                        ? 'Tiếng Anh • mặc định tắt.'
+                        : 'English only • off by default.',
                     style: theme.textTheme.bodySmall,
                   ),
                   onChanged: (value) async {
@@ -2672,8 +2678,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           SnackBar(
                             content: Text(
                               isVi
-                                  ? 'Cần cấp quyền micro trong Cài đặt để bật gọi trợ lý.'
-                                  : 'Grant microphone permission in Settings to enable Wake Word.',
+                                  ? 'Cần cấp quyền micro.'
+                                  : 'Grant mic permission.',
                             ),
                           ),
                         );
@@ -2875,9 +2881,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _sectionHeader(
-            isVi
-                ? 'Bong bóng chat & gọi trợ lý'
-                : 'Floating Bubble & Wake Word',
+            isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
           ),
           _buildBubbleAndWakeWordSection(isVi),
         ],
@@ -3035,9 +3039,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         navTile(
           key: const ValueKey('settings-nav-assistant'),
           icon: AlphaIcons.voice,
-          title: isVi
-              ? 'Bong bóng chat & gọi trợ lý'
-              : 'Bubble & Wake Word',
+          title: isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
           subtitle: _wakeWordPhrase,
           selected: _activeCategoryIndex == 5,
           onTap: () => _selectCategory(5),
@@ -3196,16 +3198,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: AlphaIcons.bolt,
                 title: isVi ? 'Lệnh tắt' : 'Shortcuts',
                 subtitle: isVi
-                    ? 'Tùy chỉnh lệnh /prompt và phím tắt'
-                    : 'Customize /prompt commands and hotkeys',
+                    ? 'Lệnh /prompt và phím tắt'
+                    : '/prompt and hotkeys',
                 onTap: () => _selectCategory(2),
               ),
               hubTile(
                 key: const ValueKey('settings-nav-assistant'),
                 icon: AlphaIcons.voice,
-                title: isVi
-                    ? 'Bong bóng chat & gọi trợ lý'
-                    : 'Bubble & Wake Word',
+                title: isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
                 subtitle: _wakeWordPhrase,
                 onTap: () => _selectCategory(5),
               ),
@@ -3217,19 +3217,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: AlphaIcons.palette,
                 title: isVi ? 'Giao diện' : 'Theme',
                 subtitle: isVi
-                    ? 'Màu sắc, 4 mùa, bộ icon, cỡ chữ và ngôn ngữ'
-                    : 'Colors, seasonal, icons, text size, and language',
+                    ? 'Màu, mùa, icon, chữ, ngôn ngữ'
+                    : 'Colors, season, icons, font, language',
                 onTap: () => _selectCategory(3),
               ),
               hubTile(
                 key: const ValueKey('settings-nav-policies'),
                 icon: AlphaIcons.policy,
-                title: isVi
-                    ? 'Chính sách & mã nguồn'
-                    : 'Policies & Source Code',
+                title: isVi ? 'Chính sách' : 'Policies',
                 subtitle: isVi
-                    ? 'Quyền riêng tư, điều khoản và giấy phép'
-                    : 'Privacy, terms, and license',
+                    ? 'Riêng tư, điều khoản, giấy phép'
+                    : 'Privacy, terms, license',
                 onTap: () => _selectCategory(4),
               ),
             ]),
@@ -3245,9 +3243,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         1 => isVi ? 'AI & bộ nhớ' : 'AI & Memory',
         2 => isVi ? 'Lệnh tắt' : 'Shortcuts',
         3 => isVi ? 'Giao diện' : 'Theme',
-        5 => isVi ? 'Bong bóng chat & gọi trợ lý' : 'Bubble & Wake Word',
+        5 => isVi ? 'Bong bóng & khẩu lệnh' : 'Bubble & Voice',
         6 => isVi ? 'Chế độ làm việc' : 'Work Mode',
-        _ => isVi ? 'Chính sách & mã nguồn' : 'Policies & Source Code',
+        _ => isVi ? 'Chính sách' : 'Policies',
       };
 
   @override

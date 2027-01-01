@@ -1,10 +1,10 @@
 # Chính sách bảo mật / Security Policy — Alpha
 
-## Các lớp bảo vệ tích hợp sẵn (`v1.2.0+3`)
+## Các lớp bảo vệ tích hợp sẵn (`v1.3.0+5`)
 
 1. **Kho khóa mã hóa (`flutter_secure_storage`):** API key pool và Bearer token của cổng API cục bộ được mã hóa qua Android Keystore (`minSdk = 24`, `AES-GCM`), iOS/macOS Keychain, Windows DPAPI và Linux `libsecret`. Dữ liệu plaintext cũ trong `SharedPreferences` tự động được di trú và xóa. *(Lưu ý: bản Web phụ thuộc Web Crypto + `localStorage` của trình duyệt; token cầu nối Web Bridge chỉ lưu trong phiên làm việc.)*
 2. **Lọc model 0-token, đua song song an toàn & che khóa bí mật:** Quét model chỉ gọi endpoint metadata (`GET /models`, 0 prompt ẩn tốn token). Đua song song (tối đa `3` route) chỉ áp dụng cho key Ngăn 1 (`isGeneralSlot`) ở chế độ `Auto` — **key Ngăn 2 (`paidOnly`) không bao giờ đua song song**. `AiErrorClassifier.redactSecrets` che khóa API (`AIza...`, `AQ....`, `sk-...`, `nvapi-...`, `gsk_...`, `xai-...`, `pplx-...`, `hf_...`, `gh*_...`, `alpha_...`), `Bearer ...` và tham số URL nhạy cảm trước khi lưu thẻ lỗi hoặc ghi log.
-3. **Chặn HTTP cleartext trên Android:** `network_security_config.xml` đặt `cleartextTrafficPermitted="false"` mặc định, chỉ mở ngoại lệ cho `localhost`, `127.0.0.1`, `10.0.2.2`.
+3. **Chặn HTTP cleartext & kiểm soát quyền Android:** `network_security_config.xml` đặt `cleartextTrafficPermitted="false"` mặc định, chỉ mở ngoại lệ cho `localhost`, `127.0.0.1`, `10.0.2.2`. Dịch vụ bong bóng nổi `AlphaOverlayService` đặt `android:exported="false"` (dùng `foregroundServiceType="specialUse"`), chỉ xin `SYSTEM_ALERT_WINDOW` và `RECORD_AUDIO` khi người dùng chủ động bật tính năng tương ứng.
 4. **Chống SSRF, redirect độc hại & kiểm tra URL `Module → Link`:** `SsrfGuard` chặn IPv4 không chuẩn (`127.1`, `0x7f000001`, `2130706433`, `0177.0.0.1`), CGNAT (`100.64.0.0/10`), IPv6 riêng/link-local/mapped (`::ffff:127.0.0.1`), hostname nội bộ, kiểm tra DNS trên native và đặt `followRedirects = false` (tối đa `3` hop) cho `fetch_url` và tải skill. `ModuleLinkService` chỉ chấp nhận `http://` và `https://`, chặn `javascript:`, `data:`, `file:`, `intent:`, `ftp:`.
 5. **Gia cố `Local API Gateway` & Cầu nối Web (`https://alpha-bet.pages.dev/app/alpha/`):**
    - Mặc định chỉ lắng nghe `127.0.0.1` (bật LAN `0.0.0.0` hiện cảnh báo HTTP không mã hóa).
@@ -18,9 +18,9 @@
    - Giới hạn nhập `SKILL.md`/`.json` `<= 2 MB`, backup hội thoại JSON `<= 50 MB`.
 7. **Quyền riêng tư `Personal Intelligence`:** Trích xuất `Memory Summary` 100% cục bộ, **loại trừ tuyệt đối Cuộc trò chuyện tạm thời `24h` (`expiresAt != null`)** và chỉ bơm vào prompt khi công tắc opt-in (**mặc định TẮT**) được người dùng bật.
 8. **Header Web, `ATL` & CI/CD:**
-   - Bản Web kèm `web/_headers` (`nosniff`, `DENY`, `no-referrer`, `Permissions-Policy`) và meta tag trong `web/index.html`.
+   - Bản Web kèm `web/_headers` (`nosniff`, `DENY`, `no-referrer`, `Permissions-Policy: camera=(), microphone=(self), geolocation=()`) và meta tag trong `web/index.html`.
    - `AtlService` giới hạn dung lượng, lọc ký tự điều khiển, hỗ trợ xác minh SHA-256 tùy chọn và tắt tự động cập nhật trong `Module → Plugins → ATL`.
-   - `.github/workflows/release.yml` đặt `permissions: contents: read` ở cấp workflow, chỉ cấp `contents: write` cho job gắn tag và đăng release, đồng thời xác minh `0` file `.gguf` và có `_headers` trong bản Web.
+   - `.github/workflows/release.yml` đặt `permissions: contents: read` ở cấp workflow, chỉ cấp `contents: write` cho job gắn tag và đăng release, cảnh báo rõ (`::warning::`) khi thiếu `LOCAL_AI_MODEL_URL`, đồng thời xác minh `0` file `.gguf` và có `_headers` trong bản Web.
 
 ## Khuyến nghị cho người dùng
 - Chỉ tải Alpha từ `https://alpha-bet.pages.dev` hoặc `https://github.com/ngkyann/Alpha/releases`.

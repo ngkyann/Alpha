@@ -11,7 +11,7 @@ import '../api_bridge_screen.dart';
 import '../chat/prompt_service.dart';
 import '../settings_screen.dart';
 
-/// Module → Plugins tab managing Alpha's internal orchestrator plugins (`v1.2.0`).
+/// Module → Plugins tab managing Alpha's internal orchestrator plugins (`v1.3.0`).
 class ModulePluginsTab extends StatefulWidget {
   final VoidCallback? onAtlUpdated;
   final VoidCallback? onPluginsChanged;
@@ -115,8 +115,8 @@ class _ModulePluginsTabState extends State<ModulePluginsTab>
               SnackBar(
                 content: Text(
                   _isVi
-                      ? 'Cần cấp quyền micro trong Cài đặt để bật gọi trợ lý.'
-                      : 'Grant microphone permission in Settings to enable Wake Word.',
+                      ? 'Cần cấp quyền micro.'
+                      : 'Grant mic permission.',
                 ),
               ),
             );
@@ -294,7 +294,7 @@ class _ModulePluginsTabState extends State<ModulePluginsTab>
                     border: Border.all(color: colors.outlineVariant),
                   ),
                   child: Text(
-                    _isVi ? 'Chỉ hỗ trợ nội bộ • v1.2.0' : 'Internal only • v1.2.0',
+                    _isVi ? 'Nội bộ • v1.3.0' : 'Internal • v1.3.0',
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: colors.onSurfaceVariant,
                       fontWeight: FontWeight.w600,

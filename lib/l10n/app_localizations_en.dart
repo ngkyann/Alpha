@@ -575,7 +575,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keyLabel => 'Label';
 
   @override
-  String get keyLabelHint => 'e.g. Personal, Backup #2';
+  String get keyLabelHint => 'Personal, Backup #2';
 
   @override
   String get apiKey => 'API Key';
@@ -599,7 +599,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get customModelsLabel => 'Custom Models';
 
   @override
-  String get customModelsHint => 'e.g. gemini-3.5-flash-lite, deepseek-chat';
+  String get customModelsHint => 'gemini-3.5-flash-lite, deepseek-chat';
 
   @override
   String get noUrlRequiredHint =>
@@ -658,21 +658,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get strategySmartFallbackDesc =>
-      'Stay on the best working key/model; on rate limit or error, rotate keys first then fallback models.';
+      'Keep best route; rotate key then fallback model.';
 
   @override
   String get strategyRoundRobin => 'Round-Robin';
 
   @override
   String get strategyRoundRobinDesc =>
-      'Distribute requests evenly across enabled keys to avoid hitting per-key rate limits.';
+      'Spread requests evenly across active keys.';
 
   @override
   String get strategyPriorityOrder => 'Priority Order';
 
   @override
-  String get strategyPriorityOrderDesc =>
-      'Always try keys strictly in your configured order from top to bottom.';
+  String get strategyPriorityOrderDesc => 'Try keys strictly top to bottom.';
 
   @override
   String get tokenOptimization => 'Token Optimization';
@@ -682,7 +681,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get conciseSystemPromptDesc =>
-      'Send a minimal system instruction instead of the full persona guide to save input tokens.';
+      'Minimal system instruction to save tokens.';
 
   @override
   String get searchModelsHint => 'Search models by name or provider...';
@@ -739,11 +738,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No usable chat models match your current filter.';
 
   @override
-  String get emptyWelcomeTitle => 'How can Alpha help you today?';
+  String get emptyWelcomeTitle => 'How can Alpha help?';
 
   @override
-  String get emptyWelcomeSubtitle =>
-      'Connected across your configured API pool with zero-token model discovery.';
+  String get emptyWelcomeSubtitle => 'Multi-provider • zero-token discovery.';
 
   @override
   String get addKeyToStart => 'Add API Key';

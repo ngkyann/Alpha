@@ -182,20 +182,80 @@ class WakeWordService {
     }
   }
 
-  /// Registers a callback invoked when the user taps `Open Chat` on the native
-  /// Android overlay bubble.
+  /// Registers callbacks invoked by the native Android OS overlay bubble:
+  /// - `onOpen`: user tapped `Open` to jump into the full Alpha app.
+  /// - `onSendMessage`: user sent a Zalo-style chat prompt right inside the bubble.
+  /// - `onHoldDisabled`: user held the bubble for 5s to disable it in Settings.
+  static void setOverlayHandlers({
+    required void Function({String? conversationId, required bool isTempChat})
+    onOpen,
+    Future<void> Function({
+      required String prompt,
+      String? conversationId,
+      required bool isTempChat,
+    })? onSendMessage,
+    Future<void> Function()? onHoldDisabled,
+  }) {
+    if (!supportsNativeOverlay) return;
+    _overlayChannel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'onOpenFromBubble':
+          if (call.arguments is Map) {
+            final map = Map<String, dynamic>.from(call.arguments as Map);
+            final convId = map['conversationId']?.toString();
+            final isTemp =
+                map['isTempChat'] as bool? ?? (convId == null || convId.isEmpty);
+            onOpen(conversationId: convId, isTempChat: isTemp);
+          }
+        case 'onOverlaySendMessage':
+          if (onSendMessage != null && call.arguments is Map) {
+            final map = Map<String, dynamic>.from(call.arguments as Map);
+            final prompt = (map['prompt'] ?? '').toString().trim();
+            final convId = map['conversationId']?.toString();
+            final isTemp =
+                map['isTempChat'] as bool? ?? (convId == null || convId.isEmpty);
+            if (prompt.isNotEmpty) {
+              await onSendMessage(
+                prompt: prompt,
+                conversationId: convId,
+                isTempChat: isTemp,
+              );
+            }
+          }
+        case 'onOverlayHoldDisabled':
+          if (onHoldDisabled != null) {
+            await onHoldDisabled();
+          }
+      }
+    });
+  }
+
+  /// Backward-compatible single-callback wrapper for native bubble open events.
   static void setOpenFromBubbleHandler(
     void Function({String? conversationId, required bool isTempChat}) handler,
   ) {
+    setOverlayHandlers(onOpen: handler);
+  }
+
+  /// Pushes a complete or streaming assistant message update to the Android OS
+  /// floating chat bubble panel.
+  static Future<void> pushOverlayReply({
+    required String text,
+    required bool isDone,
+    bool isError = false,
+  }) async {
     if (!supportsNativeOverlay) return;
-    _overlayChannel.setMethodCallHandler((call) async {
-      if (call.method == 'onOpenFromBubble' && call.arguments is Map) {
-        final map = Map<String, dynamic>.from(call.arguments as Map);
-        final convId = map['conversationId']?.toString();
-        final isTemp = map['isTempChat'] as bool? ?? (convId == null || convId.isEmpty);
-        handler(conversationId: convId, isTempChat: isTemp);
-      }
-    });
+    try {
+      await _overlayChannel.invokeMethod<void>('updateOverlayReply', {
+        'text': text,
+        'isDone': isDone,
+        'isError': isError,
+      });
+    } on MissingPluginException {
+      // Ignore in tests or unsupported builds.
+    } on PlatformException {
+      // Ignore transient overlay teardown race.
+    }
   }
 
   /// Consumes a pending launch intent if Alpha was brought back via the OS bubble.

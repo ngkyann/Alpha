@@ -1,6 +1,6 @@
-# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (`v1.2.0+3`)
+# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (`v1.3.0+5`)
 
-Tài liệu này hướng dẫn nhanh toàn bộ tính năng của **Alpha `v1.2.0+3`**: quản lý API key & `Select Mode`, **đua song song key miễn phí**, **`Lưu trữ` (`.alpha.zip`)**, **`Module` (`Skills` / `Plugins` / `Link`)**, **`Personal Intelligence` (`Memory Summary`)**, **`Theme` 4 mùa & 4 gói icon**, và **`Local API Gateway` + Cầu nối Web (`https://alpha-bet.pages.dev/app/alpha/`)**.
+Tài liệu này hướng dẫn nhanh toàn bộ tính năng của **Alpha `v1.3.0+5`**: mở cold vào sảnh chính + cử chỉ vuốt 2 chiều, gợi ý sảnh ngẫu nhiên, API key & `Select Mode`, **`Lưu trữ` (`.alpha.zip` + `%`)**, **`Module` (`Skills` / `Plugins` / `Link`)**, **Bong bóng chat AI Zalo-style**, **giới hạn ngữ cảnh `1M`**, **`Personal Intelligence`**, **`Theme` 4 mùa** và **`Local API Gateway`**.
 
 ---
 
@@ -15,7 +15,7 @@ Tài liệu này hướng dẫn nhanh toàn bộ tính năng của **Alpha `v1.2
 ## Phần 2: Trung tâm `Lưu trữ` (`Storage`) & sao lưu `.alpha.zip`
 
 Mở **`Thanh bên → Lưu trữ`** để quản lý toàn bộ dữ liệu trên thiết bị:
-- **3 tab rõ ràng:** **`Ảnh`**, **`Thư mục`** và **`Trò chuyện`** (xem dung lượng từng ảnh/tệp, tổng dung lượng, xóa đồng bộ khỏi SQLite và ổ đĩa, hoặc xuất/nhập JSON hội thoại).
+- **3 tab rõ ràng:** **`Ảnh`**, **`Thư mục`** và **`Trò chuyện`** (xem dung lượng từng ảnh/tệp, tổng dung lượng, thanh tiến trình kèm **`%`**, xóa đồng bộ khỏi SQLite và ổ đĩa, hoặc xuất/nhập JSON hội thoại).
 - **Hạn mức dung lượng theo nền tảng:** **Web `1–5 GB` (mặc định `1 GB`)**; **Native `5–50 GB` (mặc định `10 GB`)**.
 - **Sao lưu / khôi phục toàn bộ `.alpha.zip`:** Định dạng ZIP chuẩn gồm `manifest.json`, `metadata.json`, `conversations.json`, `images/` và `files/` (có kiểm tra chống ZIP bomb, path traversal và hạn mức thực tế).
 
@@ -33,9 +33,13 @@ Mở **`Thanh bên → Module`**:
 ## Phần 4: `Composer` nâng cao, `Điều chỉnh AI` & đặt lại tiêu đề hội thoại
 
 - **Menu `+` mở rộng:** **Chụp ảnh**, **Chọn ảnh từ thư viện**, **Tải tệp lên (`Ctrl + U`)**, **Thêm từ `Lưu trữ`** (tái sử dụng tệp gốc, không nhân đôi dung lượng), **Tham chiếu đoạn chat khác** (chỉ đọc, không sửa chat gốc) và **Chèn `Link` nhanh**.
-- **Tốc độ nhả chữ:** Trong **`Điều chỉnh AI`**, chọn `Slow (300)` / `Normal (600)` / `Fast (900)` kt/s; bật `Dev Mode` để kéo thanh trượt từ `100` đến `1000` kt/s.
-- **Tự ẩn/hiện khi cuộn:** Vuốt lên hoặc xuống đều thu gọn ô nhập để đọc thoải mái; cuộn xuống đáy, nhấn nút **`Hiện ô nhập`** hoặc phím **`Space`** để mở lại.
+- **Xuất / nhập `.gguf` tùy chỉnh:** Chỉ hỗ trợ trên **Windows, Linux và macOS** (bị chặn trên mobile và Web). Trên Web, thẻ **`AI Local điều phối`** trong `Model Analytics` được ẩn hoàn toàn.
+- **Mở cold & cử chỉ vuốt:** Khi mở app mới luôn vào **sảnh chính**; kéo xuống ở sảnh để mở chat gần nhất, vuốt lên ở cuối cuộc trò chuyện để tạo chat mới về sảnh. Gợi ý sảnh được chọn ngẫu nhiên 3 mục mỗi lần từ kho cục bộ (`lobby_suggestions.json`).
+- **Tốc độ nhả chữ & giới hạn ngữ cảnh `1M`:** Trong **`Điều chỉnh AI`**, chọn `Slow (300)` / `Normal (600)` / `Fast (900)` kt/s; bật `Dev Mode` để kéo tốc độ `100–1000` kt/s và tùy chỉnh **Giới hạn ngữ cảnh tối đa `1M`** (`256K`, `512K`, `1M` hoặc nhập `k`/`m`).
+- **Bộ lệnh tắt `/` mặc định:** **`/summarize`** (tóm tắt), **`/plan`** (lập kế hoạch), **`/memory`** (chủ động lưu vào trí nhớ cá nhân) và **`/explain`** (giải thích ngắn gọn kèm ví dụ). Cấu hình cũ (`/fix`, `/spec`, `/translate`) được tự động chuyển đổi.
+- **Thao tác tự nhiên & Mobile:** Vuốt lên hoặc xuống đều thu gọn ô nhập để đọc thoải mái; cuộn xuống đáy, nhấn nút **`Hiện ô nhập`** hoặc phím **`Space`** để mở lại (**không tự bật con trỏ** khi mở ô nhập hoặc chọn gợi ý). Chạm ngoài ô nhập để ẩn bàn phím; vuốt/nút Back trên điện thoại hoạt động tương đương `Esc` (giữ nguyên vị trí cuộn của `Cài đặt` khi mở mục con rồi quay lại); nút cuộn xuống đáy chạy đa khung hình.
 - **Cập nhật tiêu đề hội thoại:** Bấm trực tiếp vào **tiêu đề (topic)** trên thanh trên cùng để AI (ưu tiên key Free) nén ngữ cảnh rồi đặt lại tên ngắn gọn *(giới hạn `1` lần mỗi `10` prompt để tiết kiệm token)*.
+- **Bong bóng chat nổi & `Wake Word`:** Trên **Android**, bật bong bóng trong `Cài đặt` (sau khi cấp quyền `SYSTEM_ALERT_WINDOW`) — bong bóng **tự ẩn khi vào app** và **tự hiện lại khi thoát app**, hỗ trợ **chat AI trực tiếp kiểu Zalo** bên ngoài app. **Giữ bong bóng 5 giây** sẽ tự tắt trong `Cài đặt` và gỡ bong bóng. **`Wake Word`** mặc định **TẮT** và yêu cầu quyền micro (`RECORD_AUDIO`).
 
 ---
 

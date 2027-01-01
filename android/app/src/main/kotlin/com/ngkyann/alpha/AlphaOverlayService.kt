@@ -22,23 +22,30 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 
 /**
  * True OS-level floating AI chat bubble overlay rendered above other apps via
  * Android WindowManager (SYSTEM_ALERT_WINDOW).
  *
- * Interaction:
+ * Features:
  * - Tucks softly to edge after [autoTuckSeconds] idle.
  * - Tap 1 while tucked -> wakes to full brightness & pulls inside edge.
- * - Tap 2 while awake -> expands compact control card (Open chat / Hide).
+ * - Tap 2 while awake -> opens Zalo-style AI chat panel directly over other apps.
+ * - Hold bubble for 5 seconds -> disables bubble in Settings and removes overlay.
  * - Drag freely anywhere; snaps to left/right edge on release.
  */
 class AlphaOverlayService : Service() {
@@ -53,16 +60,35 @@ class AlphaOverlayService : Service() {
 
         private const val CHANNEL_ID = "alpha_overlay_channel"
         private const val NOTIFICATION_ID = 4201
+        private const val HOLD_DISABLE_MS = 5000L
+        private const val REPLY_TIMEOUT_MS = 45000L
+
+        var activeInstance: WeakReference<AlphaOverlayService>? = null
+        var onSendPromptListener: ((prompt: String, conversationId: String?, isTempChat: Boolean) -> Unit)? = null
+        var onHoldDisabledListener: (() -> Unit)? = null
+
+        fun pushReply(text: String, isDone: Boolean, isError: Boolean) {
+            activeInstance?.get()?.updateAssistantReply(text, isDone, isError)
+        }
     }
+
+    private data class OverlayMessage(val isUser: Boolean, var text: String, var isError: Boolean = false)
 
     private lateinit var windowManager: WindowManager
     private var bubbleView: View? = null
     private var panelView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var panelParams: WindowManager.LayoutParams? = null
+    private var messagesContainer: LinearLayout? = null
+    private var messagesScrollView: ScrollView? = null
+    private var lastAssistantTextView: TextView? = null
+    private var sendBtnView: TextView? = null
+    private var inputField: EditText? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var tuckRunnable: Runnable? = null
+    private var holdDisableRunnable: Runnable? = null
+    private var replyTimeoutRunnable: Runnable? = null
 
     private var conversationId: String? = null
     private var isTempChat: Boolean = true
@@ -71,11 +97,14 @@ class AlphaOverlayService : Service() {
     private var isTucked: Boolean = false
     private var isExpanded: Boolean = false
     private var snappedRight: Boolean = true
+    private var awaitingReply: Boolean = false
+    private val messages = mutableListOf<OverlayMessage>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = WeakReference(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         ensureNotificationChannel()
     }
@@ -89,7 +118,7 @@ class AlphaOverlayService : Service() {
         conversationId = intent?.getStringExtra(EXTRA_CONVERSATION_ID)?.takeIf { it.isNotBlank() }
         isTempChat = intent?.getBooleanExtra(EXTRA_IS_TEMP, conversationId == null) ?: (conversationId == null)
         chatTitle = intent?.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
-            ?: if (isTempChat) "Temp Chat (24h)" else "Alpha"
+            ?: if (isTempChat) "Chat tạm (24h)" else "Alpha"
         autoTuckSeconds = (intent?.getIntExtra(EXTRA_AUTO_TUCK_SECONDS, 5) ?: 5).coerceIn(2, 30)
 
         startForegroundCompat()
@@ -100,7 +129,10 @@ class AlphaOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        if (activeInstance?.get() === this) activeInstance = null
         cancelTuck()
+        cancelHoldDisable()
+        cancelReplyTimeout()
         removePanel()
         removeBubble()
         super.onDestroy()
@@ -118,10 +150,10 @@ class AlphaOverlayService : Service() {
             if (manager.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "Alpha Floating Bubble",
+                    "Alpha Bubble",
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "Keeps Alpha's floating chat bubble active outside the app."
+                    description = "Alpha overlay bubble"
                     setShowBadge(false)
                 }
                 manager.createNotificationChannel(channel)
@@ -147,7 +179,7 @@ class AlphaOverlayService : Service() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        val subtitle = if (isTempChat) "Temp Chat (24h)" else chatTitle
+        val subtitle = if (isTempChat) "Chat tạm • 24h" else chatTitle
         return builder
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Alpha")
@@ -155,11 +187,7 @@ class AlphaOverlayService : Service() {
             .setOngoing(true)
             .setContentIntent(openPi)
             .addAction(
-                Notification.Action.Builder(
-                    null,
-                    "Hide",
-                    stopPi,
-                ).build(),
+                Notification.Action.Builder(null, "Ẩn", stopPi).build(),
             )
             .build()
     }
@@ -256,17 +284,33 @@ class AlphaOverlayService : Service() {
         var startX = 0
         var startY = 0
         var dragged = false
+        var disabledByHold = false
 
-        container.setOnTouchListener { _, event ->
+        container.setOnTouchListener { view, event ->
             val p = bubbleParams ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     cancelTuck()
+                    cancelHoldDisable()
                     downX = event.rawX
                     downY = event.rawY
                     startX = p.x
                     startY = p.y
                     dragged = false
+                    disabledByHold = false
+                    // Subtle visual cue while holding toward the 5s disable threshold.
+                    container.animate().scaleX(0.88f).scaleY(0.88f).setDuration(180).start()
+                    (container.background as? GradientDrawable)?.setStroke(dp(2), Color.parseColor("#EF4444"))
+                    val runnable = Runnable {
+                        if (!dragged) {
+                            disabledByHold = true
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onHoldDisabledListener?.invoke()
+                            stopSelf()
+                        }
+                    }
+                    holdDisableRunnable = runnable
+                    handler.postDelayed(runnable, HOLD_DISABLE_MS)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -274,6 +318,8 @@ class AlphaOverlayService : Service() {
                     val dy = (event.rawY - downY).toInt()
                     if (abs(dx) > dp(6) || abs(dy) > dp(6)) {
                         dragged = true
+                        cancelHoldDisable()
+                        restoreBubbleVisual(container)
                         isTucked = false
                         container.alpha = 1f
                         removePanel()
@@ -291,6 +337,9 @@ class AlphaOverlayService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    cancelHoldDisable()
+                    restoreBubbleVisual(container)
+                    if (disabledByHold) return@setOnTouchListener true
                     if (dragged) {
                         val sw = resources.displayMetrics.widthPixels
                         snappedRight = (p.x + sizePx / 2) >= sw / 2
@@ -375,6 +424,36 @@ class AlphaOverlayService : Service() {
         tuckRunnable = null
     }
 
+    private fun restoreBubbleVisual(container: View) {
+        container.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+        (container.background as? GradientDrawable)?.setStroke(
+            dp(1),
+            if (isTempChat) Color.parseColor("#F59E0B") else Color.parseColor("#4F46E5"),
+        )
+    }
+
+    private fun cancelHoldDisable() {
+        holdDisableRunnable?.let { handler.removeCallbacks(it) }
+        holdDisableRunnable = null
+    }
+
+    private fun cancelReplyTimeout() {
+        replyTimeoutRunnable?.let { handler.removeCallbacks(it) }
+        replyTimeoutRunnable = null
+    }
+
+    private fun scheduleReplyTimeout() {
+        cancelReplyTimeout()
+        val runnable = Runnable {
+            if (awaitingReply) {
+                awaitingReply = false
+                sendBtnView?.alpha = 1f
+            }
+        }
+        replyTimeoutRunnable = runnable
+        handler.postDelayed(runnable, REPLY_TIMEOUT_MS)
+    }
+
     private fun buildLaunchIntent(): Intent {
         return Intent(this, MainActivity::class.java).apply {
             putExtra(EXTRA_LAUNCH_FROM_BUBBLE, true)
@@ -386,46 +465,176 @@ class AlphaOverlayService : Service() {
         }
     }
 
+    private fun sendPromptFromPanel() {
+        val field = inputField ?: return
+        val text = field.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty() || awaitingReply) return
+        val listener = onSendPromptListener
+        if (listener == null) {
+            startActivity(buildLaunchIntent())
+            removePanel()
+            isExpanded = false
+            return
+        }
+        field.setText("")
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(field.windowToken, 0)
+
+        messages.add(OverlayMessage(isUser = true, text = text))
+        messages.add(OverlayMessage(isUser = false, text = "..."))
+        awaitingReply = true
+        sendBtnView?.alpha = 0.5f
+        scheduleReplyTimeout()
+        renderMessages()
+        listener.invoke(text, conversationId, isTempChat)
+    }
+
+    private fun updateAssistantReply(text: String, isDone: Boolean, isError: Boolean) {
+        handler.post {
+            val updatedInPlace: Boolean
+            if (messages.isEmpty() || messages.last().isUser) {
+                messages.add(OverlayMessage(isUser = false, text = text, isError = isError))
+                updatedInPlace = false
+            } else {
+                messages.last().text = text
+                messages.last().isError = isError
+                updatedInPlace = !isError && lastAssistantTextView != null
+            }
+            if (isDone) {
+                cancelReplyTimeout()
+                awaitingReply = false
+                sendBtnView?.alpha = 1f
+            }
+            if (isExpanded) {
+                if (updatedInPlace) {
+                    // Fast path: mutate streaming TextView directly instead of
+                    // rebuilding the entire message tree on every chunk.
+                    lastAssistantTextView?.text = text
+                    messagesScrollView?.post {
+                        messagesScrollView?.fullScroll(View.FOCUS_DOWN)
+                    }
+                } else {
+                    renderMessages()
+                }
+            }
+        }
+    }
+
+    private fun renderMessages() {
+        val container = messagesContainer ?: return
+        container.removeAllViews()
+        lastAssistantTextView = null
+        if (messages.isEmpty()) {
+            val hint = TextView(this).apply {
+                text = "Hỏi nhanh Alpha..."
+                setTextColor(Color.parseColor("#9CA3AF"))
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(24), dp(12), dp(24))
+            }
+            container.addView(hint)
+            return
+        }
+        for (i in messages.indices) {
+            val msg = messages[i]
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = if (msg.isUser) Gravity.END else Gravity.START
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            val bubble = TextView(this).apply {
+                text = msg.text
+                textSize = 13f
+                setTextColor(
+                    when {
+                        msg.isError -> Color.parseColor("#FCA5A5")
+                        msg.isUser -> Color.WHITE
+                        else -> Color.parseColor("#F3F4F6")
+                    },
+                )
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                maxWidth = dp(240)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(12).toFloat()
+                    setColor(
+                        when {
+                            msg.isError -> Color.parseColor("#451A1A")
+                            msg.isUser -> Color.parseColor("#2563EB")
+                            else -> Color.parseColor("#2A2A38")
+                        },
+                    )
+                }
+            }
+            if (!msg.isUser && i == messages.lastIndex) {
+                lastAssistantTextView = bubble
+            }
+            row.addView(bubble)
+            container.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        messagesScrollView?.post {
+            messagesScrollView?.fullScroll(View.FOCUS_DOWN)
+        }
+    }
+
     private fun showPanel() {
         removePanel()
-        val bp = bubbleParams ?: return
-        val cardWidth = dp(248)
+        val sw = resources.displayMetrics.widthPixels
+        val sh = resources.displayMetrics.heightPixels
+        val cardWidth = (sw - dp(24)).coerceAtMost(dp(336))
+        val cardHeight = (sh * 0.48f).toInt().coerceIn(dp(260), dp(420))
+
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            elevation = dp(12).toFloat()
+            elevation = dp(14).toFloat()
             background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#181822"))
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.parseColor("#16161F"))
                 setStroke(dp(1), if (isTempChat) Color.parseColor("#F59E0B") else Color.parseColor("#3B3B52"))
             }
         }
 
-        val badge = TextView(this).apply {
-            text = if (isTempChat) "TEMP CHAT • 24H" else "ALPHA"
-            setTextColor(if (isTempChat) Color.parseColor("#FBBF24") else Color.parseColor("#93C5FD"))
-            textSize = 10f
+        // Header
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadii = floatArrayOf(
+                    dp(18).toFloat(), dp(18).toFloat(),
+                    dp(18).toFloat(), dp(18).toFloat(),
+                    0f, 0f, 0f, 0f,
+                )
+                setColor(Color.parseColor("#202030"))
+            }
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
         val titleView = TextView(this).apply {
             text = chatTitle
             setTextColor(Color.WHITE)
-            textSize = 14f
+            textSize = 13.5f
             maxLines = 1
         }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
+        val badgeView = TextView(this).apply {
+            text = if (isTempChat) "24h" else "Alpha"
+            setTextColor(if (isTempChat) Color.parseColor("#FBBF24") else Color.parseColor("#93C5FD"))
+            textSize = 10f
         }
+        titleCol.addView(titleView)
+        titleCol.addView(badgeView)
+
         val openBtn = TextView(this).apply {
-            text = "Open Chat"
-            setTextColor(Color.WHITE)
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#2563EB"))
-            }
+            text = "Mở"
+            setTextColor(Color.parseColor("#93C5FD"))
+            textSize = 12f
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener {
                 startActivity(buildLaunchIntent())
                 removePanel()
@@ -433,39 +642,97 @@ class AlphaOverlayService : Service() {
                 scheduleTuck()
             }
         }
-        val hideBtn = TextView(this).apply {
-            text = "Hide"
+        val collapseBtn = TextView(this).apply {
+            text = "−"
             setTextColor(Color.parseColor("#E5E7EB"))
+            textSize = 18f
+            setPadding(dp(10), dp(2), dp(10), dp(2))
+            setOnClickListener {
+                removePanel()
+                isExpanded = false
+                scheduleTuck()
+            }
+        }
+        header.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        header.addView(openBtn)
+        header.addView(collapseBtn)
+
+        // Messages list
+        val msgList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(msgList)
+        }
+        messagesContainer = msgList
+        messagesScrollView = scroll
+
+        // Input row
+        val inputRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(10), dp(10))
+        }
+        val edit = EditText(this).apply {
+            hint = "Nhắn Alpha..."
+            setHintTextColor(Color.parseColor("#9CA3AF"))
+            setTextColor(Color.WHITE)
+            textSize = 13.5f
+            maxLines = 3
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(Color.parseColor("#252534"))
+                setStroke(dp(1), Color.parseColor("#3B3B52"))
+            }
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    sendPromptFromPanel()
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+        val sendBtn = TextView(this).apply {
+            text = "Gửi"
+            setTextColor(Color.WHITE)
             textSize = 13f
             gravity = Gravity.CENTER
+            alpha = if (awaitingReply) 0.5f else 1f
             setPadding(dp(14), dp(8), dp(14), dp(8))
             background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor("#2D2D3D"))
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#2563EB"))
             }
-            setOnClickListener { stopSelf() }
+            setOnClickListener { sendPromptFromPanel() }
         }
-        row.addView(openBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+        inputField = edit
+        sendBtnView = sendBtn
+        inputRow.addView(edit, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = dp(8)
         })
-        row.addView(hideBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        inputRow.addView(sendBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        card.addView(badge)
-        card.addView(titleView)
-        card.addView(row)
+        card.addView(header)
+        card.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        card.addView(inputRow)
+        renderMessages()
 
-        val sw = resources.displayMetrics.widthPixels
-        val sh = resources.displayMetrics.heightPixels
+        // Allow soft keyboard input directly inside the overlay chat panel.
         val params = WindowManager.LayoutParams(
             cardWidth,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            cardHeight,
             overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = if (snappedRight) (sw - cardWidth - dp(14)).coerceAtLeast(dp(8)) else dp(14)
-            y = (bp.y - dp(112)).coerceIn(dp(40), (sh - dp(160)).coerceAtLeast(dp(40)))
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(56)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
         panelParams = params
         panelView = card
@@ -484,8 +751,17 @@ class AlphaOverlayService : Service() {
     }
 
     private fun removePanel() {
+        inputField?.let { field ->
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.hideSoftInputFromWindow(field.windowToken, 0)
+        }
         val v = panelView ?: return
         panelView = null
+        messagesContainer = null
+        messagesScrollView = null
+        lastAssistantTextView = null
+        inputField = null
+        sendBtnView = null
         try {
             windowManager.removeView(v)
         } catch (_: IllegalArgumentException) {}

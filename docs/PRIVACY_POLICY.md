@@ -1,4 +1,4 @@
-# Chính sách quyền riêng tư / Privacy Policy — Alpha (`v1.2.0+3`)
+# Chính sách quyền riêng tư / Privacy Policy — Alpha (`v1.3.0+5`)
 
 ## Tiếng Việt
 
@@ -9,7 +9,8 @@
 5. **Hồ sơ cá nhân (`Memory Summary`) & lời chào thời gian thực:** Thống kê khung giờ mở app và trích xuất `Memory Summary` (`Cốt lõi`, `Lập trình & Dự án`, `Thói quen & Lịch trình`) thực hiện **100% cục bộ**, **loại trừ hoàn toàn Cuộc trò chuyện tạm thời `24h`**. Công tắc `Tham chiếu dữ liệu cá nhân trong hội thoại` **mặc định TẮT** — chỉ khi bật thì AI mới nhận `Memory Summary` trong system prompt.
 6. **Hạn mức `Lưu trữ`, `.alpha.zip` & `Module → Link`:** Hạn mức lưu trữ mặc định là `1 GB` trên Web (`1–5 GB`) và `10 GB` trên Native (`5–50 GB`). Sao lưu `.alpha.zip` được xử lý cục bộ và kiểm tra chống ZIP bomb/path traversal khi khôi phục. Mục `Module → Link` chỉ lưu bookmark `http://` / `https://` cục bộ (không giả lập OAuth).
 7. **Cuộc trò chuyện tạm thời (`24h`):** Hội thoại tạm thời được tự động xóa khỏi SQLite cục bộ sau `24` giờ kể từ tin nhắn đầu tiên (trừ khi bạn chủ động gia hạn hoặc chuyển thành vĩnh viễn).
-8. **Quyền kiểm soát của người dùng:** Bạn có thể xem, xuất, chỉnh sửa hoặc xóa API key, từng ảnh/tệp, hội thoại, `Memory Summary`, bộ nhớ AI, thống kê model và kỹ năng bất cứ lúc nào ngay trong ứng dụng.
+8. **Quyền hệ điều hành Android tùy chọn (`Wake Word` & Bong bóng nổi):** Quyền micro (`RECORD_AUDIO`) mặc định **TẮT** và chỉ được xin khi bạn chủ động bật **`Wake Word`**; quyền hiển thị nổi (`SYSTEM_ALERT_WINDOW`) và thông báo Foreground Service (`POST_NOTIFICATIONS`) chỉ được sử dụng cho bong bóng chat nổi do bạn chủ động bật. Alpha không tự ghi âm nền hay gửi âm thanh tới máy chủ nào.
+9. **Quyền kiểm soát của người dùng:** Bạn có thể xem, xuất, chỉnh sửa hoặc xóa API key, từng ảnh/tệp, hội thoại, `Memory Summary`, bộ nhớ AI, thống kê model và kỹ năng bất cứ lúc nào ngay trong ứng dụng.
 
 ---
 
@@ -22,4 +23,5 @@
 5. **Personal Profile (`Memory Summary`) & Real-Time Greetings:** Open-hour statistics and `Memory Summary` extraction (`Core`, `Coding & Projects`, `Habits & Schedule`) execute **100% locally** and **strictly exclude 24h Temporary Chats**. The `Use personal profile in chat` toggle is **OFF by default** — AI receives `Memory Summary` only when you explicitly opt in.
 6. **Storage Quotas, `.alpha.zip` & `Module → Link`:** Default quotas are `1 GB` on Web (`1–5 GB`) and `10 GB` on Native (`5–50 GB`). `.alpha.zip` backups stay local with ZIP-bomb and path-traversal guards on restore. `Module → Link` stores local `http://` / `https://` bookmarks only (no fake OAuth).
 7. **Temporary Chats (`24h`):** Temporary conversations auto-delete locally 24 hours after the first message unless extended or converted to permanent.
-8. **User Control:** You can inspect, export, edit, or delete keys, images/files, chats, `Memory Summary` entries, memories, stats, and skills at any time inside the app.
+8. **Optional Android System Permissions (`Wake Word` & Overlay Bubble):** Microphone permission (`RECORD_AUDIO`) is **OFF by default** and requested only when you explicitly enable **`Wake Word`**; overlay (`SYSTEM_ALERT_WINDOW`) and Foreground Service notification (`POST_NOTIFICATIONS`) permissions are used strictly for the floating chat bubble you enable. Alpha does not record audio in the background or send audio to any Alpha server.
+9. **User Control:** You can inspect, export, edit, or delete keys, images/files, chats, `Memory Summary` entries, memories, stats, and skills at any time inside the app.

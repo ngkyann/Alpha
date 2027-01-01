@@ -98,12 +98,12 @@ class LocalAiService {
     final path = _activeModelPath;
     if (path != null && path.isNotEmpty) {
       final f = File(path);
-      if (await f.exists()) return f.length();
+      if (await f.exists()) return await f.length();
     }
     try {
       final pathToCheck = await _defaultModelPath();
       final f = File(pathToCheck);
-      if (await f.exists()) return f.length();
+      if (await f.exists()) return await f.length();
     } catch (_) {}
     return null;
   }

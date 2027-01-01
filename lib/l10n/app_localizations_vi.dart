@@ -574,7 +574,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get keyLabel => 'Tên gợi nhớ';
 
   @override
-  String get keyLabelHint => 'VD: Cá nhân, dự phòng #2';
+  String get keyLabelHint => 'Cá nhân, dự phòng #2';
 
   @override
   String get apiKey => 'API key';
@@ -598,7 +598,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get customModelsLabel => 'Model tùy chỉnh';
 
   @override
-  String get customModelsHint => 'VD: gemini-3.5-flash-lite, deepseek-chat';
+  String get customModelsHint => 'gemini-3.5-flash-lite, deepseek-chat';
 
   @override
   String get noUrlRequiredHint =>
@@ -657,21 +657,21 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get strategySmartFallbackDesc =>
-      'Ưu tiên route tốt nhất; khi gặp giới hạn/lỗi sẽ xoay key cùng model trước rồi mới đổi model khác.';
+      'Giữ route tốt nhất; lỗi thì xoay key rồi đổi model.';
 
   @override
   String get strategyRoundRobin => 'Xoay đều';
 
   @override
   String get strategyRoundRobinDesc =>
-      'Phân bổ lượt gửi đều qua các key đang bật để hạn chế chạm giới hạn tốc độ.';
+      'Chia đều lượt gửi qua các key đang bật.';
 
   @override
   String get strategyPriorityOrder => 'Theo thứ tự ưu tiên';
 
   @override
   String get strategyPriorityOrderDesc =>
-      'Luôn thử tuần tự đúng theo thứ tự key bạn đã sắp xếp từ trên xuống.';
+      'Thử tuần tự theo danh sách key từ trên xuống.';
 
   @override
   String get tokenOptimization => 'Tối ưu token';
@@ -681,7 +681,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get conciseSystemPromptDesc =>
-      'Gửi chỉ dẫn hệ thống ngắn gọn thay cho hướng dẫn chi tiết để tiết kiệm token đầu vào.';
+      'Rút gọn chỉ dẫn hệ thống để tiết kiệm token.';
 
   @override
   String get searchModelsHint => 'Tìm model theo tên hoặc nhà cung cấp...';
@@ -738,11 +738,10 @@ class AppLocalizationsVi extends AppLocalizations {
       'Không có model chat nào khớp bộ lọc hiện tại.';
 
   @override
-  String get emptyWelcomeTitle => 'Alpha có thể giúp gì cho bạn hôm nay?';
+  String get emptyWelcomeTitle => 'Alpha có thể giúp gì?';
 
   @override
-  String get emptyWelcomeSubtitle =>
-      'Kết nối đa nhà cung cấp chuẩn OpenAI & Gemini, lọc model miễn phí không tốn token.';
+  String get emptyWelcomeSubtitle => 'Đa nhà cung cấp • lọc model 0-token.';
 
   @override
   String get addKeyToStart => 'Thêm API key';

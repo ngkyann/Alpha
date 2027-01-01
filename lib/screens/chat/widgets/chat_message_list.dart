@@ -6,11 +6,13 @@ import '../../../core/responsive.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../models/attachment.dart';
 import '../../../models/chat_message.dart';
+import '../../../services/lobby_suggestions_service.dart';
 import '../../../services/prompt_version_engine.dart';
 import '../../../widgets/alpha_icons.dart';
 import '../../../widgets/alpha_motion.dart';
 import '../../../widgets/alpha_signature_icons.dart';
 import '../../../widgets/animated_hourglass_icon.dart';
+import '../../../widgets/lobby_swipe_transition.dart';
 import '../../../widgets/message_bubble.dart';
 
 /// Displays the active conversation's messages, centered reading column,
@@ -53,6 +55,9 @@ class ChatMessageList extends StatelessWidget {
   final Map<String, GlobalKey>? messageKeys;
   final Widget? emptyState;
   final String? greetingTitle;
+  final List<LobbySuggestionItem>? lobbySuggestions;
+  final VoidCallback? onPullDownOpenLatest;
+  final VoidCallback? onPullUpNewChat;
 
   const ChatMessageList({
     super.key,
@@ -92,6 +97,9 @@ class ChatMessageList extends StatelessWidget {
     this.messageKeys,
     this.emptyState,
     this.greetingTitle,
+    this.lobbySuggestions,
+    this.onPullDownOpenLatest,
+    this.onPullUpNewChat,
   });
 
   @override
@@ -107,14 +115,8 @@ class ChatMessageList extends StatelessWidget {
     final showStandaloneSpinner =
         isWaitingFirstChunk && !hasEmptyTrailingAssistant;
 
-    return Stack(
-      children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: AppBreakpoints.readingMaxWidth,
-            ),
-            child: NotificationListener<UserScrollNotification>(
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final scrollArea = NotificationListener<UserScrollNotification>(
               onNotification: (notification) {
                 if (notification.direction == ScrollDirection.forward &&
                     onUserScrollAway != null) {
@@ -124,6 +126,9 @@ class ChatMessageList extends StatelessWidget {
               },
               child: ListView.builder(
               controller: scrollController,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: ClampingScrollPhysics(),
+              ),
               padding: const EdgeInsets.fromLTRB(0, 16, 0, 28),
               itemCount: messages.length + (showStandaloneSpinner ? 1 : 0),
               itemBuilder: (_, i) {
@@ -251,7 +256,25 @@ class ChatMessageList extends StatelessWidget {
                 );
               },
             ),
+            );
+
+    return Stack(
+      children: [
+        Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: AppBreakpoints.readingMaxWidth,
             ),
+            child: onPullUpNewChat != null
+                ? EdgePullAction(
+                    enabled: !isSending,
+                    pullDown: false,
+                    icon: AlphaIcons.add,
+                    label: isVi ? 'Chat mới' : 'New chat',
+                    onTriggered: onPullUpNewChat!,
+                    child: scrollArea,
+                  )
+                : scrollArea,
           ),
         ),
         if (showScrollToBottom && onScrollToBottom != null)
@@ -270,8 +293,12 @@ class ChatMessageList extends StatelessWidget {
   }
 
   Widget _buildEmptyState(BuildContext context) {
-    return Center(
+    final isVi = Localizations.localeOf(context).languageCode == 'vi';
+    final content = Center(
       child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: ClampingScrollPhysics(),
+        ),
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
@@ -289,6 +316,7 @@ class ChatMessageList extends StatelessWidget {
                 hasConfiguredApiKey: hasConfiguredApiKey,
                 isLocalReady: isLocalReady,
                 compactPills: false,
+                suggestions: lobbySuggestions,
                 onOpenSettings: onOpenSettings,
                 onAddApiKey: onAddApiKey,
                 onSwitchToLocal: onSwitchToLocal,
@@ -298,6 +326,14 @@ class ChatMessageList extends StatelessWidget {
           ),
         ),
       ),
+    );
+    if (onPullDownOpenLatest == null) return content;
+    return EdgePullAction(
+      pullDown: true,
+      icon: AlphaIcons.history,
+      label: isVi ? 'Mở chat gần nhất' : 'Open latest chat',
+      onTriggered: onPullDownOpenLatest!,
+      child: content,
     );
   }
 }
@@ -419,6 +455,7 @@ class ChatLobbyActions extends StatelessWidget {
   final bool hasConfiguredApiKey;
   final bool isLocalReady;
   final bool compactPills;
+  final List<LobbySuggestionItem>? suggestions;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onAddApiKey;
   final VoidCallback? onSwitchToLocal;
@@ -430,6 +467,7 @@ class ChatLobbyActions extends StatelessWidget {
     required this.hasConfiguredApiKey,
     required this.isLocalReady,
     this.compactPills = false,
+    this.suggestions,
     this.onOpenSettings,
     this.onAddApiKey,
     this.onSwitchToLocal,
@@ -497,23 +535,19 @@ class ChatLobbyActions extends StatelessWidget {
         ),
       );
     } else if (!isTemporaryChat && onSuggestedPrompt != null) {
-      final starters = [
-        (
-          icon: AlphaIcons.summarize,
-          label: isVi ? 'Tóm tắt nhanh' : 'Summarize',
-          text: l10n.suggestedPromptSummarize,
-        ),
-        (
-          icon: AlphaIcons.code,
-          label: isVi ? 'Viết & sửa code' : 'Code & debug',
-          text: l10n.suggestedPromptCode,
-        ),
-        (
-          icon: AlphaIcons.lightbulb,
-          label: isVi ? 'Giải thích dễ hiểu' : 'Explain clearly',
-          text: l10n.suggestedPromptExplain,
-        ),
-      ];
+      final resolved =
+          (suggestions != null && suggestions!.isNotEmpty)
+          ? suggestions!.take(3).toList(growable: false)
+          : LobbySuggestionsService.pickRandomFromBuiltIn(count: 3);
+      final starters = resolved
+          .map(
+            (s) => (
+              icon: s.icon,
+              label: s.label(isVi: isVi),
+              text: s.prompt(isVi: isVi),
+            ),
+          )
+          .toList(growable: false);
 
       if (compactPills) {
         items.add(

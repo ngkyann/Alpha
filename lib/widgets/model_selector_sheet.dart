@@ -644,8 +644,8 @@ class _ModelSelectorContentState extends State<_ModelSelectorContent> {
                       isDense: true,
                       labelText: activeManualPreset.displayName,
                       hintText: isVi
-                          ? 'VD: ${activeManualPreset.modelSyntaxExample}'
-                          : 'e.g. ${activeManualPreset.modelSyntaxExample}',
+                          ? activeManualPreset.modelSyntaxExample
+                          : activeManualPreset.modelSyntaxExample,
                       prefixIcon: const AlphaIcon(AlphaIcons.edit, size: 19),
                       suffixIcon: _manualModelController.text.isEmpty
                           ? null

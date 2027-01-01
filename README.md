@@ -6,7 +6,7 @@
 
 **Trợ lý AI đa nền tảng — Local-First, BYOK & điều phối thông minh**
 
-[![Version](https://img.shields.io/badge/version-1.2.0%2B3-2563eb?style=flat-square)](https://github.com/ngkyann/Alpha)
+[![Version](https://img.shields.io/badge/version-1.3.0%2B5-2563eb?style=flat-square)](https://github.com/ngkyann/Alpha)
 [![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.44.0-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.12.0-0175C2?style=flat-square&logo=dart&logoColor=white)](https://dart.dev)
 [![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Web%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-475569?style=flat-square)](#ma-trận-nền-tảng)
@@ -26,7 +26,7 @@
 
 - [Tổng quan](#tổng-quan)
 - [Kiến trúc & luồng dữ liệu](#kiến-trúc--luồng-dữ-liệu)
-- [Tính năng nổi bật (`v1.2.0+3`)](#tính-năng-nổi-bật-v1203)
+- [Tính năng nổi bật (`v1.3.0+5`)](#tính-năng-nổi-bật-v1305)
 - [Ma trận nền tảng](#ma-trận-nền-tảng)
 - [Phím tắt mặc định (`v2`)](#phím-tắt-mặc-định-v2)
 - [Bảo mật & quyền riêng tư](#bảo-mật--quyền-riêng-tư)
@@ -65,20 +65,21 @@ flowchart LR
 
 ---
 
-## Tính năng nổi bật (`v1.2.0+3`)
+## Tính năng nổi bật (`v1.3.0+5`)
 
 | Nhóm tính năng | Mô tả chi tiết |
 | :--- | :--- |
-| **Giao diện sảnh giữa, `AlphaIcons` & 4 mùa** | Trên máy tính, `Composer` đặt chính giữa khi sảnh trống kèm hào quang màu logo (`AmbientLogoGlow`) và `AlphaMotion` mượt; vùng đọc rộng `1080px`; **Sidebar thu gọn dạng dải icon `60px`**, mở nội tuyến `Settings` (2 tầng) / `Module` / `Lưu trữ`. **4 gói icon khác biệt hình học:** `Alpha` (duotone bo tròn), `Minimal` (nét vuông góc nhọn), `Seasonal` (hào quang dịu + họa tiết theo mùa) và `Flutter Default`. Theme **Theo hệ thống / Sáng / Tối / Xám / 4 mùa** kèm hiệu ứng **tuyết rơi dày ngẫu nhiên (`125` bông), tuyết đọng toàn đáy app (giữ chuột trái kéo/vuốt chạm để dạt, tuyết rơi không bị đẩy) và mũ tuyết tan trên ô chat khi gửi**. |
+| **Cold start sảnh chính, cử chỉ vuốt & gợi ý động** | Mở cold luôn vào sảnh chính; kéo xuống ở sảnh mở chat gần nhất, vuốt lên cuối cuộc trò chuyện tạo chat mới (`EdgePullAction`). `LobbySuggestionsService` chọn ngẫu nhiên 3 gợi ý từ kho `lobby_suggestions.json` (kết hợp có sẵn + thói quen cục bộ không đọc chat tạm `24h` + AI Local chạy ngầm làm mới khi sẵn sàng). |
+| **Giao diện sảnh giữa, `AlphaIcons`, `word-less` & 4 mùa** | Trên máy tính, `Composer` đặt chính giữa khi sảnh trống kèm hào quang màu logo (`AmbientLogoGlow`) và `AlphaMotion` mượt; vùng đọc rộng `1080px`; **Sidebar thu gọn dạng dải icon `60px`**, mở nội tuyến `Settings` (dropdown ngôn ngữ nội tuyến) / `Module` / `Lưu trữ`. **4 gói icon khác biệt hình học:** `Alpha`, `Minimal`, `Seasonal`, `Flutter Default`. Áp dụng nguyên tắc **`word-less`** gọn chữ toàn app. |
 | **Đa nhà cung cấp (không URL) & 2 ngăn key** | Hỗ trợ sẵn **Google Gemini, OpenAI (ChatGPT), Anthropic (Claude), OpenRouter, NVIDIA NIM, Groq, Cerebras, DeepSeek, xAI (Grok), Perplexity, Alibaba Qwen, Mistral AI, GitHub Models, Hugging Face, Cohere, SambaNova, Together AI, Ollama (Local)** và **OpenAI-Compatible** tùy chỉnh; tự nhận diện tiền tố API key; nút **`API Key Manager`** bật/tắt nhanh từng key ngay trên thanh tiêu đề và nút **`Add API Key`** ở sảnh mở thẳng hộp nhập. |
 | **Đua song song key miễn phí & lọc 0-token** | Quét danh sách model từ metadata `GET /models` (không phát sinh prompt ẩn tốn token), xoay **Fallback thông minh / Xoay đều / Thứ tự ưu tiên**. Ở chế độ `Auto`, key **Ngăn 1 (Free/General)** tự động đua song song tối đa `3` route để rút ngắn độ trễ phản hồi đầu tiên (**key Ngăn 2 Paid-Only không bao giờ đua song song**). |
-| **AI Local (`Alpha AI`) & `Model Analytics`** | Chấm điểm hiệu năng/chi phí (`0–100`, hạng `S/A/B/C`), chat ngoại tuyến trên bản native ở chế độ **Local** và **Trích xuất / Nhập / Khôi phục model `.gguf`** (stream copy, xác thực header `GGUF`, tự rollback khi lỗi). |
-| **Trung tâm `Lưu trữ` (`.alpha.zip`)** | Quản lý toàn bộ **Ảnh / Thư mục / Trò chuyện** kèm dung lượng từng tệp và tổng hạn mức (**Web `1–5 GB`, mặc định `1 GB`**; **Native `5–50 GB`, mặc định `10 GB`**), xóa đồng bộ SQLite + ổ đĩa, xuất/nhập JSON và gói nén chuẩn ZIP **`.alpha.zip`** (chống ZIP bomb & path traversal). |
+| **AI Local (`Alpha AI`) & `Model Analytics`** | Chấm điểm hiệu năng/chi phí (`0–100`, hạng `S/A/B/C`), chat ngoại tuyến trên bản native ở chế độ **Local** và **Trích xuất / Nhập / Khôi phục model `.gguf`** (stream copy, xác thực header `GGUF`, tự rollback khi lỗi — **chỉ hỗ trợ trên Windows, Linux và macOS**). Thẻ **`AI Local điều phối`** ẩn hoàn toàn trên Web, hỗ trợ ghi đè phân loại đồng bộ hai chiều và chuyển phân loại không reset/nhấp nháy. |
+| **Trung tâm `Lưu trữ` (`.alpha.zip`)** | Quản lý toàn bộ **Ảnh / Thư mục / Trò chuyện** kèm dung lượng từng tệp, thanh tiến trình + **`%`**, và tổng hạn mức (**Web `1–5 GB`, mặc định `1 GB`**; **Native `5–50 GB`, mặc định `10 GB`**), xóa đồng bộ SQLite + ổ đĩa, xuất/nhập JSON và gói nén chuẩn ZIP **`.alpha.zip`** (chống ZIP bomb & path traversal). |
 | **Trung tâm `Module` (`Skills` / `Plugins` / `Link`)** | Gồm **Skills** (`SKILL.md` chuẩn Claude, `find-skills` mặc định, tìm GitHub, Import/Export `.md`/`.json`), **Plugins nội bộ** (`ATL` có hộp thoại tra cứu chi tiết từng `[tag]`, `Tìm kiếm web`, `Nén ngữ cảnh`, `Cổng API cục bộ`, `Gọi trợ lý`) và **Link** (6 preset + bookmark `http://`/`https://` không giả lập OAuth). |
-| **`Composer` nâng cao & tốc độ nhả chữ** | Menu `+` mở rộng (**Chụp ảnh**, **Thư viện**, **Tải tệp**, **Thêm từ Lưu trữ** không nhân đôi dung lượng, **Tham chiếu đoạn chat khác** chỉ đọc, **Chèn Link nhanh**). Gợi ý `/` và `[` (`ATL` trong `Dev Mode`), **`Điều chỉnh AI`** với tốc độ nhả chữ `100–1000` kt/s (`Slow 300` / `Normal 600` / `Fast 900`), tự ẩn/hiện khi cuộn, bấm tiêu đề để AI tự đặt lại tên (nén ngữ cảnh trước, cooldown `10` prompt). |
+| **`Composer` nâng cao, giới hạn `1M` & tốc độ nhả chữ** | Menu `+` mở rộng (**Chụp ảnh**, **Thư viện**, **Tải tệp**, **Thêm từ Lưu trữ** không nhân đôi dung lượng, **Tham chiếu đoạn chat khác** chỉ đọc, **Chèn Link nhanh**). Gợi ý `/` (**`/summarize`, `/plan`, `/memory`, `/explain`**) và `[` (`ATL` trong `Dev Mode`), **`Điều chỉnh AI`** với tốc độ nhả chữ `100–1000` kt/s, **giới hạn ngữ cảnh tùy chỉnh tối đa `1M`** (`256K`, `512K`, `1M`, ô nhập `k`/`m`), chạm ngoài ẩn bàn phím, nút cuộn xuống đáy đa khung hình và bấm tiêu đề để AI tự đặt lại tên. |
 | **`Personal Intelligence` & Lời chào thời gian thực** | Lời chào ngẫu nhiên theo buổi/cuối tuần và lệch khung giờ mở app cục bộ (`usageHourCounts`); tự tổng hợp **`Memory Summary`** (`Cốt lõi`, `Lập trình & Dự án`, `Thói quen & Lịch trình`) **loại trừ tuyệt đối Cuộc trò chuyện tạm thời `24h`**. Công tắc tham chiếu vào prompt **mặc định TẮT**. |
 | **Auto-Recall, Auto-Branch (`1/2`, `2/2`), `A/B` & Chat tạm `24h`** | Đủ 4 tổ hợp `Auto-Branch × Auto-Recall`, sửa prompt tại chỗ kèm đổi model, hộp thoại **`A/B`**, nhánh hội thoại độc lập nén ngữ cảnh (`<= 10%`). Cuộc trò chuyện tạm thời có đồng hồ cát động trên TopBar (ẩn trong chat), cảnh báo `< 3h`, gia hạn `+1 ngày` hoặc giữ vĩnh viễn. |
-| **Bong bóng chat AI & `WakeWordService`** | Bong bóng nổi tự nép cạnh sau `5s` (`tucked` → chạm 1 `awake` → chạm 2 `expanded`, kéo thả hít cạnh). `WakeWordService` sẵn sàng validate tiếng Anh ASCII (`"Hey Alpha"`) và sinh `keywords.txt` cho `sherpa_onnx`. |
+| **Bong bóng chat nổi & `WakeWordService`** | Trên **Android**, `AlphaOverlayService` (`SYSTEM_ALERT_WINDOW` + Foreground Service) cho phép **chat AI trực tiếp kiểu Zalo** bên ngoài app (kết nối lại Flutter `MethodChannel`), **tự ẩn khi vào app & tự hiện lại khi thoát app** nếu bật trong `Cài đặt`, và **giữ 5s để tắt**. Các nền tảng khác dùng overlay nội bộ kèm giữ 5s tắt. `WakeWordService` **mặc định TẮT**, bắt buộc xin quyền `RECORD_AUDIO` trước khi bật. |
 | **`Local API Gateway` & Cầu nối Web** | Gateway OpenAI-compatible cục bộ (`127.0.0.1:11480/v1`) tùy chỉnh `defaultModel`, `defaultStream`, timeout `10–300s`, giới hạn body `256 KB – 8 MB`, allowlist **`Allowed Origins`** (chặn `*`), PNA preflight cho preset **`https://alpha-bet.pages.dev`**, 4 mẫu code (`curl`, `Python`, `JS/Fetch`, `Continue/Cursor`), `/health` + lọc log lỗi, và panel opt-in cho bản Web (`alpha-bet.pages.dev/app/alpha/`). |
 | **Nút tải về trên Web (`Get App`) & Song ngữ** | Bản Web hiển thị nút tải ứng dụng Native ngay trên TopBar (bên trái đồng hồ cát); cỡ chữ **Nhỏ / Tiêu chuẩn / Lớn**, song ngữ **Tiếng Việt & English**. |
 
@@ -88,8 +89,8 @@ flowchart LR
 
 | Nền tảng | Artifact từ CI | AI Local (`.gguf`) | Kho lưu trữ khóa | Hạn mức `Lưu trữ` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Android** (`minSdk 24`) | `*.apk` (`--split-per-abi`) | Có (tùy chọn nhúng) | Android Keystore (`AES-GCM`) | `5–50 GB` (mặc định `10 GB`) |
-| **iOS** (`>= 13.0`) | Tự build *(đã gỡ khỏi CI)* | Có (tùy chọn nhúng) | iOS Keychain | `5–50 GB` (mặc định `10 GB`) |
+| **Android** (`minSdk 24`) | `*.apk` (`--split-per-abi`) | Có (nhúng tùy chọn; không xuất/nhập `.gguf` tùy chỉnh) | Android Keystore (`AES-GCM`) | `5–50 GB` (mặc định `10 GB`) |
+| **iOS** (`>= 13.0`) | Tự build *(đã gỡ khỏi CI)* | Có (nhúng tùy chọn; không xuất/nhập `.gguf` tùy chỉnh) | iOS Keychain | `5–50 GB` (mặc định `10 GB`) |
 | **Web** | `alpha-web-<tag>.zip` + `_headers` | **Không** (tự loại khỏi build) | Web Crypto + `localStorage` | `1–5 GB` (mặc định `1 GB`) |
 | **Windows** | `alpha-windows-<tag>.zip` & `.msi` (WiX v5) | Có (tùy chọn nhúng) | Windows DPAPI / Credential Manager | `5–50 GB` (mặc định `10 GB`) |
 | **Linux** | `alpha-linux-<tag>.tar.gz` | Có (tùy chọn nhúng) | `libsecret` | `5–50 GB` (mặc định `10 GB`) |
@@ -125,7 +126,7 @@ flowchart LR
 | **Gia cố `Local API Gateway`** | Token `256-bit` (`Random.secure()`), so sánh thời gian hằng, **không wildcard CORS `*`** (allowlist cụ thể + PNA preflight cho Chromium, `403` cho origin lạ), body limit `256 KB – 8 MB` (HTTP `413`), timeout `10–300s` (HTTP `504`), ẩn chi tiết lỗi nội bộ (HTTP `500`). |
 | **Chống ZIP bomb & traversal** | `.alpha.zip` giới hạn `<= 10.000` mục, `<= 250 MB`/mục, tỷ lệ nén `<= 50:1`, chặn traversal (`..`, `/`, `\`, `:`, null byte), kiểm tra dung lượng thực tế & rollback khi lỗi. `ArchiveUtils` giới hạn `<= 500` mục, `<= 10 MB`/file, `<= 25 MB` tổng. |
 | **`Personal Intelligence` opt-in** | Trích xuất `Memory Summary` 100% cục bộ, loại trừ hoàn toàn Cuộc trò chuyện tạm thời `24h`, công tắc bơm vào prompt **mặc định TẮT**. |
-| **Che khóa bí mật & Header Web** | `AiErrorClassifier.redactSecrets` che API key, Bearer token và tham số URL nhạy cảm. Bản Web kèm `web/_headers` (`nosniff`, `DENY`, `no-referrer`, `Permissions-Policy`), `ATL` có công tắc tắt tự cập nhật + SHA-256 tùy chọn. |
+| **Che khóa bí mật & Header Web** | `AiErrorClassifier.redactSecrets` che API key, Bearer token và tham số URL nhạy cảm. Bản Web kèm `web/_headers` (`nosniff`, `DENY`, `no-referrer`, `Permissions-Policy: camera=(), microphone=(self), geolocation=()`), `ATL` có công tắc tắt tự cập nhật + SHA-256 tùy chọn. |
 
 ---
 
@@ -134,7 +135,7 @@ flowchart LR
 ```text
 app/
 ├── .github/workflows/release.yml   # CI/CD tự gắn tag, build 4 nền tảng & tạo Release
-├── android/  ios/  web/  windows/  linux/  macos/
+├── android/  ios/  web/  windows/  linux/  macos/   # Android gồm AlphaOverlayService.kt (overlay hệ thống)
 ├── assets/
 │   ├── images/alpha_logo.png
 │   └── models/Monitor.gguf         # Gitignored — chỉ đóng gói ở bản native
@@ -189,10 +190,10 @@ flutter build appbundle --release
 
 Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) chạy tự động mỗi khi đẩy thay đổi [`pubspec.yaml`](pubspec.yaml) lên nhánh **`main`** (hoặc chạy thủ công qua `workflow_dispatch`):
 
-1. Đọc `version:` từ `pubspec.yaml` (ví dụ `1.2.0+3` → tag `v1.2.0`). Nếu tag chưa tồn tại trên GitHub, tự tạo & đẩy tag.
+1. Đọc `version:` từ `pubspec.yaml` (ví dụ `1.3.0+5` → tag `v1.3.0`). Nếu tag chưa tồn tại trên GitHub, tự tạo & đẩy tag.
 2. Build song song **4 nền tảng CI** (**Web**, **Android split-per-abi**, **Windows `.zip` + `.msi`**, **Linux `.tar.gz`**).
 3. Kiểm tra bản Web không chứa `.gguf` và có đủ file `_headers`.
-4. Nếu đặt repository secret **`LOCAL_AI_MODEL_URL`**, các bản native tự tải và nhúng `assets/models/Monitor.gguf`; nếu để trống, CI tự bỏ qua asset model này.
+4. Nếu đặt repository secret/variable **`LOCAL_AI_MODEL_URL`**, các bản native tự tải và nhúng `assets/models/Monitor.gguf`; nếu để trống, CI ghi cảnh báo rõ ràng (`::warning::`) và tự bỏ qua asset model này.
 5. Gom toàn bộ artifact và đăng lên **GitHub Release** tương ứng.
 
 ---

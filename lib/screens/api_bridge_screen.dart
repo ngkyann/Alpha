@@ -342,7 +342,7 @@ console.log(data.choices[0].message.content);
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          isVi ? 'Cổng API cục bộ & cầu nối Web' : 'Local API Gateway & Web Bridge',
+          isVi ? 'Cổng API cục bộ' : 'Local API Gateway',
         ),
       ),
       body: _loading
@@ -399,9 +399,7 @@ console.log(data.choices[0].message.content);
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    isVi
-                        ? 'Cầu nối tới Alpha Desktop (${AlphaApiServerService.webBridgeAppUrl})'
-                        : 'Bridge to Alpha Desktop (${AlphaApiServerService.webBridgeAppUrl})',
+                    isVi ? 'Cầu nối Desktop' : 'Desktop Bridge',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -412,8 +410,8 @@ console.log(data.choices[0].message.content);
             const SizedBox(height: 8),
             Text(
               isVi
-                  ? 'Trình duyệt không thể tự mở máy chủ HTTP, nhưng có thể gọi vào Alpha Desktop đang chạy trên máy bạn (tận dụng Key Pool + Alpha AI Local + Skills cục bộ).'
-                  : 'Browsers cannot host a TCP server, but can opt in to connect to your running Alpha Desktop gateway (Key Pool + Local AI + Skills).',
+                  ? 'Kết nối Web tới cổng Alpha Desktop cục bộ.'
+                  : 'Connect Web to your running Alpha Desktop gateway.',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 14),
@@ -503,68 +501,57 @@ console.log(data.choices[0].message.content);
         child: ValueListenableBuilder<bool>(
           valueListenable: _server.isRunning,
           builder: (context, running, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: AlphaIcon(
-                      running ? AlphaIcons.cloudDone : AlphaIcons.server,
-                      color: running
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                    ),
+                  AlphaIcon(
+                    running ? AlphaIcons.cloudDone : AlphaIcons.server,
+                    color: running ? colors.primary : colors.onSurfaceVariant,
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          running
-                              ? (isVi
-                                    ? 'API Server đang chạy tại $endpoint'
-                                    : 'API Server listening at $endpoint')
-                              : (isVi
-                                    ? 'API Server đang tắt'
-                                    : 'API Server stopped'),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          isVi
-                              ? 'Cổng OpenAI-compatible cục bộ — dùng model "alpha/auto" để AI điều phối chọn model nhanh/tối ưu nhất.'
-                              : 'Local OpenAI-compatible gateway — "alpha/auto" uses Alpha Orchestrator + free-key hedged routing.',
-                          style: theme.textTheme.bodySmall,
-                        ),
-                      ],
+                    child: Text(
+                      running
+                          ? (isVi ? 'Đang chạy' : 'Running')
+                          : (isVi ? 'Đang tắt' : 'Stopped'),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   FilledButton.icon(
                     key: const ValueKey('api-server-toggle-btn'),
                     onPressed: _toggleServer,
                     icon: AlphaIcon(
                       running ? AlphaIcons.stop : AlphaIcons.play,
+                      size: 16,
                     ),
                     label: Text(
                       running
                           ? (isVi ? 'Dừng' : 'Stop')
-                          : (isVi ? 'Bật server' : 'Start'),
+                          : (isVi ? 'Bật' : 'Start'),
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 6),
+              Text(
+                running
+                    ? endpoint
+                    : (isVi
+                          ? 'Chuẩn OpenAI cục bộ • model alpha/auto.'
+                          : 'Local OpenAI-compatible • model alpha/auto.'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
               const SizedBox(height: 14),
-              Wrap(
-                spacing: 16,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
+              Row(
                 children: [
                   SizedBox(
-                    width: 128,
+                    width: 108,
                     child: TextField(
                       controller: _portController,
                       enabled: !running,
@@ -575,24 +562,32 @@ console.log(data.choices[0].message.content);
                       ),
                     ),
                   ),
-                  SizedBox(
-                    width: 260,
-                    child: SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      value: _allowLan,
-                      onChanged: running
-                          ? null
-                          : (v) => setState(() => _allowLan = v),
-                      title: Text(
-                        isVi ? 'Mở cho mạng LAN' : 'Allow LAN access',
-                      ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isVi ? 'Mạng LAN' : 'LAN',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        Switch(
+                          value: _allowLan,
+                          onChanged: running
+                              ? null
+                              : (v) => setState(() => _allowLan = v),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
               if (_allowLan)
                 Container(
-                  margin: const EdgeInsets.only(top: 6),
+                  margin: const EdgeInsets.only(top: 8),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
                     vertical: 8,
@@ -615,8 +610,8 @@ console.log(data.choices[0].message.content);
                       Expanded(
                         child: Text(
                           isVi
-                              ? 'Cảnh báo: Chế độ LAN dùng HTTP không mã hóa. Chỉ bật trên mạng nội bộ tin cậy.'
-                              : 'Warning: LAN mode uses unencrypted HTTP. Enable only on trusted private networks.',
+                              ? 'HTTP không mã hóa — chỉ dùng mạng tin cậy.'
+                              : 'Unencrypted HTTP — trusted LAN only.',
                           style: theme.textTheme.labelSmall,
                         ),
                       ),
@@ -642,14 +637,14 @@ console.log(data.choices[0].message.content);
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 4),
                   IconButton(
-                    tooltip: 'Copy Token',
+                    tooltip: isVi ? 'Sao chép' : 'Copy',
                     onPressed: () => _copy(_server.token),
                     icon: const AlphaIcon(AlphaIcons.copy),
                   ),
                   IconButton(
-                    tooltip: isVi ? 'Tạo token mới' : 'Regenerate',
+                    tooltip: isVi ? 'Tạo mới' : 'Regenerate',
                     onPressed: () async {
                       await _server.regenerateToken();
                       if (mounted) setState(() {});
@@ -720,21 +715,19 @@ console.log(data.choices[0].message.content);
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              isVi ? 'Cấu hình nâng cao & Allowlist' : 'Gateway Config & Origin Allowlist',
+              isVi ? 'Cấu hình & Allowlist' : 'Config & Allowlist',
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 14,
-              runSpacing: 12,
+            Row(
               children: [
-                SizedBox(
-                  width: 240,
+                Expanded(
+                  flex: 3,
                   child: TextField(
                     key: const ValueKey('api-default-model-field'),
                     controller: _defaultModelController,
@@ -745,56 +738,69 @@ console.log(data.choices[0].message.content);
                     ),
                   ),
                 ),
-                SizedBox(
-                  width: 160,
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
                   child: TextField(
                     key: const ValueKey('api-timeout-field'),
                     controller: _timeoutController,
                     keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
+                    decoration: const InputDecoration(
                       isDense: true,
-                      labelText: isVi ? 'Timeout (10–300s)' : 'Timeout (10–300s)',
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 230,
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _defaultStream,
-                    onChanged: (v) => setState(() => _defaultStream = v),
-                    title: Text(
-                      isVi ? 'Stream SSE mặc định' : 'Default SSE stream',
+                      labelText: 'Timeout (s)',
+                      hintText: '10–300',
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Row(
               children: [
-                Text(
-                  isVi
-                      ? 'Giới hạn request body: $bodyLabel'
-                      : 'Max request body: $bodyLabel',
-                  style: theme.textTheme.bodySmall,
-                ),
                 Expanded(
-                  child: Slider(
-                    key: const ValueKey('api-body-limit-slider'),
-                    min: AlphaApiServerService.minBodyBytes.toDouble(),
-                    max: AlphaApiServerService.maxAllowedBodyBytes.toDouble(),
-                    divisions: 31,
-                    value: _maxBodyBytes.toDouble().clamp(
-                      AlphaApiServerService.minBodyBytes.toDouble(),
-                      AlphaApiServerService.maxAllowedBodyBytes.toDouble(),
-                    ),
-                    onChanged: (v) => setState(
-                      () => _maxBodyBytes = (v / (256 * 1024)).round() * 256 * 1024,
+                  child: Text(
+                    isVi ? 'Stream SSE mặc định' : 'Default SSE stream',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
+                Switch(
+                  value: _defaultStream,
+                  onChanged: (v) => setState(() => _defaultStream = v),
+                ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    isVi ? 'Giới hạn body' : 'Max body',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                Text(
+                  bodyLabel,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            Slider(
+              key: const ValueKey('api-body-limit-slider'),
+              min: AlphaApiServerService.minBodyBytes.toDouble(),
+              max: AlphaApiServerService.maxAllowedBodyBytes.toDouble(),
+              divisions: 31,
+              value: _maxBodyBytes.toDouble().clamp(
+                AlphaApiServerService.minBodyBytes.toDouble(),
+                AlphaApiServerService.maxAllowedBodyBytes.toDouble(),
+              ),
+              onChanged: (v) => setState(
+                () => _maxBodyBytes = (v / (256 * 1024)).round() * 256 * 1024,
+              ),
             ),
             Align(
               alignment: Alignment.centerRight,
@@ -802,19 +808,17 @@ console.log(data.choices[0].message.content);
                 key: const ValueKey('api-save-config-btn'),
                 onPressed: () => _saveGatewayConfig(showToast: true),
                 icon: const AlphaIcon(AlphaIcons.check, size: 16),
-                label: Text(isVi ? 'Lưu cấu hình' : 'Save config'),
+                label: Text(isVi ? 'Lưu' : 'Save'),
               ),
             ),
-            const Divider(height: 24),
+            const Divider(height: 22),
             SwitchListTile(
               key: const ValueKey('api-web-bridge-preset-switch'),
               contentPadding: EdgeInsets.zero,
               value: bridgeEnabled,
               onChanged: _toggleWebBridgePreset,
               title: Text(
-                isVi
-                    ? 'Cho phép cầu nối Web chính thức'
-                    : 'Allow official Web Bridge',
+                isVi ? 'Cầu nối Web chính thức' : 'Official Web Bridge',
               ),
               subtitle: const Text(AlphaApiServerService.webBridgeOrigin),
             ),
@@ -828,10 +832,8 @@ console.log(data.choices[0].message.content);
                     onSubmitted: (_) => _addOrigin(),
                     decoration: InputDecoration(
                       isDense: true,
-                      labelText: isVi
-                          ? 'Thêm origin (không cho phép *)'
-                          : 'Add exact origin (no wildcard *)',
-                      hintText: 'https://example.com',
+                      labelText: isVi ? 'Origin (không *)' : 'Origin (no *)',
+                      hintText: 'https://domain.com',
                       errorText: _originError,
                     ),
                   ),
@@ -847,9 +849,7 @@ console.log(data.choices[0].message.content);
             const SizedBox(height: 10),
             if (_allowedOrigins.isEmpty)
               Text(
-                isVi
-                    ? 'Chưa bật origin trình duyệt nào (an toàn mặc định).'
-                    : 'No browser origins allowlisted (secure default).',
+                isVi ? 'Chưa thêm origin nào.' : 'No origins added.',
                 style: theme.textTheme.bodySmall,
               )
             else
@@ -878,6 +878,9 @@ console.log(data.choices[0].message.content);
     List<(String, String)> snippets,
     bool isVi,
   ) {
+    final modelLabel = _defaultModelController.text.trim().isEmpty
+        ? 'alpha/auto'
+        : _defaultModelController.text.trim();
     final activeSnippet = snippets[_selectedSnippetIndex.clamp(0, snippets.length - 1)];
     return Card(
       child: Padding(
@@ -886,16 +889,14 @@ console.log(data.choices[0].message.content);
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              isVi ? 'Mẫu tích hợp nhanh' : 'Integration Snippets',
+              isVi ? 'Mẫu tích hợp' : 'Snippets',
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
-              isVi
-                  ? 'Base URL: $endpoint • Model mặc định: alpha/auto (tự động điều phối & đua song song key miễn phí).'
-                  : 'Base URL: $endpoint • Default model: alpha/auto (orchestrated routing + hedged free-key racing).',
+              '$endpoint • $modelLabel',
               style: theme.textTheme.bodySmall,
             ),
             const SizedBox(height: 12),

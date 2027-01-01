@@ -577,7 +577,7 @@ class _ModuleLinkDialogState extends State<_ModuleLinkDialog> {
                 controller: _nameCtrl,
                 decoration: InputDecoration(
                   labelText: isVi ? 'Tên' : 'Name',
-                  hintText: isVi ? 'VD: Trang dự án' : 'e.g. Project Docs',
+                  hintText: isVi ? 'Trang dự án' : 'Project Docs',
                   errorText: _nameError,
                 ),
               ),

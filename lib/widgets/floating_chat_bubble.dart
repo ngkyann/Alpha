@@ -33,20 +33,63 @@ class FloatingChatBubble extends StatefulWidget {
   State<FloatingChatBubble> createState() => _FloatingChatBubbleState();
 }
 
-class _FloatingChatBubbleState extends State<FloatingChatBubble> {
+class _FloatingChatBubbleState extends State<FloatingChatBubble>
+    with SingleTickerProviderStateMixin {
+  // 500ms kLongPressTimeout + 4500ms ring animation = 5.0s total hold time.
+  static const Duration _holdDisableDuration = Duration(milliseconds: 4500);
   final _inputController = TextEditingController();
   final _settings = SettingsService();
   final _poolService = ApiKeyPoolService();
   final List<ChatMessage> _miniMessages = [];
 
+  late final AnimationController _holdController = AnimationController(
+    vsync: this,
+    duration: _holdDisableDuration,
+  )..addStatusListener(_onHoldStatus);
+
   double? _dragLeft;
   double? _dragTop;
   bool _sending = false;
+  bool _isHolding = false;
   StreamSubscription<String>? _sub;
   Completer<void>? _activeCompleter;
 
+  void _onHoldStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed && _isHolding) {
+      _isHolding = false;
+      HapticFeedback.heavyImpact();
+      widget.controller.dismiss();
+      unawaited(_settings.saveBubbleEnabled(false));
+      if (mounted) {
+        final isVi = Localizations.localeOf(context).languageCode == 'vi';
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              isVi ? 'Đã tắt bong bóng chat.' : 'Bubble disabled.',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+    }
+  }
+
+  void _startHoldTimer() {
+    if (_isHolding || widget.controller.isDragging) return;
+    setState(() => _isHolding = true);
+    _holdController.forward(from: 0);
+  }
+
+  void _cancelHoldTimer() {
+    if (!_isHolding && _holdController.value == 0) return;
+    setState(() => _isHolding = false);
+    _holdController.reset();
+  }
+
   @override
   void dispose() {
+    _holdController.removeStatusListener(_onHoldStatus);
+    _holdController.dispose();
     unawaited(_sub?.cancel());
     _sub = null;
     final c = _activeCompleter;
@@ -178,7 +221,7 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
       listenable: widget.controller,
       builder: (context, _) {
         final ctrl = widget.controller;
-        if (!ctrl.enabled || ctrl.nativeOverlayActive) {
+        if (!ctrl.enabled || ctrl.nativeOverlayActive || ctrl.appInForeground) {
           return const SizedBox.shrink();
         }
 
@@ -444,8 +487,15 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                   opacity: isTucked ? 0.45 : 1.0,
                   child: GestureDetector(
                     key: const ValueKey('floating-bubble-head'),
-                    onTap: ctrl.handleTap,
+                    onTap: () {
+                      _cancelHoldTimer();
+                      ctrl.handleTap();
+                    },
+                    onLongPressStart: (_) => _startHoldTimer(),
+                    onLongPressEnd: (_) => _cancelHoldTimer(),
+                    onLongPressCancel: _cancelHoldTimer,
                     onPanCancel: () {
+                      _cancelHoldTimer();
                       if (!ctrl.isDragging) return;
                       final curLeft = _dragLeft ?? defaultLeft;
                       final snapped =
@@ -457,6 +507,7 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                       ctrl.endDrag(snappedEdge: snapped, shouldDismiss: false);
                     },
                     onPanStart: (_) {
+                      _cancelHoldTimer();
                       _dragLeft = defaultLeft;
                       _dragTop = defaultTop;
                       ctrl.startDrag();
@@ -503,31 +554,61 @@ class _FloatingChatBubbleState extends State<FloatingChatBubble> {
                         unawaited(_settings.saveBubbleEnabled(false));
                       }
                     },
-                    child: Material(
-                      elevation: isTucked ? 3 : 8,
-                      shape: const CircleBorder(),
-                      color: const Color(0xFF0A0A14),
-                      clipBehavior: Clip.antiAlias,
-                      child: SizedBox(
-                        width: bubbleSize,
-                        height: bubbleSize,
-                        child: ClipOval(
-                          child: Transform.scale(
-                            scale: 1.24,
-                            child: Image.asset(
-                              'assets/images/alpha_logo.png',
+                    child: SizedBox(
+                      width: bubbleSize,
+                      height: bubbleSize,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Material(
+                            elevation: isTucked ? 3 : 8,
+                            shape: const CircleBorder(),
+                            color: const Color(0xFF0A0A14),
+                            clipBehavior: Clip.antiAlias,
+                            child: SizedBox(
                               width: bubbleSize,
                               height: bubbleSize,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => const Center(
-                                child: AlphaSignatureIcon.chatBubble(
-                                  color: Colors.white,
-                                  size: 26,
+                              child: ClipOval(
+                                child: Transform.scale(
+                                  scale: 1.24,
+                                  child: Image.asset(
+                                    'assets/images/alpha_logo.png',
+                                    width: bubbleSize,
+                                    height: bubbleSize,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => const Center(
+                                      child: AlphaSignatureIcon.chatBubble(
+                                        color: Colors.white,
+                                        size: 26,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
+                          if (_isHolding)
+                            IgnorePointer(
+                              child: AnimatedBuilder(
+                                animation: _holdController,
+                                builder: (_, _) => SizedBox(
+                                  width: bubbleSize,
+                                  height: bubbleSize,
+                                  child: CircularProgressIndicator(
+                                    key: const ValueKey(
+                                      'bubble-hold-disable-ring',
+                                    ),
+                                    value: _holdController.value,
+                                    strokeWidth: 3.5,
+                                    color: colors.error,
+                                    backgroundColor: colors.error.withValues(
+                                      alpha: 0.25,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),

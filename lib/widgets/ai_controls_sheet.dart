@@ -62,12 +62,67 @@ class _AiControlsBody extends StatefulWidget {
 }
 
 class _AiControlsBodyState extends State<_AiControlsBody> {
+  static const int _maxCustomContextLimit = 1000000;
+  static const int _minCustomContextLimit = 1024;
   late AiGenerationConfig _config;
+  late final TextEditingController _contextLimitController;
 
   @override
   void initState() {
     super.initState();
     _config = widget.current;
+    _contextLimitController = TextEditingController(
+      text: _config.contextLimit?.toString() ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _contextLimitController.dispose();
+    super.dispose();
+  }
+
+  static int? _parseContextLimit(String raw) {
+    final clean = raw.trim().toLowerCase().replaceAll(',', '').replaceAll('_', '').replaceAll(' ', '');
+    if (clean.isEmpty) return null;
+    if (clean.endsWith('m')) {
+      final n = double.tryParse(clean.substring(0, clean.length - 1));
+      if (n == null || !n.isFinite || n <= 0) return null;
+      return (n * 1000000).round().clamp(
+        _minCustomContextLimit,
+        _maxCustomContextLimit,
+      );
+    }
+    if (clean.endsWith('k')) {
+      final n = double.tryParse(clean.substring(0, clean.length - 1));
+      if (n == null || !n.isFinite || n <= 0) return null;
+      return (n * 1000).round().clamp(
+        _minCustomContextLimit,
+        _maxCustomContextLimit,
+      );
+    }
+    final parsed = int.tryParse(clean);
+    if (parsed == null) return null;
+    return parsed.clamp(_minCustomContextLimit, _maxCustomContextLimit);
+  }
+
+  void _setContextLimit(int? value) {
+    setState(() {
+      if (value == null) {
+        _config = _config.copyWith(clearContextLimit: true);
+        _contextLimitController.text = '';
+      } else {
+        final clamped = value.clamp(
+          _minCustomContextLimit,
+          _maxCustomContextLimit,
+        );
+        _config = _config.copyWith(
+          preset: AiGenerationPreset.custom,
+          contextLimit: clamped,
+        );
+        _contextLimitController.text = '$clamped';
+      }
+    });
   }
 
   void _applyPreset(AiGenerationPreset preset) {
@@ -86,6 +141,7 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
   void _resetAll() {
     setState(() {
       _config = AiGenerationConfig.balanced;
+      _contextLimitController.clear();
     });
   }
 
@@ -394,11 +450,7 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
                         ChoiceChip(
                           label: Text(isVi ? 'Mặc định' : 'Default'),
                           selected: _config.contextLimit == null,
-                          onSelected: (_) => setState(
-                            () => _config = _config.copyWith(
-                              clearContextLimit: true,
-                            ),
-                          ),
+                          onSelected: (_) => _setContextLimit(null),
                         ),
                         for (final (limit, label) in const [
                           (8192, '8K'),
@@ -406,17 +458,45 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
                           (32768, '32K'),
                           (65536, '64K'),
                           (131072, '128K'),
+                          (262144, '256K'),
+                          (524288, '512K'),
+                          (1000000, '1M'),
                         ])
                           ChoiceChip(
+                            key: ValueKey('context-limit-chip-$limit'),
                             label: Text(label),
                             selected: _config.contextLimit == limit,
-                            onSelected: (_) => setState(
-                              () => _config = _config.copyWith(
-                                preset: AiGenerationPreset.custom,
-                                contextLimit: limit,
-                              ),
-                            ),
+                            onSelected: (_) => _setContextLimit(limit),
                           ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('context-limit-custom-field'),
+                            controller: _contextLimitController,
+                            keyboardType: TextInputType.text,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              labelText: isVi
+                                  ? 'Tùy chỉnh (1K–1M)'
+                                  : 'Custom (1K–1M)',
+                              hintText: '200000 / 512k / 1m',
+                            ),
+                            onSubmitted: (raw) =>
+                                _setContextLimit(_parseContextLimit(raw)),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton(
+                          key: const ValueKey('context-limit-apply-btn'),
+                          onPressed: () => _setContextLimit(
+                            _parseContextLimit(_contextLimitController.text),
+                          ),
+                          child: Text(isVi ? 'Đặt' : 'Set'),
+                        ),
                       ],
                     ),
                   ],
@@ -435,7 +515,18 @@ class _AiControlsBodyState extends State<_AiControlsBody> {
               const SizedBox(width: 8),
               FilledButton(
                 key: const ValueKey('ai-controls-apply'),
-                onPressed: () => Navigator.pop(context, _config.normalized()),
+                onPressed: () {
+                  final raw = _contextLimitController.text.trim();
+                  final nextConfig = raw.isEmpty
+                      ? _config.copyWith(clearContextLimit: true)
+                      : (_parseContextLimit(raw) != null
+                            ? _config.copyWith(
+                                preset: AiGenerationPreset.custom,
+                                contextLimit: _parseContextLimit(raw),
+                              )
+                            : _config);
+                  Navigator.pop(context, nextConfig.normalized());
+                },
                 child: Text(l10n.apply),
               ),
             ],

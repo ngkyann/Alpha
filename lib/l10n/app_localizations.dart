@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -1145,7 +1142,7 @@ abstract class AppLocalizations {
   /// No description provided for @keyLabelHint.
   ///
   /// In en, this message translates to:
-  /// **'e.g. Personal, Backup #2'**
+  /// **'Personal, Backup #2'**
   String get keyLabelHint;
 
   /// No description provided for @apiKey.
@@ -1193,7 +1190,7 @@ abstract class AppLocalizations {
   /// No description provided for @customModelsHint.
   ///
   /// In en, this message translates to:
-  /// **'e.g. gemini-3.5-flash-lite, deepseek-chat'**
+  /// **'gemini-3.5-flash-lite, deepseek-chat'**
   String get customModelsHint;
 
   /// No description provided for @noUrlRequiredHint.
@@ -1289,7 +1286,7 @@ abstract class AppLocalizations {
   /// No description provided for @strategySmartFallbackDesc.
   ///
   /// In en, this message translates to:
-  /// **'Stay on the best working key/model; on rate limit or error, rotate keys first then fallback models.'**
+  /// **'Keep best route; rotate key then fallback model.'**
   String get strategySmartFallbackDesc;
 
   /// No description provided for @strategyRoundRobin.
@@ -1301,7 +1298,7 @@ abstract class AppLocalizations {
   /// No description provided for @strategyRoundRobinDesc.
   ///
   /// In en, this message translates to:
-  /// **'Distribute requests evenly across enabled keys to avoid hitting per-key rate limits.'**
+  /// **'Spread requests evenly across active keys.'**
   String get strategyRoundRobinDesc;
 
   /// No description provided for @strategyPriorityOrder.
@@ -1313,7 +1310,7 @@ abstract class AppLocalizations {
   /// No description provided for @strategyPriorityOrderDesc.
   ///
   /// In en, this message translates to:
-  /// **'Always try keys strictly in your configured order from top to bottom.'**
+  /// **'Try keys strictly top to bottom.'**
   String get strategyPriorityOrderDesc;
 
   /// No description provided for @tokenOptimization.
@@ -1331,7 +1328,7 @@ abstract class AppLocalizations {
   /// No description provided for @conciseSystemPromptDesc.
   ///
   /// In en, this message translates to:
-  /// **'Send a minimal system instruction instead of the full persona guide to save input tokens.'**
+  /// **'Minimal system instruction to save tokens.'**
   String get conciseSystemPromptDesc;
 
   /// No description provided for @searchModelsHint.
@@ -1427,13 +1424,13 @@ abstract class AppLocalizations {
   /// No description provided for @emptyWelcomeTitle.
   ///
   /// In en, this message translates to:
-  /// **'How can Alpha help you today?'**
+  /// **'How can Alpha help?'**
   String get emptyWelcomeTitle;
 
   /// No description provided for @emptyWelcomeSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Connected across your configured API pool with zero-token model discovery.'**
+  /// **'Multi-provider • zero-token discovery.'**
   String get emptyWelcomeSubtitle;
 
   /// No description provided for @addKeyToStart.

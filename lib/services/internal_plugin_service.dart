@@ -6,7 +6,7 @@ import '../core/constants.dart';
 import '../models/internal_plugin.dart';
 import '../widgets/alpha_icons.dart';
 
-/// Registry and persistent state store for Alpha's internal plugins (`v1.2.0`).
+/// Registry and persistent state store for Alpha's internal plugins (`v1.3.0`).
 class InternalPluginService {
   static const String atlId = 'atl';
   static const String webSearchId = 'web_search';
@@ -21,10 +21,8 @@ class InternalPluginService {
       icon: AlphaIcons.rule,
       titleVi: 'ATL',
       titleEn: 'ATL',
-      descriptionVi:
-          'Bộ quy tắc nội bộ kích hoạt qua thẻ [tag], cập nhật từ kho ATL và gợi ý trong Dev Mode.',
-      descriptionEn:
-          'Internal tag-triggered rulebook synced from ATL with Dev Mode autocomplete.',
+      descriptionVi: 'Quy tắc kích hoạt qua [tag].',
+      descriptionEn: 'Tag-triggered rules ([tag]).',
       defaultEnabled: true,
       supportsToggle: true,
       configurable: true,
@@ -34,11 +32,9 @@ class InternalPluginService {
       category: PluginCategory.tools,
       icon: AlphaIcons.webSearch,
       titleVi: 'Tìm kiếm web',
-      titleEn: 'Web Search Tool',
-      descriptionVi:
-          'Cho phép Alpha gọi công cụ tìm kiếm trực tuyến khi chế độ duyệt web được bật trong cuộc trò chuyện.',
-      descriptionEn:
-          'Lets Alpha run live web lookups when web search mode is enabled in chat.',
+      titleEn: 'Web Search',
+      descriptionVi: 'Tìm kiếm web trực tuyến khi bật.',
+      descriptionEn: 'Live web search when enabled.',
       defaultEnabled: true,
       supportsToggle: true,
       configurable: false,
@@ -49,10 +45,8 @@ class InternalPluginService {
       icon: AlphaIcons.compress,
       titleVi: 'Nén ngữ cảnh',
       titleEn: 'Context Compressor',
-      descriptionVi:
-          'Tự đề xuất tóm tắt hội thoại dài để tiết kiệm token và giữ trọng tâm ngữ cảnh.',
-      descriptionEn:
-          'Suggests summarizing long conversations to save tokens and keep focus.',
+      descriptionVi: 'Tóm tắt hội thoại dài, tiết kiệm token.',
+      descriptionEn: 'Summarize long chats to save tokens.',
       defaultEnabled: true,
       supportsToggle: true,
       configurable: false,
@@ -63,10 +57,8 @@ class InternalPluginService {
       icon: AlphaIcons.api,
       titleVi: 'Cổng API cục bộ',
       titleEn: 'Local API Gateway',
-      descriptionVi:
-          'Mở máy chủ OpenAI-compatible cục bộ để công cụ ngoài gọi vào Alpha.',
-      descriptionEn:
-          'Run a local OpenAI-compatible gateway so external tools can call Alpha.',
+      descriptionVi: 'Máy chủ OpenAI-compatible cục bộ.',
+      descriptionEn: 'Local OpenAI-compatible server.',
       defaultEnabled: true,
       supportsToggle: false,
       configurable: true,
@@ -75,12 +67,10 @@ class InternalPluginService {
       id: wakeWordId,
       category: PluginCategory.system,
       icon: AlphaIcons.voice,
-      titleVi: 'Gọi trợ lý bằng giọng nói',
-      titleEn: 'Wake Word Assistant',
-      descriptionVi:
-          'Bật/tắt khẩu lệnh đánh thức và mở nhanh cấu hình bong bóng chat.',
-      descriptionEn:
-          'Toggle wake-phrase activation and jump straight to bubble settings.',
+      titleVi: 'Khẩu lệnh & bong bóng',
+      titleEn: 'Voice & Bubble',
+      descriptionVi: 'Khẩu lệnh đánh thức và bong bóng chat.',
+      descriptionEn: 'Wake phrase and floating bubble.',
       defaultEnabled: false,
       supportsToggle: true,
       configurable: true,

@@ -1226,8 +1226,8 @@ class _CommandPaletteModalState extends State<_CommandPaletteModal> {
                               autofocus: true,
                               decoration: InputDecoration(
                                 hintText: isVi
-                                    ? 'Tìm trang, hành động, cài đặt (VD: auto-recall, help)...'
-                                    : 'Search pages, actions, settings (e.g. auto-recall, help)...',
+                                    ? 'Tìm trang, lệnh, cài đặt...'
+                                    : 'Search pages, actions, settings...',
                                 border: InputBorder.none,
                                 isDense: true,
                               ),

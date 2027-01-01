@@ -5,11 +5,11 @@ import 'package:alpha/core/app_version.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('pubspec.yaml version is 1.2.1+4 and AppVersion parses it accurately', () {
+  test('pubspec.yaml version is 1.3.0+5 and AppVersion parses it accurately', () {
     final raw = File('pubspec.yaml').readAsStringSync();
     final parsed = AppVersion.parseFromPubspec(raw);
-    expect(parsed.version, '1.2.1');
-    expect(parsed.buildNumber, '4');
+    expect(parsed.version, '1.3.0');
+    expect(parsed.buildNumber, '5');
   });
 
   test('AppPolicies bilingual content covers v1.2.0 features & security terms', () {

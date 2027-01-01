@@ -33,6 +33,7 @@ import '../../services/floating_bubble_controller.dart';
 import '../../services/wake_word_service.dart';
 import '../../services/internal_plugin_service.dart';
 import '../../services/keyboard_shortcuts_service.dart';
+import '../../services/lobby_suggestions_service.dart';
 import '../../services/memory_service.dart';
 import '../../services/model_discovery_service.dart';
 import '../../services/model_stats_service.dart';
@@ -54,6 +55,7 @@ import '../../widgets/api_key_dialogs.dart';
 import '../../widgets/api_key_manager_dialog.dart';
 import '../../widgets/composer.dart';
 import '../../widgets/context_compression_dialog.dart';
+import '../../widgets/lobby_swipe_transition.dart';
 import '../../widgets/message_bubble.dart' show InlineModelOption;
 import '../../widgets/model_selector_sheet.dart';
 import '../../widgets/skill_install_confirm_dialog.dart';
@@ -148,6 +150,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   bool _usePersonalProfileInChat = false;
   final PersonalProfileService _personalProfileService =
       PersonalProfileService();
+  late final LobbySuggestionsService _lobbySuggestionsService =
+      LobbySuggestionsService(profileService: _personalProfileService);
+  List<LobbySuggestionItem> _lobbySuggestions =
+      LobbySuggestionsService.pickRandomFromBuiltIn(count: 3);
+  final List<ChatMessage> _overlayMessages = [];
+  String? _overlayConversationId;
+  bool _overlayIsTempChat = true;
+  bool _overlayDirtyForActiveChat = false;
+  StreamSubscription<String>? _overlayStreamSub;
+  Completer<void>? _overlayCompleter;
   String? _dynamicGreetingVi;
   String? _dynamicGreetingEn;
   String? _manualModel;
@@ -224,6 +236,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _scrollController.addListener(_onScrollChanged);
 
     WidgetsBinding.instance.addObserver(this);
+    FloatingBubbleController.instance.setAppInForeground(true);
+    if (WakeWordService.supportsNativeOverlay) {
+      unawaited(WakeWordService.syncNativeOverlay(enabled: false));
+    }
     _expiryCheckTimer = Timer.periodic(
       const Duration(minutes: 1),
       (_) => _tickTemporaryConversations(),
@@ -236,13 +252,45 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _loadAtlTags();
     _autoCheckAtl();
     unawaited(_initPersonalProfileAndGreeting());
+    unawaited(_loadLobbySuggestions());
     _wireNativeBubbleBridge();
 
     if (!kIsWeb) {
       localAi.initModelFromAssets().then((_) {
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() {});
+          if (!_sending) {
+            unawaited(
+              _lobbySuggestionsService.refreshWithLocalAiIfNeeded(
+                localAi: localAi,
+              ),
+            );
+          }
+        }
       });
     }
+  }
+
+  Future<void> _loadLobbySuggestions() async {
+    try {
+      await _lobbySuggestionsService.syncHabitCacheFile();
+      final picked = await _lobbySuggestionsService.pickThree(count: 3);
+      if (!mounted) return;
+      setState(() => _lobbySuggestions = picked);
+    } catch (_) {}
+  }
+
+  Conversation? get _latestActiveConversation {
+    for (final c in _conversations) {
+      if (!c.isArchived) return c;
+    }
+    return null;
+  }
+
+  void _openLatestConversationFromPull() {
+    final latest = _latestActiveConversation;
+    if (latest == null) return;
+    unawaited(_openConversation(latest));
   }
 
   Future<void> _initPersonalProfileAndGreeting() async {
@@ -1145,8 +1193,61 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      FloatingBubbleController.instance.setAppInForeground(true);
+      if (WakeWordService.supportsNativeOverlay) {
+        unawaited(WakeWordService.syncNativeOverlay(enabled: false));
+      }
+      if (_overlayDirtyForActiveChat) {
+        _overlayDirtyForActiveChat = false;
+        final activeConv = _currentConversation;
+        if (activeConv != null) {
+          unawaited(_openConversation(activeConv));
+        }
+      }
       unawaited(_cleanupExpiredConversations(notifyIfActiveDeleted: true));
+    } else if (state == AppLifecycleState.paused) {
+      FloatingBubbleController.instance.setAppInForeground(false);
+      if (WakeWordService.supportsNativeOverlay) {
+        unawaited(_showNativeOverlayOnBackground());
+      }
     }
+  }
+
+  Future<void> _showNativeOverlayOnBackground() async {
+    final enabled = await _settings.getBubbleEnabled();
+    if (!enabled || FloatingBubbleController.instance.appInForeground) return;
+    final allowed = await WakeWordService.hasOverlayPermission();
+    // Re-check foreground state after async platform calls to prevent popping
+    // the overlay bubble back up if the user already resumed Alpha.
+    if (!allowed || FloatingBubbleController.instance.appInForeground) return;
+    final inActiveChat =
+        _currentConversationId != null && _messages.isNotEmpty;
+    final activeConv = _currentConversation;
+    final targetConvId = inActiveChat ? _currentConversationId : null;
+    final targetIsTemp = inActiveChat
+        ? (activeConv?.isTemporary ?? false)
+        : true;
+    final isVi = mounted
+        ? Localizations.localeOf(context).languageCode == 'vi'
+        : true;
+    final targetTitle = inActiveChat
+        ? (activeConv?.title ?? AppConstants.appName)
+        : (isVi ? 'Chat tạm (24h)' : 'Temp Chat (24h)');
+    final tuckSec = await _settings.getBubbleAutoTuckSeconds();
+    if (FloatingBubbleController.instance.appInForeground) return;
+    FloatingBubbleController.instance.setConversationContext(
+      conversationId: targetConvId,
+      isTemporaryChat: targetIsTemp,
+      title: targetTitle,
+    );
+    await WakeWordService.syncNativeOverlay(
+      enabled: true,
+      conversationId: targetConvId,
+      isTempChat: targetIsTemp,
+      title: targetTitle,
+      autoTuckSeconds: tuckSec,
+      minimizeApp: false,
+    );
   }
 
   Future<void> _tickTemporaryConversations() async {
@@ -1271,10 +1372,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ..clear()
           ..addAll(items);
       });
-      final active = items.where((item) => !item.isArchived).toList();
-      if (active.isNotEmpty) {
-        await _openConversation(active.first);
-      }
+      // Cold start always lands on the clean main lobby; users can pull down
+      // to jump directly to the most recent conversation.
     } catch (e, st) {
       debugPrint('[Chat] Load conversations: $e');
       debugPrintStack(stackTrace: st);
@@ -1377,6 +1476,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       _lastScrollPixels = 0;
     });
     _restoreDraftForActiveConversation();
+    unawaited(_loadLobbySuggestions());
   }
 
   String _makeConversationTitle(String text) {
@@ -2022,17 +2122,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   void _wireNativeBubbleBridge() {
     if (!WakeWordService.supportsNativeOverlay) return;
-    WakeWordService.setOpenFromBubbleHandler(({
-      String? conversationId,
-      required bool isTempChat,
-    }) {
-      unawaited(
-        _openBubbleTarget(
-          conversationId: conversationId,
-          isTempChat: isTempChat,
-        ),
-      );
-    });
+    WakeWordService.setOverlayHandlers(
+      onOpen: ({String? conversationId, required bool isTempChat}) {
+        unawaited(
+          _openBubbleTarget(
+            conversationId: conversationId,
+            isTempChat: isTempChat,
+          ),
+        );
+      },
+      onSendMessage: _handleOverlaySendMessage,
+      onHoldDisabled: () async {
+        FloatingBubbleController.instance.dismiss();
+        await _settings.saveBubbleEnabled(false);
+        await WakeWordService.syncNativeOverlay(enabled: false);
+      },
+    );
     unawaited(() async {
       final pending = await WakeWordService.consumePendingBubbleLaunch();
       if (pending != null && mounted) {
@@ -2042,6 +2147,144 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         );
       }
     }());
+  }
+
+  Future<void> _handleOverlaySendMessage({
+    required String prompt,
+    String? conversationId,
+    required bool isTempChat,
+  }) async {
+    await _overlayStreamSub?.cancel();
+    _overlayStreamSub = null;
+    final prevCompleter = _overlayCompleter;
+    if (prevCompleter != null && !prevCompleter.isCompleted) {
+      prevCompleter.complete();
+    }
+    _overlayCompleter = null;
+
+    final normalizedConvId =
+        (conversationId == null || conversationId.trim().isEmpty)
+        ? null
+        : conversationId.trim();
+    if (_overlayConversationId != normalizedConvId ||
+        _overlayIsTempChat != isTempChat) {
+      _overlayConversationId = normalizedConvId;
+      _overlayIsTempChat = isTempChat;
+      _overlayMessages.clear();
+      if (!isTempChat && normalizedConvId != null) {
+        try {
+          final existing = await _dbService.getMessages(normalizedConvId);
+          _overlayMessages.addAll(existing);
+        } catch (_) {}
+      }
+    }
+
+    final userMsg = ChatMessage(role: ChatRole.user, content: prompt);
+    _overlayMessages.add(userMsg);
+    final useOffline = !kIsWeb && _aiMode == AiMode.offline;
+    final hasKey = useOffline
+        ? localAi.isReady
+        : (_aiMode == AiMode.manual &&
+              _manualProviderId != null &&
+              _manualProviderId!.isNotEmpty)
+        ? ApiKeyPoolService.hasProviderConfigured(_accounts, _manualProviderId!)
+        : ApiKeyPoolService.hasAutoEligibleApiKey(_accounts);
+
+    if (!hasKey) {
+      await WakeWordService.pushOverlayReply(
+        text: 'Thiếu API key hợp lệ. Mở Alpha để cấu hình.',
+        isDone: true,
+        isError: true,
+      );
+      return;
+    }
+
+    if (!isTempChat && normalizedConvId != null) {
+      try {
+        await _dbService.saveMessage(userMsg, conversationId: normalizedConvId);
+        if (normalizedConvId == _currentConversationId) {
+          _overlayDirtyForActiveChat = true;
+        }
+      } catch (_) {}
+    }
+
+    final manager = AiRotationManager(
+      accounts: _accounts,
+      mode: _aiMode,
+      manualModel: _manualModel,
+      manualProviderId: _manualProviderId,
+      strategy: _rotationStrategy,
+      localService: useOffline ? localAi : null,
+    );
+    final buffer = StringBuffer();
+    final completer = Completer<void>();
+    _overlayCompleter = completer;
+    var lastPushMs = 0;
+    try {
+      _overlayStreamSub = manager
+          .sendStream(List<ChatMessage>.unmodifiable(_overlayMessages))
+          .listen(
+            (chunk) {
+              buffer.write(chunk);
+              final nowMs = DateTime.now().millisecondsSinceEpoch;
+              if (nowMs - lastPushMs >= 65) {
+                lastPushMs = nowMs;
+                unawaited(
+                  WakeWordService.pushOverlayReply(
+                    text: buffer.toString(),
+                    isDone: false,
+                  ),
+                );
+              }
+            },
+            onError: (Object err) {
+              final safeErr = AiErrorClassifier.redactSecrets(err.toString());
+              unawaited(
+                WakeWordService.pushOverlayReply(
+                  text: 'Lỗi: $safeErr',
+                  isDone: true,
+                  isError: true,
+                ),
+              );
+              if (!completer.isCompleted) completer.complete();
+            },
+            onDone: () {
+              final finalText = buffer.toString();
+              if (finalText.isNotEmpty) {
+                final assistantMsg = ChatMessage(
+                  role: ChatRole.assistant,
+                  content: finalText,
+                );
+                _overlayMessages.add(assistantMsg);
+                if (!isTempChat && normalizedConvId != null) {
+                  unawaited(
+                    _dbService
+                        .saveMessage(
+                          assistantMsg,
+                          conversationId: normalizedConvId,
+                        )
+                        .catchError((_) => ''),
+                  );
+                  if (normalizedConvId == _currentConversationId) {
+                    _overlayDirtyForActiveChat = true;
+                  }
+                }
+              }
+              unawaited(
+                WakeWordService.pushOverlayReply(
+                  text: finalText.isEmpty ? '...' : finalText,
+                  isDone: true,
+                ),
+              );
+              if (!completer.isCompleted) completer.complete();
+            },
+          );
+      await completer.future;
+    } finally {
+      _overlayStreamSub = null;
+      if (identical(_overlayCompleter, completer)) _overlayCompleter = null;
+      manager.activeRoute.dispose();
+    }
   }
 
   Future<void> _openBubbleTarget({
@@ -3355,6 +3598,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     _scrollController.removeListener(_onScrollChanged);
     unawaited(_generationSubscription?.cancel());
     _generationSubscription = null;
+    unawaited(_overlayStreamSub?.cancel());
+    _overlayStreamSub = null;
+    final overlayCompleter = _overlayCompleter;
+    if (overlayCompleter != null && !overlayCompleter.isCompleted) {
+      overlayCompleter.complete();
+    }
+    _overlayCompleter = null;
     final completer = _generationCompleter;
     if (completer != null && !completer.isCompleted) completer.complete();
     for (final n in _deferredRouteDisposals) {
@@ -3644,25 +3894,37 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     children: [
                       Expanded(
                         child: isCenterLobby
-                            ? Align(
-                                alignment: Alignment.bottomCenter,
-                                child: SingleChildScrollView(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    24,
-                                    24,
-                                    24,
-                                    16,
-                                  ),
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 640,
+                            ? EdgePullAction(
+                                enabled: _latestActiveConversation != null,
+                                pullDown: true,
+                                icon: AlphaIcons.history,
+                                label: isVi
+                                    ? 'Mở chat gần nhất'
+                                    : 'Open latest chat',
+                                onTriggered: _openLatestConversationFromPull,
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: SingleChildScrollView(
+                                    physics: const AlwaysScrollableScrollPhysics(
+                                      parent: ClampingScrollPhysics(),
                                     ),
-                                    child: ChatLobbyHero(
-                                      isTemporaryChat: isTempLobby,
-                                      hasConfiguredApiKey:
-                                          _hasConfiguredCredentials,
-                                      greetingTitle: _resolveGreetingTitle(
-                                        context,
+                                    padding: const EdgeInsets.fromLTRB(
+                                      24,
+                                      24,
+                                      24,
+                                      16,
+                                    ),
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 640,
+                                      ),
+                                      child: ChatLobbyHero(
+                                        isTemporaryChat: isTempLobby,
+                                        hasConfiguredApiKey:
+                                            _hasConfiguredCredentials,
+                                        greetingTitle: _resolveGreetingTitle(
+                                          context,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -3670,6 +3932,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                               )
                             : ChatMessageList(
                                 greetingTitle: _resolveGreetingTitle(context),
+                                lobbySuggestions: _lobbySuggestions,
+                                onPullDownOpenLatest:
+                                    _latestActiveConversation != null
+                                    ? _openLatestConversationFromPull
+                                    : null,
+                                onPullUpNewChat: _messages.isNotEmpty
+                                    ? _startNewChat
+                                    : null,
                                 messages: _messages,
                                 allMessages: _allMessages,
                                 scrollController: _scrollController,
@@ -3752,6 +4022,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                                         _hasConfiguredCredentials,
                                     isLocalReady: !kIsWeb && localAi.isReady,
                                     compactPills: true,
+                                    suggestions: _lobbySuggestions,
                                     onOpenSettings: _openSettings,
                                     onAddApiKey: () =>
                                         _quickAddKeyForProvider(null),
@@ -4059,14 +4330,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     );
                     FloatingBubbleController.instance.configure(enabled: true);
                     await _settings.saveBubbleEnabled(true);
-                    await WakeWordService.syncNativeOverlay(
-                      enabled: true,
-                      conversationId: targetConvId,
-                      isTempChat: targetIsTemp,
-                      title: targetTitle,
-                      autoTuckSeconds:
-                          FloatingBubbleController.instance.autoTuckSeconds,
-                      minimizeApp: true,
+                    if (!mounted) return;
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          isVi
+                              ? 'Đã bật — tự hiện khi thoát app.'
+                              : 'Enabled — shows when leaving app.',
+                        ),
+                        duration: const Duration(seconds: 2),
+                      ),
                     );
                   }());
                 } else {

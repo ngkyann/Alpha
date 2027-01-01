@@ -31,6 +31,7 @@ class FloatingBubbleController extends ChangeNotifier {
   bool _isTemporaryChat = true;
   String _activeTitle = 'Alpha';
   bool _nativeOverlayActive = false;
+  bool _appInForeground = false;
   Timer? _tuckTimer;
 
   bool get enabled => _enabled;
@@ -44,6 +45,26 @@ class FloatingBubbleController extends ChangeNotifier {
   bool get isTemporaryChat => _isTemporaryChat;
   String get activeTitle => _activeTitle;
   bool get nativeOverlayActive => _nativeOverlayActive;
+  bool get appInForeground => _appInForeground;
+
+  /// Marks whether the Alpha app UI is currently visible in the foreground.
+  /// When `true`, the floating bubble hides automatically so it never covers
+  /// in-app screens.
+  void setAppInForeground(bool inForeground) {
+    if (_appInForeground == inForeground) return;
+    _appInForeground = inForeground;
+    if (inForeground) {
+      _cancelTuckTimer();
+      _isDragging = false;
+      _overDismissZone = false;
+      if (_state == BubbleVisualState.expanded) {
+        _state = BubbleVisualState.awake;
+      }
+    } else if (_enabled && _state == BubbleVisualState.awake) {
+      _restartTuckTimer();
+    }
+    notifyListeners();
+  }
 
   void setNativeOverlayActive(bool active) {
     if (_nativeOverlayActive == active) return;

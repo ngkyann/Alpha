@@ -204,6 +204,22 @@ jobs:
           done
           ls -lh build/app/outputs/flutter-apk/alpha-android-*.apk
 
+      - name: Print R8 missing rules on failure
+        if: failure()
+        shell: bash
+        run: |
+          FOUND=0
+          for f in build/app/outputs/mapping/release/missing_rules.txt android/app/build/outputs/mapping/release/missing_rules.txt; do
+            if [ -f "$f" ]; then
+              echo "=== $f ==="
+              cat "$f"
+              FOUND=1
+            fi
+          done
+          if [ "$FOUND" -eq 0 ]; then
+            echo "No missing_rules.txt found."
+          fi
+
       - name: Upload Android APK artifacts (${{ matrix.variant }})
         uses: actions/upload-artifact@v4
         with:

@@ -1,4 +1,4 @@
-import 'package:uuid/uuid.dart';
+import '../core/app_uuid.dart';
 
 import 'attachment.dart';
 
@@ -27,7 +27,7 @@ class ChatMessage {
     this.versionIndex = 1,
     this.isActiveVersion = true,
     this.branchParentVersionId,
-  }) : id = id ?? const Uuid().v4(),
+  }) : id = id ?? AppUuid.v4(),
        attachments = List.unmodifiable(attachments);
 
   ChatMessage copyWith({

@@ -1,8 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:uuid/uuid.dart';
-
+import '../../core/app_uuid.dart';
 import '../../models/attachment.dart';
 import '../../platform/file_bridge.dart';
 import '../../platform/web_attachment_store.dart';
@@ -40,7 +39,6 @@ class AttachmentService {
 
   final FileExtractor _fileExtractor;
   final AttachmentStorageService _storageService;
-  final Uuid _uuid = const Uuid();
 
   /// Processes selected files sequentially to avoid loading many large files
   /// into memory at the same time. Works uniformly for both file paths and
@@ -90,7 +88,7 @@ class AttachmentService {
     }
 
     final extracted = await _fileExtractor.extractInput(file);
-    final attachmentId = _uuid.v4();
+    final attachmentId = AppUuid.v4();
 
     // Reuse managed files picked from Storage without duplicating disk bytes.
     if (file.isExistingReference && filePath.isNotEmpty) {

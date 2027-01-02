@@ -19,6 +19,7 @@ jobs:
     outputs:
       should_release: ${{ steps.ver.outputs.should_release }}
       version: ${{ steps.ver.outputs.version }}
+      build_number: ${{ steps.ver.outputs.build_number }}
       full_version: ${{ steps.ver.outputs.full_version }}
       tag: ${{ steps.ver.outputs.tag }}
     steps:
@@ -37,9 +38,15 @@ jobs:
             exit 1
           fi
           BASE_VERSION="${FULL_VERSION%%+*}"
+          if [[ "$FULL_VERSION" == *"+"* ]]; then
+            BUILD_NUMBER="${FULL_VERSION#*+}"
+          else
+            BUILD_NUMBER="0"
+          fi
           TAG="v${BASE_VERSION}"
           echo "full_version=${FULL_VERSION}" >> "$GITHUB_OUTPUT"
           echo "version=${BASE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
           if git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "${TAG}"; then
@@ -90,12 +97,20 @@ jobs:
         run: |
           flutter pub get
           flutter gen-l10n
-          flutter build web --release
+          flutter build web --release --no-source-maps \
+            --dart-define=APP_VERSION="${{ needs.check-version.outputs.version }}" \
+            --dart-define=APP_BUILD_NUMBER="${{ needs.check-version.outputs.build_number }}"
           if find build/web -name '*.gguf' | grep -q .; then
             echo "ERROR: .gguf model must not be bundled in Web build."
             exit 1
           fi
+          if find build/web -name '*.map' | grep -q .; then
+            echo "ERROR: source maps (.map) must not be shipped in Web build."
+            exit 1
+          fi
           test -f build/web/_headers
+          echo "Web canvaskit breakdown:"
+          ls -lh build/web/canvaskit 2>/dev/null || true
 
       - name: Package Web artifact
         shell: bash
@@ -113,6 +128,10 @@ jobs:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [full, lite]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -130,17 +149,14 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare bundled Local AI model (Monitor.gguf)
+      - name: Prepare Local AI model (${{ matrix.variant }})
         env:
+          VARIANT: ${{ matrix.variant }}
           LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL || 'https://github.com/ngkyann/Alpha/releases/download/model/Monitor.gguf' }}
         shell: bash
         run: |
           mkdir -p assets/models
-          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
-            echo "Downloading bundled Monitor.gguf..."
-            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
-          elif [ ! -f assets/models/Monitor.gguf ]; then
-            echo "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in APK releases."
+          strip_model_asset() {
             python3 - <<'PY'
           import re
           text = open("pubspec.yaml", "r", encoding="utf-8").read()
@@ -151,33 +167,57 @@ jobs:
           )
           open("pubspec.yaml", "w", encoding="utf-8").write(text)
           PY
+          }
+          if [ "$VARIANT" = "lite" ]; then
+            echo "Building Lite variant (without bundled Monitor.gguf)..."
+            rm -f assets/models/Monitor.gguf
+            strip_model_asset
+          elif [ -n "$LOCAL_AI_MODEL_URL" ]; then
+            echo "Downloading bundled Monitor.gguf..."
+            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
+          elif [ ! -f assets/models/Monitor.gguf ]; then
+            echo "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in APK releases."
+            strip_model_asset
           fi
 
-      - name: Build Android split-per-abi APKs
+      - name: Build Android split-per-abi APKs (${{ matrix.variant }})
+        env:
+          VARIANT: ${{ matrix.variant }}
         shell: bash
         run: |
           flutter pub get
           flutter gen-l10n
-          flutter build apk --release --split-per-abi
+          flutter build apk --release --split-per-abi \
+            --split-debug-info=build/symbols --obfuscate \
+            --dart-define=APP_VERSION="${{ needs.check-version.outputs.version }}" \
+            --dart-define=APP_BUILD_NUMBER="${{ needs.check-version.outputs.build_number }}"
+          SUFFIX=""
+          if [ "$VARIANT" = "lite" ]; then
+            SUFFIX="-lite"
+          fi
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
             [ -e "$apk" ] || continue
             base=$(basename "$apk")
             abi="${base#app-}"
             abi="${abi%-release.apk}"
-            mv "$apk" "build/app/outputs/flutter-apk/alpha-android-${abi}.apk"
+            mv "$apk" "build/app/outputs/flutter-apk/alpha-android-${abi}${SUFFIX}.apk"
           done
-          ls -la build/app/outputs/flutter-apk/alpha-android-*.apk
+          ls -lh build/app/outputs/flutter-apk/alpha-android-*.apk
 
-      - name: Upload Android APK artifacts
+      - name: Upload Android APK artifacts (${{ matrix.variant }})
         uses: actions/upload-artifact@v4
         with:
-          name: alpha-android
+          name: alpha-android-${{ matrix.variant }}
           path: build/app/outputs/flutter-apk/alpha-android-*.apk
 
   build-windows:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [full, lite]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -189,23 +229,33 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare bundled Local AI model (Monitor.gguf)
+      - name: Prepare Local AI model (${{ matrix.variant }})
         env:
+          VARIANT: ${{ matrix.variant }}
           LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL || 'https://github.com/ngkyann/Alpha/releases/download/model/Monitor.gguf' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "assets/models" | Out-Null
-          if ($env:LOCAL_AI_MODEL_URL) {
-            Write-Host "Downloading bundled Monitor.gguf..."
-            Invoke-WebRequest -Uri $env:LOCAL_AI_MODEL_URL -OutFile "assets/models/Monitor.gguf"
-          } elseif (-not (Test-Path "assets/models/Monitor.gguf")) {
-            Write-Host "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in Windows releases."
+          function Strip-ModelAsset {
             $content = Get-Content "pubspec.yaml" -Raw
             $content = [regex]::Replace($content, "\r?\n\s*-\s*path:\s*assets/models/Monitor\.gguf\r?\n\s*platforms:\r?\n(?:\s*-\s*\w+\r?\n)+", "`r`n")
             Set-Content "pubspec.yaml" -Value $content -NoNewline
           }
+          if ($env:VARIANT -eq "lite") {
+            Write-Host "Building Lite variant (without bundled Monitor.gguf)..."
+            Remove-Item "assets/models/Monitor.gguf" -Force -ErrorAction SilentlyContinue
+            Strip-ModelAsset
+          } elseif ($env:LOCAL_AI_MODEL_URL) {
+            Write-Host "Downloading bundled Monitor.gguf..."
+            Invoke-WebRequest -Uri $env:LOCAL_AI_MODEL_URL -OutFile "assets/models/Monitor.gguf"
+          } elseif (-not (Test-Path "assets/models/Monitor.gguf")) {
+            Write-Host "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in Windows releases."
+            Strip-ModelAsset
+          }
 
-      - name: Build Windows release (ZIP + MSI)
+      - name: Build Windows release (${{ matrix.variant }} ZIP + MSI)
+        env:
+          VARIANT: ${{ matrix.variant }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -213,35 +263,56 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           flutter gen-l10n
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          flutter build windows --release
+          flutter build windows --release `
+            --split-debug-info=build/symbols --obfuscate `
+            --dart-define=APP_VERSION="${{ needs.check-version.outputs.version }}" `
+            --dart-define=APP_BUILD_NUMBER="${{ needs.check-version.outputs.build_number }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "alpha-windows-x86_64.zip" -Force
+
+          $releaseDir = "build/windows/x64/runner/Release"
+          # Remove web-only pdfrx WASM assets and any residual non-llama_cpp runtimes.
+          Remove-Item "$releaseDir/data/flutter_assets/packages/pdfrx/assets/pdfium.wasm" -Force -ErrorAction SilentlyContinue
+          Remove-Item "$releaseDir/data/flutter_assets/packages/pdfrx/assets/pdfium_worker.js" -Force -ErrorAction SilentlyContinue
+          foreach ($pat in @("LiteRtLm*", "dxcompiler*", "dxil*", "*webgpu_dawn*", "*GemmaModelConstraintProvider*", "*LiteRtWebGpuAccelerator*", "vcruntime140_threads*")) {
+            Get-ChildItem -Path $releaseDir -Recurse -Filter $pat -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          }
+
+          $suffix = if ($env:VARIANT -eq "lite") { "-lite" } else { "" }
+          $zipName = "alpha-windows-x86_64$suffix.zip"
+          $msiName = "alpha-windows-x86_64$suffix.msi"
+          Compress-Archive -Path "$releaseDir/*" -DestinationPath $zipName -Force
 
           dotnet tool install --global wix --version 5.0.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
-          $sourceDir = (Resolve-Path "build/windows/x64/runner/Release").Path
+          $sourceDir = (Resolve-Path $releaseDir).Path
           $iconPath = (Resolve-Path "windows/runner/resources/app_icon.ico").Path
+          $reserveBytes = if ($env:VARIANT -eq "lite") { "536870912" } else { "1073741824" }
           wix build "windows/installer/Alpha.wxs" `
             -arch x64 `
             -d "SourceDir=$sourceDir" `
             -d "AppVersion=${{ needs.check-version.outputs.version }}" `
             -d "IconPath=$iconPath" `
-            -o "alpha-windows-x86_64.msi"
+            -d "ReserveBytes=$reserveBytes" `
+            -o $msiName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Upload Windows artifacts
+      - name: Upload Windows artifacts (${{ matrix.variant }})
         uses: actions/upload-artifact@v4
         with:
-          name: alpha-windows
+          name: alpha-windows-${{ matrix.variant }}
           path: |
-            alpha-windows-x86_64.zip
-            alpha-windows-x86_64.msi
+            alpha-windows-x86_64*.zip
+            alpha-windows-x86_64*.msi
 
   build-linux:
     needs: check-version
     if: needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [full, lite]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -266,17 +337,14 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Prepare bundled Local AI model (Monitor.gguf)
+      - name: Prepare Local AI model (${{ matrix.variant }})
         env:
+          VARIANT: ${{ matrix.variant }}
           LOCAL_AI_MODEL_URL: ${{ secrets.LOCAL_AI_MODEL_URL || vars.LOCAL_AI_MODEL_URL || 'https://github.com/ngkyann/Alpha/releases/download/model/Monitor.gguf' }}
         shell: bash
         run: |
           mkdir -p assets/models
-          if [ -n "$LOCAL_AI_MODEL_URL" ]; then
-            echo "Downloading bundled Monitor.gguf..."
-            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
-          elif [ ! -f assets/models/Monitor.gguf ]; then
-            echo "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in Linux releases."
+          strip_model_asset() {
             python3 - <<'PY'
           import re
           text = open("pubspec.yaml", "r", encoding="utf-8").read()
@@ -287,21 +355,52 @@ jobs:
           )
           open("pubspec.yaml", "w", encoding="utf-8").write(text)
           PY
+          }
+          if [ "$VARIANT" = "lite" ]; then
+            echo "Building Lite variant (without bundled Monitor.gguf)..."
+            rm -f assets/models/Monitor.gguf
+            strip_model_asset
+          elif [ -n "$LOCAL_AI_MODEL_URL" ]; then
+            echo "Downloading bundled Monitor.gguf..."
+            curl -fsSL "$LOCAL_AI_MODEL_URL" -o assets/models/Monitor.gguf
+          elif [ ! -f assets/models/Monitor.gguf ]; then
+            echo "::warning::Monitor.gguf is gitignored (~610 MB) and LOCAL_AI_MODEL_URL is unset! Set repository secret/variable LOCAL_AI_MODEL_URL to bundle Local AI in Linux releases."
+            strip_model_asset
           fi
 
-      - name: Build Linux release
+      - name: Build Linux release (${{ matrix.variant }})
+        env:
+          VARIANT: ${{ matrix.variant }}
         shell: bash
         run: |
           flutter pub get
           flutter gen-l10n
-          flutter build linux --release
-          tar -czf "alpha-linux-x86_64.tar.gz" -C build/linux/x64/release/bundle .
+          flutter build linux --release \
+            --split-debug-info=build/symbols --obfuscate \
+            --dart-define=APP_VERSION="${{ needs.check-version.outputs.version }}" \
+            --dart-define=APP_BUILD_NUMBER="${{ needs.check-version.outputs.build_number }}"
+          BUNDLE_DIR="build/linux/x64/release/bundle"
+          # Remove web-only pdfrx WASM assets and any residual non-llama_cpp runtimes.
+          rm -f "$BUNDLE_DIR/data/flutter_assets/packages/pdfrx/assets/pdfium.wasm" \
+                "$BUNDLE_DIR/data/flutter_assets/packages/pdfrx/assets/pdfium_worker.js"
+          find "$BUNDLE_DIR" -type f \( \
+            -iname '*LiteRtLm*' -o -iname '*webgpu_dawn*' \
+            -o -iname '*GemmaModelConstraintProvider*' -o -iname '*LiteRtWebGpuAccelerator*' \
+            -o -iname 'libdxcompiler*' -o -iname 'libdxil*' \
+          \) -delete
+          # Strip unneeded debug symbols from Linux executable & shared libraries.
+          find "$BUNDLE_DIR" -maxdepth 2 -type f \( -name '*.so*' -o -executable \) -exec strip --strip-unneeded {} + 2>/dev/null || true
+          SUFFIX=""
+          if [ "$VARIANT" = "lite" ]; then
+            SUFFIX="-lite"
+          fi
+          tar -czf "alpha-linux-x86_64${SUFFIX}.tar.gz" -C "$BUNDLE_DIR" .
 
-      - name: Upload Linux artifact
+      - name: Upload Linux artifact (${{ matrix.variant }})
         uses: actions/upload-artifact@v4
         with:
-          name: alpha-linux
-          path: alpha-linux-x86_64.tar.gz
+          name: alpha-linux-${{ matrix.variant }}
+          path: alpha-linux-x86_64*.tar.gz
 
   publish-release:
     permissions:
@@ -330,7 +429,7 @@ jobs:
           generate_release_notes: true
           files: |
             dist/alpha-web/*.zip
-            dist/alpha-windows/*.zip
-            dist/alpha-windows/*.msi
-            dist/alpha-linux/*.tar.gz
-            dist/alpha-android/*.apk
+            dist/alpha-windows-*/*.zip
+            dist/alpha-windows-*/*.msi
+            dist/alpha-linux-*/*.tar.gz
+            dist/alpha-android-*/*.apk

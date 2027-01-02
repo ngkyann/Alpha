@@ -1,6 +1,6 @@
-# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (`v2.0.0+7`)
+# Hướng Dẫn Sử Dụng & Tích Hợp Chi Tiết Alpha (`v2.0.1+8`)
 
-Tài liệu này hướng dẫn nhanh toàn bộ tính năng của **Alpha `v2.0.0+7`**: mở cold vào sảnh chính + cử chỉ vuốt 2 chiều, **gom nhóm nhánh hội thoại**, **dán ảnh nhanh & tự nén văn bản dài thành tệp tạm**, gợi ý sảnh ngẫu nhiên, API key & `Select Mode`, **`Lưu trữ` (`.alpha.zip` + `%`)**, **`Module` (`Skills` / `Plugins` / `Link`)**, **Bong bóng chat AI Zalo-style**, **giới hạn ngữ cảnh `1M`**, **`Personal Intelligence`**, **`Theme` Theo mùa** và **`Local API Gateway`**.
+Tài liệu này hướng dẫn nhanh toàn bộ tính năng của **Alpha `v2.0.1+8`**: mở cold vào sảnh chính + cử chỉ vuốt 2 chiều, **gom nhóm nhánh hội thoại**, **dán ảnh nhanh & tự nén văn bản dài thành tệp tạm**, gợi ý sảnh ngẫu nhiên, API key & `Select Mode`, **`Lưu trữ` (`.alpha.zip` + `%`)**, **`Module` (`Skills` / `Plugins` / `Link`)**, **Bong bóng chat AI Zalo-style**, **giới hạn ngữ cảnh `1M`**, **`Personal Intelligence`**, **`Theme` Theo mùa** và **`Local API Gateway`**.
 
 ---
 

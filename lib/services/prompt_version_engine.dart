@@ -1,5 +1,4 @@
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../models/chat_message.dart';
 
 /// Metadata describing a versioned prompt group (`< 1/2 >`).
@@ -48,8 +47,6 @@ class DiffToken {
 /// (`1/2`, `2/2`, ...) backed by Phase 1's SQLite v9 version columns.
 class PromptVersionEngine {
   PromptVersionEngine._();
-
-  static const Uuid _uuid = Uuid();
 
   /// Returns only the currently visible thread messages (`isActiveVersion == true`).
   static List<ChatMessage> resolveActiveThread(List<ChatMessage> allMessages) {
@@ -196,7 +193,7 @@ class PromptVersionEngine {
       }
     }
 
-    final newPromptId = _uuid.v4();
+    final newPromptId = AppUuid.v4();
     final newPrompt = ChatMessage(
       id: newPromptId,
       parentId: target.parentId,
@@ -246,7 +243,7 @@ class PromptVersionEngine {
         if (cur.role == ChatRole.user &&
             cur.versionGroupId == groupId &&
             cur.versionIndex == oldActiveVersion) {
-          final clonedId = _uuid.v4();
+          final clonedId = AppUuid.v4();
           final clonedUser = ChatMessage(
             id: clonedId,
             parentId: prevIdInNewBranch,

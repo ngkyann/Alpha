@@ -1,8 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_highlight/flutter_highlight.dart';
-import 'package:flutter_highlight/themes/atom-one-dark.dart';
-import 'package:flutter_highlight/themes/atom-one-light.dart';
 import 'package:flutter_smooth_markdown/flutter_smooth_markdown.dart';
 
 import '../core/app_colors.dart';
@@ -16,6 +13,7 @@ import 'alpha_icons.dart';
 import 'alpha_motion.dart';
 import 'alpha_signature_icons.dart';
 import 'attachment_preview.dart';
+import 'code_highlight_view.dart';
 
 /// Option displayed inside the inline prompt editor's model selector.
 class InlineModelOption {
@@ -1188,6 +1186,7 @@ class _CodeBlock extends StatelessWidget {
       'sh': 'bash',
       'zsh': 'bash',
       'shell': 'bash',
+      'c': 'cpp',
       'c++': 'cpp',
       'cplusplus': 'cpp',
       'cc': 'cpp',
@@ -1275,7 +1274,7 @@ class _CodeBlock extends StatelessWidget {
         (isDark ? const Color(0xFFD4D4D4) : const Color(0xFF24292F));
 
     final highlightTheme = Map<String, TextStyle>.from(
-      isDark ? atomOneDarkTheme : atomOneLightTheme,
+      isDark ? alphaCodeDarkTheme : alphaCodeLightTheme,
     );
 
     highlightTheme['root'] = (highlightTheme['root'] ?? const TextStyle())
@@ -1320,11 +1319,10 @@ class _CodeBlock extends StatelessWidget {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: SelectionArea(
-              child: HighlightView(
-                code,
+              child: CodeHighlightView(
+                source: code,
                 language: _highlightLanguage,
                 theme: highlightTheme,
-                padding: EdgeInsets.zero,
                 textStyle: const TextStyle(
                   fontFamily: 'monospace',
                   fontFamilyFallback: AppColors.monoFontFallback,

@@ -1,4 +1,4 @@
-# Chính sách quyền riêng tư / Privacy Policy — Alpha (`v2.0.0+7`)
+# Chính sách quyền riêng tư / Privacy Policy — Alpha (`v2.0.1+8`)
 
 ## Tiếng Việt
 

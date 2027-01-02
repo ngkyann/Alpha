@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/theme_manager.dart';
 import '../l10n/app_localizations.dart';
 import '../models/ai_provider_preset.dart';
@@ -50,8 +49,6 @@ class _ApiKeyEditorDialog extends StatefulWidget {
 }
 
 class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
-  static const _uuid = Uuid();
-
   late String _providerId;
   late KeyTierSlot _tierSlot;
   late final TextEditingController _labelController;
@@ -131,7 +128,7 @@ class _ApiKeyEditorDialogState extends State<_ApiKeyEditorDialog> {
     final isVi = Localizations.localeOf(context).languageCode == 'vi';
 
     final result = ApiKeyAccount(
-      id: widget.existing?.id ?? _uuid.v4(),
+      id: widget.existing?.id ?? AppUuid.v4(),
       providerId: _providerId,
       label: label,
       apiKey: apiKey,

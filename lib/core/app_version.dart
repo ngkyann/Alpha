@@ -1,14 +1,22 @@
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
 
-/// Single source of truth for Alpha's version, read directly from the bundled
-/// `pubspec.yaml` asset at startup so bumping `version:` in `pubspec.yaml`
-/// automatically updates the app everywhere across all platforms.
+/// Single source of truth for Alpha's version across all platforms.
+/// Reads compile-time `--dart-define=APP_VERSION` / `APP_BUILD_NUMBER` values
+/// (avoiding bundling `pubspec.yaml` as a runtime asset).
 class AppVersion {
   AppVersion._();
 
-  static String _version = '0.0.0';
-  static String _buildNumber = '0';
+  static const String _defaultVersion = String.fromEnvironment(
+    'APP_VERSION',
+    defaultValue: '2.0.1',
+  );
+  static const String _defaultBuildNumber = String.fromEnvironment(
+    'APP_BUILD_NUMBER',
+    defaultValue: '8',
+  );
+
+  static String _version = _defaultVersion;
+  static String _buildNumber = _defaultBuildNumber;
   static bool _loaded = false;
 
   static String get version => _version;
@@ -40,17 +48,21 @@ class AppVersion {
     );
   }
 
-  /// Loads `version` and `buildNumber` from the bundled `pubspec.yaml` asset.
+  /// Loads `version` and `buildNumber` from [overrideContent] (when supplied,
+  /// e.g. in tests) or from compile-time `APP_VERSION` / `APP_BUILD_NUMBER`.
   static Future<void> loadFromPubspec({String? overrideContent}) async {
     try {
-      final raw =
-          overrideContent ?? await rootBundle.loadString('pubspec.yaml');
-      final parsed = parseFromPubspec(raw);
-      _version = parsed.version;
-      _buildNumber = parsed.buildNumber;
+      if (overrideContent != null) {
+        final parsed = parseFromPubspec(overrideContent);
+        _version = parsed.version;
+        _buildNumber = parsed.buildNumber;
+      } else {
+        _version = _defaultVersion;
+        _buildNumber = _defaultBuildNumber;
+      }
       _loaded = true;
     } catch (e, stackTrace) {
-      debugPrint('[AppVersion] Failed to read pubspec.yaml: $e');
+      debugPrint('[AppVersion] Failed to load version metadata: $e');
       debugPrintStack(stackTrace: stackTrace);
     }
   }

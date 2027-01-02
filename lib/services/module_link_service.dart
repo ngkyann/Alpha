@@ -1,15 +1,13 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 import '../models/module_link.dart';
 
 /// Stores user-managed quick connector links (`Module → Link`) with strict
 /// `http`/`https`-only URL validation.
 class ModuleLinkService {
-  static const Uuid _uuid = Uuid();
   static const int maxLinks = 200;
   static const int maxNameLength = 60;
   static const int maxNoteLength = 240;
@@ -167,7 +165,7 @@ class ModuleLinkService {
     final safeUrl = normalizeAndValidateUrl(url);
 
     final current = List<ModuleLink>.from(await loadSavedLinks());
-    final targetId = (id != null && id.trim().isNotEmpty) ? id.trim() : _uuid.v4();
+    final targetId = (id != null && id.trim().isNotEmpty) ? id.trim() : AppUuid.v4();
     final existingIndex = current.indexWhere((e) => e.id == targetId);
 
     if (existingIndex < 0 && current.length >= maxLinks) {

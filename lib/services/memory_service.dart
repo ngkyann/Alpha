@@ -1,13 +1,11 @@
 import 'package:sqflite/sqflite.dart';
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 import '../models/memory_item.dart';
 import 'database_service.dart';
 
 /// Persistent memory and Graphiti-lite entity-relation store in SQLite.
 class MemoryService {
-  static const Uuid _uuid = Uuid();
   final DatabaseService _databaseService;
 
   MemoryService({DatabaseService? databaseService})
@@ -72,7 +70,7 @@ class MemoryService {
       }
 
       final item = MemoryItem(
-        id: _uuid.v4(),
+        id: AppUuid.v4(),
         content: clean,
         category: category,
         entity: entity,
@@ -130,7 +128,7 @@ class MemoryService {
         }
       }
       final rel = MemoryRelation(
-        id: _uuid.v4(),
+        id: AppUuid.v4(),
         subject: cleanSubject,
         relation: cleanRelation,
         object: cleanObject,

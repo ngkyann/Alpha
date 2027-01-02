@@ -3,8 +3,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 import '../models/chat_message.dart';
 import '../models/personal_profile.dart';
@@ -15,7 +14,6 @@ import 'database_service.dart';
 /// - Local `Memory Summary` extracted exclusively from normal (non-temporary) chats.
 /// - Strict opt-in prompt context generation (`useInChat == true` only).
 class PersonalProfileService {
-  static const Uuid _uuid = Uuid();
   static const int _maxAutoItems = 12;
 
   /// Returns localized display wording for auto-extracted items while keeping
@@ -332,7 +330,7 @@ class PersonalProfileService {
       final next = PersonalProfileSnapshot(
         items: [
           PersonalProfileItem(
-            id: _uuid.v4(),
+            id: AppUuid.v4(),
             category: category,
             text: clean,
             isAutoExtracted: false,

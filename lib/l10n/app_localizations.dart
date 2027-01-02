@@ -155,24 +155,6 @@ abstract class AppLocalizations {
   /// **'Gray Mode'**
   String get grayMode;
 
-  /// No description provided for @changeTheme.
-  ///
-  /// In en, this message translates to:
-  /// **'Change Theme'**
-  String get changeTheme;
-
-  /// No description provided for @geminiApiKey.
-  ///
-  /// In en, this message translates to:
-  /// **'Gemini API Key'**
-  String get geminiApiKey;
-
-  /// No description provided for @apiKeyNotSet.
-  ///
-  /// In en, this message translates to:
-  /// **'API Key is not set'**
-  String get apiKeyNotSet;
-
   /// No description provided for @showApiKey.
   ///
   /// In en, this message translates to:
@@ -190,12 +172,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save'**
   String get save;
-
-  /// No description provided for @editApiKey.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit API Key'**
-  String get editApiKey;
 
   /// No description provided for @apiKeySaved.
   ///
@@ -215,12 +191,6 @@ abstract class AppLocalizations {
   /// **'Loading...'**
   String get loading;
 
-  /// No description provided for @updateAtl.
-  ///
-  /// In en, this message translates to:
-  /// **'Update ATL'**
-  String get updateAtl;
-
   /// No description provided for @alphaAiAssistant.
   ///
   /// In en, this message translates to:
@@ -232,12 +202,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'App Version'**
   String get appVersion;
-
-  /// No description provided for @systemInformation.
-  ///
-  /// In en, this message translates to:
-  /// **'System Information'**
-  String get systemInformation;
 
   /// No description provided for @keyboardShortcuts.
   ///
@@ -527,12 +491,6 @@ abstract class AppLocalizations {
   /// **'Could not load file: {error}'**
   String fileLoadFailed(Object error);
 
-  /// No description provided for @enterApiKeyFirst.
-  ///
-  /// In en, this message translates to:
-  /// **'Please enter the Gemini API Key in Settings.'**
-  String get enterApiKeyFirst;
-
   /// No description provided for @modelLoadFailed.
   ///
   /// In en, this message translates to:
@@ -557,12 +515,6 @@ abstract class AppLocalizations {
   /// **'Reload Model List'**
   String get reloadModels;
 
-  /// No description provided for @selectModel.
-  ///
-  /// In en, this message translates to:
-  /// **'Select Model'**
-  String get selectModel;
-
   /// No description provided for @auto.
   ///
   /// In en, this message translates to:
@@ -581,137 +533,11 @@ abstract class AppLocalizations {
   /// **'Local'**
   String get localAi;
 
-  /// No description provided for @autoDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'AI orchestrator chooses the best key and model automatically.'**
-  String get autoDescription;
-
-  /// No description provided for @manualDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick a provider and choose or enter any model ID.'**
-  String get manualDescription;
-
-  /// No description provided for @localAiDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Chat directly using the on-device Local AI model.'**
-  String get localAiDescription;
-
-  /// No description provided for @modelTextOut.
-  ///
-  /// In en, this message translates to:
-  /// **'Text-out'**
-  String get modelTextOut;
-
-  /// No description provided for @modelImage.
-  ///
-  /// In en, this message translates to:
-  /// **'Image'**
-  String get modelImage;
-
-  /// No description provided for @modelVideo.
-  ///
-  /// In en, this message translates to:
-  /// **'Video'**
-  String get modelVideo;
-
-  /// No description provided for @modelAudio.
-  ///
-  /// In en, this message translates to:
-  /// **'Audio'**
-  String get modelAudio;
-
-  /// No description provided for @modelEmbedding.
-  ///
-  /// In en, this message translates to:
-  /// **'Embedding'**
-  String get modelEmbedding;
-
-  /// No description provided for @modelOther.
-  ///
-  /// In en, this message translates to:
-  /// **'Other'**
-  String get modelOther;
-
-  /// No description provided for @modelAvailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Available'**
-  String get modelAvailable;
-
-  /// No description provided for @modelUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Unavailable'**
-  String get modelUnavailable;
-
-  /// No description provided for @modelNotTested.
-  ///
-  /// In en, this message translates to:
-  /// **'Not Tested'**
-  String get modelNotTested;
-
-  /// No description provided for @noModelsInCategory.
-  ///
-  /// In en, this message translates to:
-  /// **'No models in this category.'**
-  String get noModelsInCategory;
-
-  /// No description provided for @noTextModels.
-  ///
-  /// In en, this message translates to:
-  /// **'No tested and available Text-out model.'**
-  String get noTextModels;
-
-  /// No description provided for @selectTextModel.
-  ///
-  /// In en, this message translates to:
-  /// **'Select Text-out Model'**
-  String get selectTextModel;
-
-  /// No description provided for @textOutChat.
-  ///
-  /// In en, this message translates to:
-  /// **'TEXT-OUT / CHAT'**
-  String get textOutChat;
-
   /// No description provided for @modelsCount.
   ///
   /// In en, this message translates to:
   /// **'{count} models'**
   String modelsCount(Object count);
-
-  /// No description provided for @retryModelList.
-  ///
-  /// In en, this message translates to:
-  /// **'Retry Model List'**
-  String get retryModelList;
-
-  /// No description provided for @modelListLoading.
-  ///
-  /// In en, this message translates to:
-  /// **'Loading model list...'**
-  String get modelListLoading;
-
-  /// No description provided for @aiNotInitialized.
-  ///
-  /// In en, this message translates to:
-  /// **'AI has not been initialized.'**
-  String get aiNotInitialized;
-
-  /// No description provided for @geminiApiKeyRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'Gemini API Key is required for Auto/Manual mode.'**
-  String get geminiApiKeyRequired;
-
-  /// No description provided for @sendMessageFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not send message: {error}'**
-  String sendMessageFailed(Object error);
 
   /// No description provided for @historyLoadFailed.
   ///
@@ -725,30 +551,6 @@ abstract class AppLocalizations {
   /// **'The latest ATL rules have been updated automatically!'**
   String get atlUpdated;
 
-  /// No description provided for @atlUpdateNone.
-  ///
-  /// In en, this message translates to:
-  /// **'No new update available.'**
-  String get atlUpdateNone;
-
-  /// No description provided for @atlUpdateFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'ATL update failed: {error}'**
-  String atlUpdateFailed(Object error);
-
-  /// No description provided for @clearConversationFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not clear conversation: {error}'**
-  String clearConversationFailed(Object error);
-
-  /// No description provided for @conversationCreated.
-  ///
-  /// In en, this message translates to:
-  /// **'New conversation created'**
-  String get conversationCreated;
-
   /// No description provided for @thinking.
   ///
   /// In en, this message translates to:
@@ -760,36 +562,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop Generation'**
   String get stopGeneration;
-
-  /// No description provided for @modelCooldown.
-  ///
-  /// In en, this message translates to:
-  /// **'All AI models are currently cooling down.'**
-  String get modelCooldown;
-
-  /// No description provided for @noModelsConfigured.
-  ///
-  /// In en, this message translates to:
-  /// **'No AI model is configured.'**
-  String get noModelsConfigured;
-
-  /// No description provided for @localAiUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Local AI is unavailable.'**
-  String get localAiUnavailable;
-
-  /// No description provided for @warningFileRead.
-  ///
-  /// In en, this message translates to:
-  /// **'Warning Reading File'**
-  String get warningFileRead;
-
-  /// No description provided for @cannotExtractFile.
-  ///
-  /// In en, this message translates to:
-  /// **'Cannot Extract File Content'**
-  String get cannotExtractFile;
 
   /// No description provided for @unknownSize.
   ///
@@ -827,12 +599,6 @@ abstract class AppLocalizations {
   /// **'No archived conversations.'**
   String get noArchivedConversations;
 
-  /// No description provided for @atlNeverLoaded.
-  ///
-  /// In en, this message translates to:
-  /// **'Not Loaded'**
-  String get atlNeverLoaded;
-
   /// No description provided for @copiedCommand.
   ///
   /// In en, this message translates to:
@@ -857,12 +623,6 @@ abstract class AppLocalizations {
   /// **'TERMINAL'**
   String get terminal;
 
-  /// No description provided for @modeSelection.
-  ///
-  /// In en, this message translates to:
-  /// **'Mode'**
-  String get modeSelection;
-
   /// No description provided for @responseModel.
   ///
   /// In en, this message translates to:
@@ -880,12 +640,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add a Gemini API Key in Settings to load models.'**
   String get addApiKeyToLoadModels;
-
-  /// No description provided for @noAvailableModelsRetry.
-  ///
-  /// In en, this message translates to:
-  /// **'No available models. Use the reload button to retry.'**
-  String get noAvailableModelsRetry;
 
   /// No description provided for @localModelReady.
   ///
@@ -923,71 +677,17 @@ abstract class AppLocalizations {
   /// **'Keyboard Shortcuts'**
   String get keyboardShortcutsTitle;
 
-  /// No description provided for @noAvailableApiKey.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter an API key in Settings, then start chatting.'**
-  String get noAvailableApiKey;
-
-  /// No description provided for @oldConversation.
-  ///
-  /// In en, this message translates to:
-  /// **'Old Conversation'**
-  String get oldConversation;
-
-  /// No description provided for @noAvailableApiKeyChat.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter an API key in Settings, then start chatting.'**
-  String get noAvailableApiKeyChat;
-
   /// No description provided for @deleteConversationPermanent.
   ///
   /// In en, this message translates to:
   /// **'This conversation and all of its messages will be permanently deleted.'**
   String get deleteConversationPermanent;
 
-  /// No description provided for @generationError.
-  ///
-  /// In en, this message translates to:
-  /// **'Error: {error}'**
-  String generationError(Object error);
-
-  /// No description provided for @localModelLoadingOrUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'The Local model is loading or unavailable.'**
-  String get localModelLoadingOrUnavailable;
-
-  /// No description provided for @localModelLoadFailedDetail.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not load Local model: {detail}'**
-  String localModelLoadFailedDetail(Object detail);
-
   /// No description provided for @geminiApiKeyRequiredShort.
   ///
   /// In en, this message translates to:
   /// **'Auto/Manual mode requires an API key.'**
   String get geminiApiKeyRequiredShort;
-
-  /// No description provided for @modelStatusAvailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Available'**
-  String get modelStatusAvailable;
-
-  /// No description provided for @modelStatusUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'Unavailable'**
-  String get modelStatusUnavailable;
-
-  /// No description provided for @modelStatusNotTested.
-  ///
-  /// In en, this message translates to:
-  /// **'Not Tested / Temporary Error'**
-  String get modelStatusNotTested;
 
   /// No description provided for @modelCategoryTextOut.
   ///
@@ -1103,18 +803,6 @@ abstract class AppLocalizations {
   /// **'Skills – Manage Skills'**
   String get shortcutSkills;
 
-  /// No description provided for @modelCooldownRemaining.
-  ///
-  /// In en, this message translates to:
-  /// **'{model}: {seconds}s remaining'**
-  String modelCooldownRemaining(Object model, Object seconds);
-
-  /// No description provided for @oldConversationTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'New Conversation'**
-  String get oldConversationTitle;
-
   /// No description provided for @apiKeysAndProviders.
   ///
   /// In en, this message translates to:
@@ -1138,12 +826,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Label'**
   String get keyLabel;
-
-  /// No description provided for @keyLabelHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Personal, Backup #2'**
-  String get keyLabelHint;
 
   /// No description provided for @apiKey.
   ///
@@ -1241,12 +923,6 @@ abstract class AppLocalizations {
   /// **'{active}/{total} keys active'**
   String activeKeysSummary(Object active, Object total);
 
-  /// No description provided for @keyDuplicate.
-  ///
-  /// In en, this message translates to:
-  /// **'Duplicate'**
-  String get keyDuplicate;
-
   /// No description provided for @editKey.
   ///
   /// In en, this message translates to:
@@ -1312,12 +988,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Try keys strictly top to bottom.'**
   String get strategyPriorityOrderDesc;
-
-  /// No description provided for @tokenOptimization.
-  ///
-  /// In en, this message translates to:
-  /// **'Token Optimization'**
-  String get tokenOptimization;
 
   /// No description provided for @conciseSystemPrompt.
   ///
@@ -1409,12 +1079,6 @@ abstract class AppLocalizations {
   /// **'REASONING'**
   String get reasoningBadge;
 
-  /// No description provided for @keysAvailableCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} keys'**
-  String keysAvailableCount(Object count);
-
   /// No description provided for @noModelsMatchingFilter.
   ///
   /// In en, this message translates to:
@@ -1444,24 +1108,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use Local AI'**
   String get useLocalAi;
-
-  /// No description provided for @suggestedPromptSummarize.
-  ///
-  /// In en, this message translates to:
-  /// **'Summarize a document or text clearly'**
-  String get suggestedPromptSummarize;
-
-  /// No description provided for @suggestedPromptCode.
-  ///
-  /// In en, this message translates to:
-  /// **'Review and optimize a piece of code'**
-  String get suggestedPromptCode;
-
-  /// No description provided for @suggestedPromptExplain.
-  ///
-  /// In en, this message translates to:
-  /// **'Explain a complex topic step by step'**
-  String get suggestedPromptExplain;
 
   /// No description provided for @scrollToBottom.
   ///
@@ -1493,12 +1139,6 @@ abstract class AppLocalizations {
   /// **'Rotated to {route} due to temporary limit'**
   String switchedRouteNotice(Object route);
 
-  /// No description provided for @atlTagsHelper.
-  ///
-  /// In en, this message translates to:
-  /// **'Insert ATL Tag'**
-  String get atlTagsHelper;
-
   /// No description provided for @composerDesktopHint.
   ///
   /// In en, this message translates to:
@@ -1522,18 +1162,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Older'**
   String get older;
-
-  /// No description provided for @zeroTokenDiscoveryHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Models are filtered from provider metadata.'**
-  String get zeroTokenDiscoveryHint;
-
-  /// No description provided for @clearSelection.
-  ///
-  /// In en, this message translates to:
-  /// **'Clear'**
-  String get clearSelection;
 
   /// No description provided for @apiKeyAndUrlRequired.
   ///

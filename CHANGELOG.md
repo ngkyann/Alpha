@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.0.1] - 2027-01-02
+
+Cập nhật tối ưu dung lượng (**v2.0.1+8**), tách bản phát hành **Full / Lite**, bổ sung kiểm tra dung lượng trống trong Windows MSI, tài liệu yêu cầu hệ thống và mở rộng bộ kiểm thử.
+
+### Thay đổi chính
+- **Tối ưu dung lượng ứng dụng (giữ nguyên AI Local `Monitor.gguf`):**
+  - Giới hạn runtime native của `llamadart` về `llama_cpp` (bỏ LiteRT-LM / WebGPU / DXC `~90.4 MB` trên Windows).
+  - Bật Android R8 minify/shrinkResources, `localeFilters` (`en`, `vi`), `debugSymbolLevel = "NONE"` và loại `pdfium.wasm` / `pdfium_worker.js` khỏi bản native (giữ trên Web).
+  - Dùng `--split-debug-info=build/symbols --obfuscate`, Linux `strip --strip-unneeded`, WiX `CompressionLevel="high"` và Web `--no-source-maps`.
+  - Gỡ `googleai_dart` (thay bằng client REST/SSE thuần `http`), thay `flutter_highlight` bằng `CodeHighlightView` (`highlight_core`, 25 ngôn ngữ) và thay `uuid` bằng `AppUuid.v4()`.
+  - Bỏ bundle `pubspec.yaml` (dùng `--dart-define=APP_VERSION` / `APP_BUILD_NUMBER`), gộp icon Web trùng SHA-256 (`-165.3 KB`), xóa 62 key ARB không dùng (`-27.5 KB` trong `lib/l10n/`), chuẩn hóa `web/sqflite_sw.js` (`-9.7 KB`, bỏ comment `sourceMappingURL` treo).
+- **Tách 2 bản Full / Lite trên CI & kiểm tra dung lượng MSI:**
+  - `.github/workflows/release.yml` xuất song song bản **Full** (kèm `Monitor.gguf`) và **Lite** (bỏ `.gguf`) cho Android, Windows, Linux.
+  - `windows/installer/Alpha.wxs` thêm `<Launch Condition="Installed OR VersionNT64 &gt;= 603" ... />` và `<ReserveCost>` (`+1 GiB` Full / `+512 MiB` Lite).
+- **Tài liệu & kiểm thử:**
+  - Bổ sung bảng **Yêu cầu hệ thống & dung lượng trống** (Tối thiểu / Khuyến nghị & cấu hình thiết bị) trong `README.md`.
+  - Thêm unit/widget test cho `AppUuid`, `GoogleAiClient`, `CodeHighlightView`; mở rộng `release_v1_2_0_audit_test.dart` và `localization_parity_test.dart`.
+
+---
+
 ## [2.0.0] - 2027-01-01
 
 Phiên bản đột phá UI/UX (**v2.0.0+7**): hiệu ứng chuyển trang trượt mượt toàn app, bảng so sánh `Standard Mode` vs `Advance Mode` tối giản, đồng bộ `API Keys` kèm dropdown nhà cung cấp, rút gọn triệt để mục **`AI`**, và tách **`Hồ sơ cá nhân` + `Trí nhớ AI`** sang **`Lưu trữ → Trò chuyện`**.

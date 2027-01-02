@@ -1,3 +1,6 @@
+<?ifndef ReserveBytes?>
+  <?define ReserveBytes = "1073741824"?>
+<?endif?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package
     Name="Alpha"
@@ -7,7 +10,8 @@
     Scope="perMachine">
 
     <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
-    <MediaTemplate EmbedCab="yes" CompressionLevel="mszip" />
+    <Launch Condition="Installed OR VersionNT64 &gt;= 603" Message="Alpha requires 64-bit Windows 10 or later." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="AlphaAppIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="AlphaAppIcon" />
@@ -65,9 +69,28 @@
       </Component>
     </ComponentGroup>
 
+    <ComponentGroup Id="RuntimeRequirements" Directory="INSTALLFOLDER">
+      <Component Id="RuntimeStorageReserveComponent">
+        <!-- Reserves recommended free headroom (1 GiB Full / 512 MiB Lite) on the install drive for Local AI cache, SQLite chats, attachments, and .alpha.zip backups. -->
+        <ReserveCost
+          Id="AlphaRuntimeReserveCost"
+          Directory="INSTALLFOLDER"
+          RunLocal="$(var.ReserveBytes)"
+          RunFromSource="0" />
+        <RegistryValue
+          Root="HKLM"
+          Key="Software\ngkyann\Alpha"
+          Name="ReserveStorageBytes"
+          Type="string"
+          Value="$(var.ReserveBytes)"
+          KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
     <Feature Id="MainFeature" Title="Alpha" Level="1">
       <ComponentGroupRef Id="ApplicationFiles" />
       <ComponentGroupRef Id="ApplicationShortcuts" />
+      <ComponentGroupRef Id="RuntimeRequirements" />
     </Feature>
   </Package>
 </Wix>

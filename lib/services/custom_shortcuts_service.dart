@@ -1,8 +1,7 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 
 /// User-defined prompt shortcut / quick macro working identically on Mobile & Desktop.
@@ -70,7 +69,7 @@ class PromptShortcut {
 
   factory PromptShortcut.fromJson(Map<String, dynamic> json) {
     return PromptShortcut(
-      id: json['id'] as String? ?? const Uuid().v4(),
+      id: json['id'] as String? ?? AppUuid.v4(),
       trigger: json['trigger'] as String? ?? '/custom',
       title: json['title'] as String? ?? 'Shortcut',
       template: json['template'] as String? ?? '',
@@ -84,8 +83,6 @@ class PromptShortcut {
 
 /// Manages customizable slash/tap prompt shortcuts across all platforms.
 class CustomShortcutsService {
-  static const Uuid _uuid = Uuid();
-
   static const List<PromptShortcut> defaultShortcuts = [
     PromptShortcut(
       id: 'builtin_summary',
@@ -251,7 +248,7 @@ class CustomShortcutsService {
     normalizedTrigger = normalizedTrigger.replaceAll(' ', '-');
 
     final entry = PromptShortcut(
-      id: id ?? _uuid.v4(),
+      id: id ?? AppUuid.v4(),
       trigger: normalizedTrigger,
       title: title.trim().isEmpty ? normalizedTrigger : title.trim(),
       template: template.trim(),

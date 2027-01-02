@@ -6,8 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path/path.dart' as p;
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 import '../platform/file_bridge.dart';
 import '../platform/web_attachment_store.dart';
@@ -59,7 +58,6 @@ class StorageImportResult {
 class StorageArchiveService {
   static const int maxEntryCount = 10000;
   static const int maxSingleEntryBytes = 250 * 1024 * 1024; // 250 MB per entry
-  static const Uuid _uuid = Uuid();
 
   final DatabaseService _db;
   final SettingsService _settings;
@@ -478,7 +476,7 @@ class StorageArchiveService {
       for (final entry in stagedAssets.entries) {
         final archivePath = entry.key;
         final data = entry.value;
-        final newAttId = _uuid.v4();
+        final newAttId = AppUuid.v4();
         final rawBase = p.posix.basename(archivePath);
         final strippedName = _stripLeadingIdPrefix(rawBase);
         final safeName = _sanitizeFileName(strippedName);
@@ -519,7 +517,7 @@ class StorageArchiveService {
             final oldPath = (attMap['path'] ?? '').toString();
             final rewrittenPath = pathRewriteMap[oldPath];
             if (rewrittenPath != null) {
-              attMap['id'] = idRewriteMap[oldPath] ?? _uuid.v4();
+              attMap['id'] = idRewriteMap[oldPath] ?? AppUuid.v4();
               attMap['path'] = rewrittenPath;
               final size = stagedAssets[oldPath]?.length;
               if (size != null) attMap['size'] = size;

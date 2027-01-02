@@ -3,8 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 import '../models/attachment.dart';
 import '../models/chat_message.dart';
@@ -28,7 +27,6 @@ class ConversationImportResult {
 class ConversationJsonService {
   static const String schemaVersion = 'alpha_conversation_export_v2';
   static const int maxImportBytes = 50 * 1024 * 1024; // 50 MB
-  static const Uuid _uuid = Uuid();
 
   final DatabaseService _db;
 
@@ -149,7 +147,7 @@ class ConversationJsonService {
           ? Map<String, dynamic>.from(entry['conversation'] as Map)
           : entry;
       final oldId = (convRaw['id'] ?? '').toString().trim();
-      final newId = _uuid.v4();
+      final newId = AppUuid.v4();
       if (oldId.isNotEmpty) {
         convIdMap[oldId] = newId;
       }
@@ -185,13 +183,13 @@ class ConversationJsonService {
           if (rawMsg is! Map) continue;
           final m = Map<String, dynamic>.from(rawMsg);
           final oldMsgId = (m['id'] ?? '').toString().trim();
-          final newMsgId = _uuid.v4();
+          final newMsgId = AppUuid.v4();
           if (oldMsgId.isNotEmpty) {
             msgIdMap[oldMsgId] = newMsgId;
           }
           final oldGroupId = (m['versionGroupId'] ?? '').toString().trim();
           if (oldGroupId.isNotEmpty) {
-            versionGroupMap.putIfAbsent(oldGroupId, _uuid.v4);
+            versionGroupMap.putIfAbsent(oldGroupId, AppUuid.v4);
           }
           m['_assignedMsgId'] = newMsgId;
           rawMsgMaps.add(m);

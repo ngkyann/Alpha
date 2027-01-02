@@ -2,9 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
-
 import '../core/api_key_fingerprint.dart';
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 import '../models/ai_provider_preset.dart';
 import '../models/api_key_account.dart';
@@ -12,8 +11,6 @@ import 'secure_secret_store.dart';
 
 /// Persists, migrates, and parses multiple API keys for model/key rotation.
 class ApiKeyPoolService {
-  static const Uuid _uuid = Uuid();
-
   Future<List<ApiKeyAccount>> loadAccounts() async {
     final prefs = await SharedPreferences.getInstance();
     final rawPool = await SecureSecretStore.readWithLegacyMigration(
@@ -48,7 +45,7 @@ class ApiKeyPoolService {
 
     final migrated = [
       ApiKeyAccount(
-        id: _uuid.v4(),
+        id: AppUuid.v4(),
         providerId: ProviderRegistry.googleId,
         label: 'Google Gemini',
         apiKey: legacyKey,
@@ -379,7 +376,7 @@ class ApiKeyPoolService {
           : candidate.tierSlot;
       items.add(
         ApiKeyAccount(
-          id: _uuid.v4(),
+          id: AppUuid.v4(),
           providerId: candidate.providerId,
           label: candidate.label.trim().isEmpty
               ? ProviderRegistry.byId(candidate.providerId).displayName

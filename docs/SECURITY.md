@@ -1,6 +1,6 @@
 # Chính sách bảo mật / Security Policy — Alpha
 
-## Các lớp bảo vệ tích hợp sẵn (`v2.0.0+7`)
+## Các lớp bảo vệ tích hợp sẵn (`v2.0.1+8`)
 
 1. **Kho khóa mã hóa (`flutter_secure_storage`):** API key pool và Bearer token của cổng API cục bộ được mã hóa qua Android Keystore (`minSdk = 24`, `AES-GCM`), iOS/macOS Keychain, Windows DPAPI và Linux `libsecret`. Dữ liệu plaintext cũ trong `SharedPreferences` tự động được di trú và xóa. *(Lưu ý: bản Web phụ thuộc Web Crypto + `localStorage` của trình duyệt; token cầu nối Web Bridge chỉ lưu trong phiên làm việc.)*
 2. **Lọc model 0-token, đua song song an toàn & che khóa bí mật:** Quét model chỉ gọi endpoint metadata (`GET /models`, 0 prompt ẩn tốn token). Đua song song (tối đa `3` route) chỉ áp dụng cho **API Key** (`isGeneralSlot`) ở chế độ `Auto` — **API Key Paid (`paidOnly`) không bao giờ đua song song**. `AiErrorClassifier.redactSecrets` che khóa API (`AIza...`, `AQ....`, `sk-...`, `nvapi-...`, `gsk_...`, `xai-...`, `pplx-...`, `hf_...`, `gh*_...`, `alpha_...`), `Bearer ...` và tham số URL nhạy cảm trước khi lưu thẻ lỗi hoặc ghi log.

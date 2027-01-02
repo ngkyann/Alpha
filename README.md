@@ -6,7 +6,7 @@
 
 **Trợ lý AI đa nền tảng — Local-First, BYOK & điều phối thông minh**
 
-[![Version](https://img.shields.io/badge/version-2.0.0%2B7-2563eb?style=flat-square)](https://github.com/ngkyann/Alpha)
+[![Version](https://img.shields.io/badge/version-2.0.1%2B8-2563eb?style=flat-square)](https://github.com/ngkyann/Alpha)
 [![Flutter](https://img.shields.io/badge/Flutter-%3E%3D3.44.0-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-%3E%3D3.12.0-0175C2?style=flat-square&logo=dart&logoColor=white)](https://dart.dev)
 [![Platforms](https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20Web%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-475569?style=flat-square)](#ma-trận-nền-tảng)
@@ -26,8 +26,9 @@
 
 - [Tổng quan](#tổng-quan)
 - [Kiến trúc & luồng dữ liệu](#kiến-trúc--luồng-dữ-liệu)
-- [Tính năng nổi bật (`v2.0.0+7`)](#tính-năng-nổi-bật-v2007)
+- [Tính năng nổi bật (`v2.0.1+8`)](#tính-năng-nổi-bật-v2018)
 - [Ma trận nền tảng](#ma-trận-nền-tảng)
+- [Yêu cầu hệ thống & dung lượng trống](#yêu-cầu-hệ-thống--dung-lượng-trống)
 - [Phím tắt mặc định (`v2`)](#phím-tắt-mặc-định-v2)
 - [Bảo mật & quyền riêng tư](#bảo-mật--quyền-riêng-tư)
 - [Cấu trúc thư mục](#cấu-trúc-thư-mục)
@@ -65,7 +66,7 @@ flowchart LR
 
 ---
 
-## Tính năng nổi bật (`v2.0.0+7`)
+## Tính năng nổi bật (`v2.0.1+8`)
 
 | Nhóm tính năng | Mô tả chi tiết |
 | :--- | :--- |
@@ -87,14 +88,46 @@ flowchart LR
 
 ## Ma trận nền tảng
 
-| Nền tảng | Artifact từ CI | AI Local (`.gguf`) | Kho lưu trữ khóa | Hạn mức `Lưu trữ` |
+| Nền tảng | Artifact từ CI (Full / Lite) | AI Local (`.gguf`) | Kho lưu trữ khóa | Hạn mức `Lưu trữ` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Android** (`minSdk 24`) | `alpha-android-<arch>.apk` (`--split-per-abi`) | Có (nhúng tùy chọn; không xuất/nhập `.gguf` tùy chỉnh) | Android Keystore (`AES-GCM`) | `5–50 GB` (mặc định `10 GB`) |
+| **Android** (`minSdk 24`) | `alpha-android-<arch>.apk` / `-lite.apk` (`--split-per-abi`) | Có ở bản Full (không xuất/nhập `.gguf` tùy chỉnh) | Android Keystore (`AES-GCM`) | `5–50 GB` (mặc định `10 GB`) |
 | **iOS** (`>= 13.0`) | Tự build *(đã gỡ khỏi CI)* | Có (nhúng tùy chọn; không xuất/nhập `.gguf` tùy chỉnh) | iOS Keychain | `5–50 GB` (mặc định `10 GB`) |
 | **Web** | `alpha-web-universal.zip` + `_headers` | **Không** (tự loại khỏi build) | Web Crypto + `localStorage` | `1–5 GB` (mặc định `1 GB`) |
-| **Windows** | `alpha-windows-x86_64.zip` & `.msi` (WiX v5) | Có (tùy chọn nhúng) | Windows DPAPI / Credential Manager | `5–50 GB` (mặc định `10 GB`) |
-| **Linux** | `alpha-linux-x86_64.tar.gz` | Có (tùy chọn nhúng) | `libsecret` | `5–50 GB` (mặc định `10 GB`) |
-| **macOS** (`>= 10.15`) | Tự build *(đã gỡ khỏi CI)* | Có (tùy chọn nhúng) | macOS Keychain | `5–50 GB` (mặc định `10 GB`) |
+| **Windows** | `alpha-windows-x86_64.{zip,msi}` / `-lite.{zip,msi}` (WiX v5) | Có ở bản Full | Windows DPAPI / Credential Manager | `5–50 GB` (mặc định `10 GB`) |
+| **Linux** | `alpha-linux-x86_64.tar.gz` / `-lite.tar.gz` | Có ở bản Full | `libsecret` | `5–50 GB` (mặc định `10 GB`) |
+| **macOS** (`>= 10.15`) | Tự build *(đã gỡ khỏi CI)* | Có (nhúng tùy chọn) | macOS Keychain | `5–50 GB` (mặc định `10 GB`) |
+
+---
+
+## Yêu cầu hệ thống & dung lượng trống
+
+Bản **Full** đi kèm sẵn mô hình AI Local `Monitor.gguf` (`~610 MB`), còn bản **Lite** bỏ mô hình này để tải nhẹ hơn (chuyên dùng BYOK / Cloud hoặc tự nạp `.gguf` sau trên Desktop).
+
+### Dung lượng bộ nhớ còn trống
+
+| Nền tảng | Bản **Lite** — Tối thiểu | Bản **Lite** — Khuyến nghị | Bản **Full** — Tối thiểu | Bản **Full** — Khuyến nghị |
+| :--- | :---: | :---: | :---: | :---: |
+| **Windows** (`x86_64`) | `500 MB` | `2 GB` | `1.8 GB` | `4 GB` |
+| **Android** | `300 MB` | `1.5 GB` | `1.5 GB` | `3 GB` |
+| **Linux** (`x86_64`) | `400 MB` | `2 GB` | `1.5 GB` | `4 GB` |
+| **macOS** *(tự build)* | `500 MB` | `2 GB` | `1.5 GB` | `4 GB` |
+| **iOS** *(tự build)* | `300 MB` | `1.5 GB` | `1.5 GB` | `3 GB` |
+| **Web** *(cache trình duyệt)* | `150 MB` | `1 GB+` | *(không có bản Full)* | *(không có bản Full)* |
+
+> **Windows MSI:** Trình cài đặt `.msi` ([`windows/installer/Alpha.wxs`](windows/installer/Alpha.wxs)) tích hợp sẵn kiểm tra hệ điều hành 64-bit và tự động cộng thêm dung lượng dự phòng (`ReserveCost`) ngay lúc cài đặt: **`+1 GiB`** cho bản **Full** (tổng cần `~1.8 GB` trống) và **`+512 MiB`** cho bản **Lite** (tổng cần `~650 MB` trống) để chừa chỗ cho cache AI Local, cơ sở dữ liệu SQLite, tệp đính kèm và bản sao lưu `.alpha.zip`.
+
+### Cấu hình thiết bị
+
+| Nền tảng | Tối thiểu (BYOK / Cloud) | Khuyến nghị (kèm AI Local `.gguf`) |
+| :--- | :--- | :--- |
+| **Windows** | Windows 10 `64-bit`, CPU 2 nhân, RAM `4 GB` | Windows 10/11 `64-bit`, CPU 4+ nhân (`AVX2`), RAM `8–16 GB+`, GPU hỗ trợ **Vulkan** (tùy chọn) |
+| **Android** | Android 7.0 (`API 24`), RAM `3 GB` | Android 10+, chip `arm64-v8a` 8 nhân, RAM `6–8 GB+` |
+| **Linux** | Bản phân phối `x86_64` (GTK 3, `libsecret`), CPU 2 nhân, RAM `4 GB` | CPU 4+ nhân (`AVX2`), RAM `8–16 GB+`, driver **Vulkan** (tùy chọn) |
+| **macOS** | macOS `10.15+`, Intel / Apple Silicon, RAM `4 GB` | macOS `12+`, Apple Silicon (`M1+`), RAM `8–16 GB+` |
+| **iOS** | iOS `13.0+`, RAM `3 GB` | iOS `15+`, chip Apple `A14+`, RAM `6 GB+` |
+| **Web** | Trình duyệt hiện đại (IndexedDB, WASM), RAM `2 GB` | Chrome / Edge bản mới (hỗ trợ **Web Bridge / PNA**), RAM `4 GB+` |
+
+*(Mức dung lượng khuyến nghị còn tùy thuộc vào hạn mức **Lưu trữ** bạn chọn trong app: `1–5 GB` trên Web, `5–50 GB` trên Native.)*
 
 ---
 
@@ -190,7 +223,7 @@ flutter build appbundle --release
 
 Workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) chạy tự động mỗi khi đẩy thay đổi [`pubspec.yaml`](pubspec.yaml) lên nhánh **`main`** (hoặc chạy thủ công qua `workflow_dispatch`):
 
-1. Đọc `version:` từ `pubspec.yaml` (ví dụ `2.0.0+7` → tag `v2.0.0`). Nếu tag chưa tồn tại trên GitHub, tự tạo & đẩy tag.
+1. Đọc `version:` từ `pubspec.yaml` (ví dụ `2.0.1+8` → tag `v2.0.1`). Nếu tag chưa tồn tại trên GitHub, tự tạo & đẩy tag.
 2. Build song song **4 nền tảng CI** (**Web**, **Android split-per-abi**, **Windows `.zip` + `.msi`**, **Linux `.tar.gz`**).
 3. Kiểm tra bản Web không chứa `.gguf` và có đủ file `_headers`.
 4. Các bản native tự tải và nhúng `assets/models/Monitor.gguf` từ URL fallback Release `model` (hoặc ghi đè bằng secret/variable **`LOCAL_AI_MODEL_URL`**).

@@ -39,15 +39,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get grayMode => 'Gray Mode';
 
   @override
-  String get changeTheme => 'Change Theme';
-
-  @override
-  String get geminiApiKey => 'Gemini API Key';
-
-  @override
-  String get apiKeyNotSet => 'API Key is not set';
-
-  @override
   String get showApiKey => 'Show API Key';
 
   @override
@@ -55,9 +46,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get save => 'Save';
-
-  @override
-  String get editApiKey => 'Edit API Key';
 
   @override
   String get apiKeySaved => 'API Key saved.';
@@ -69,16 +57,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loading => 'Loading...';
 
   @override
-  String get updateAtl => 'Update ATL';
-
-  @override
   String get alphaAiAssistant => 'AI Assistant Application';
 
   @override
   String get appVersion => 'App Version';
-
-  @override
-  String get systemInformation => 'System Information';
 
   @override
   String get keyboardShortcuts => 'Keyboard Shortcuts';
@@ -234,9 +216,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get enterApiKeyFirst => 'Please enter the Gemini API Key in Settings.';
-
-  @override
   String modelLoadFailed(Object error) {
     return 'Could not load model list: $error';
   }
@@ -251,9 +230,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reloadModels => 'Reload Model List';
 
   @override
-  String get selectModel => 'Select Model';
-
-  @override
   String get auto => 'Auto';
 
   @override
@@ -263,77 +239,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get localAi => 'Local';
 
   @override
-  String get autoDescription =>
-      'AI orchestrator chooses the best key and model automatically.';
-
-  @override
-  String get manualDescription =>
-      'Pick a provider and choose or enter any model ID.';
-
-  @override
-  String get localAiDescription =>
-      'Chat directly using the on-device Local AI model.';
-
-  @override
-  String get modelTextOut => 'Text-out';
-
-  @override
-  String get modelImage => 'Image';
-
-  @override
-  String get modelVideo => 'Video';
-
-  @override
-  String get modelAudio => 'Audio';
-
-  @override
-  String get modelEmbedding => 'Embedding';
-
-  @override
-  String get modelOther => 'Other';
-
-  @override
-  String get modelAvailable => 'Available';
-
-  @override
-  String get modelUnavailable => 'Unavailable';
-
-  @override
-  String get modelNotTested => 'Not Tested';
-
-  @override
-  String get noModelsInCategory => 'No models in this category.';
-
-  @override
-  String get noTextModels => 'No tested and available Text-out model.';
-
-  @override
-  String get selectTextModel => 'Select Text-out Model';
-
-  @override
-  String get textOutChat => 'TEXT-OUT / CHAT';
-
-  @override
   String modelsCount(Object count) {
     return '$count models';
-  }
-
-  @override
-  String get retryModelList => 'Retry Model List';
-
-  @override
-  String get modelListLoading => 'Loading model list...';
-
-  @override
-  String get aiNotInitialized => 'AI has not been initialized.';
-
-  @override
-  String get geminiApiKeyRequired =>
-      'Gemini API Key is required for Auto/Manual mode.';
-
-  @override
-  String sendMessageFailed(Object error) {
-    return 'Could not send message: $error';
   }
 
   @override
@@ -346,41 +253,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The latest ATL rules have been updated automatically!';
 
   @override
-  String get atlUpdateNone => 'No new update available.';
-
-  @override
-  String atlUpdateFailed(Object error) {
-    return 'ATL update failed: $error';
-  }
-
-  @override
-  String clearConversationFailed(Object error) {
-    return 'Could not clear conversation: $error';
-  }
-
-  @override
-  String get conversationCreated => 'New conversation created';
-
-  @override
   String get thinking => 'Thinking...';
 
   @override
   String get stopGeneration => 'Stop Generation';
-
-  @override
-  String get modelCooldown => 'All AI models are currently cooling down.';
-
-  @override
-  String get noModelsConfigured => 'No AI model is configured.';
-
-  @override
-  String get localAiUnavailable => 'Local AI is unavailable.';
-
-  @override
-  String get warningFileRead => 'Warning Reading File';
-
-  @override
-  String get cannotExtractFile => 'Cannot Extract File Content';
 
   @override
   String get unknownSize => 'Unknown Size';
@@ -402,9 +278,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noArchivedConversations => 'No archived conversations.';
 
   @override
-  String get atlNeverLoaded => 'Not Loaded';
-
-  @override
   String get copiedCommand => 'Command Copied';
 
   @override
@@ -417,9 +290,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get terminal => 'TERMINAL';
 
   @override
-  String get modeSelection => 'Mode';
-
-  @override
   String get responseModel => 'Response Model';
 
   @override
@@ -428,10 +298,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get addApiKeyToLoadModels =>
       'Add a Gemini API Key in Settings to load models.';
-
-  @override
-  String get noAvailableModelsRetry =>
-      'No available models. Use the reload button to retry.';
 
   @override
   String localModelReady(Object model) {
@@ -456,46 +322,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keyboardShortcutsTitle => 'Keyboard Shortcuts';
 
   @override
-  String get noAvailableApiKey =>
-      'Enter an API key in Settings, then start chatting.';
-
-  @override
-  String get oldConversation => 'Old Conversation';
-
-  @override
-  String get noAvailableApiKeyChat =>
-      'Enter an API key in Settings, then start chatting.';
-
-  @override
   String get deleteConversationPermanent =>
       'This conversation and all of its messages will be permanently deleted.';
 
   @override
-  String generationError(Object error) {
-    return 'Error: $error';
-  }
-
-  @override
-  String get localModelLoadingOrUnavailable =>
-      'The Local model is loading or unavailable.';
-
-  @override
-  String localModelLoadFailedDetail(Object detail) {
-    return 'Could not load Local model: $detail';
-  }
-
-  @override
   String get geminiApiKeyRequiredShort =>
       'Auto/Manual mode requires an API key.';
-
-  @override
-  String get modelStatusAvailable => 'Available';
-
-  @override
-  String get modelStatusUnavailable => 'Unavailable';
-
-  @override
-  String get modelStatusNotTested => 'Not Tested / Temporary Error';
 
   @override
   String get modelCategoryTextOut => 'Response Model';
@@ -555,14 +387,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutSkills => 'Skills – Manage Skills';
 
   @override
-  String modelCooldownRemaining(Object model, Object seconds) {
-    return '$model: ${seconds}s remaining';
-  }
-
-  @override
-  String get oldConversationTitle => 'New Conversation';
-
-  @override
   String get apiKeysAndProviders => 'API Keys';
 
   @override
@@ -573,9 +397,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keyLabel => 'Label';
-
-  @override
-  String get keyLabelHint => 'Personal, Backup #2';
 
   @override
   String get apiKey => 'API Key';
@@ -636,9 +457,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get keyDuplicate => 'Duplicate';
-
-  @override
   String get editKey => 'Edit Key';
 
   @override
@@ -672,9 +490,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get strategyPriorityOrderDesc => 'Try keys strictly top to bottom.';
-
-  @override
-  String get tokenOptimization => 'Token Optimization';
 
   @override
   String get conciseSystemPrompt => 'Concise System Prompt';
@@ -729,11 +544,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reasoningBadge => 'REASONING';
 
   @override
-  String keysAvailableCount(Object count) {
-    return '$count keys';
-  }
-
-  @override
   String get noModelsMatchingFilter =>
       'No usable chat models match your current filter.';
 
@@ -748,15 +558,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get useLocalAi => 'Use Local AI';
-
-  @override
-  String get suggestedPromptSummarize => 'Summarize a document or text clearly';
-
-  @override
-  String get suggestedPromptCode => 'Review and optimize a piece of code';
-
-  @override
-  String get suggestedPromptExplain => 'Explain a complex topic step by step';
 
   @override
   String get scrollToBottom => 'Scroll to Bottom';
@@ -776,9 +577,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get atlTagsHelper => 'Insert ATL Tag';
-
-  @override
   String get composerDesktopHint => 'Enter to send • Shift+Enter for new line';
 
   @override
@@ -789,13 +587,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get older => 'Older';
-
-  @override
-  String get zeroTokenDiscoveryHint =>
-      'Models are filtered from provider metadata.';
-
-  @override
-  String get clearSelection => 'Clear';
 
   @override
   String get apiKeyAndUrlRequired =>

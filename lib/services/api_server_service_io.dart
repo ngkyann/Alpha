@@ -6,9 +6,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
-
 import '../core/app_dependencies.dart';
+import '../core/app_uuid.dart';
 import '../core/app_version.dart';
 import '../models/ai_generation_config.dart';
 import '../models/chat_message.dart';
@@ -853,7 +852,7 @@ class AlphaApiServerService {
       preferPaidSlot: decision.isSensitivePrompt,
     );
 
-    final completionId = 'chatcmpl-${const Uuid().v4().substring(0, 12)}';
+    final completionId = 'chatcmpl-${AppUuid.v4().substring(0, 12)}';
     final created = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final timeoutDuration = Duration(seconds: _requestTimeoutSeconds);
 

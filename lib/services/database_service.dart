@@ -3,8 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
-import 'package:uuid/uuid.dart';
-
+import '../core/app_uuid.dart';
 import '../core/constants.dart';
 import '../models/chat_message.dart';
 import '../models/attachment.dart';
@@ -37,8 +36,6 @@ class DatabaseService {
   static const String conversationsTable = 'conversations';
 
   static const String legacyConversationId = 'legacy_default';
-
-  static const Uuid _uuid = Uuid();
 
   Future<Database> get database async {
     final existing = _db;
@@ -439,7 +436,7 @@ class DatabaseService {
     final now = DateTime.now().millisecondsSinceEpoch;
 
     final conversation = Conversation(
-      id: explicitId ?? _uuid.v4(),
+      id: explicitId ?? AppUuid.v4(),
       title: title,
       createdAt: createdAt ?? now,
       updatedAt: updatedAt ?? now,
@@ -476,10 +473,10 @@ class DatabaseService {
   }) async {
     final db = await database;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final newMessageId = _uuid.v4();
+    final newMessageId = AppUuid.v4();
     final cleanSummary = contextSummary.trim();
     final branch = Conversation(
-      id: _uuid.v4(),
+      id: AppUuid.v4(),
       title: branchTitle,
       createdAt: now,
       updatedAt: now,
@@ -711,7 +708,7 @@ class DatabaseService {
 
     final idMap = <String, String>{};
     for (final msg in slice) {
-      idMap[msg.id] = _uuid.v4();
+      idMap[msg.id] = AppUuid.v4();
     }
 
     String? mappedCompressedId;
@@ -725,7 +722,7 @@ class DatabaseService {
     final now = DateTime.now().millisecondsSinceEpoch;
 
     final branch = Conversation(
-      id: _uuid.v4(),
+      id: AppUuid.v4(),
       title: branchTitle,
       createdAt: now,
       updatedAt: now,

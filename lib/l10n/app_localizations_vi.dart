@@ -39,15 +39,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get grayMode => 'Chế độ xám';
 
   @override
-  String get changeTheme => 'Thay đổi giao diện';
-
-  @override
-  String get geminiApiKey => 'API key Gemini';
-
-  @override
-  String get apiKeyNotSet => 'Chưa thiết lập API key';
-
-  @override
   String get showApiKey => 'Hiện API key';
 
   @override
@@ -55,9 +46,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get save => 'Lưu';
-
-  @override
-  String get editApiKey => 'Chỉnh sửa API key';
 
   @override
   String get apiKeySaved => 'Đã lưu API key.';
@@ -69,16 +57,10 @@ class AppLocalizationsVi extends AppLocalizations {
   String get loading => 'Đang tải...';
 
   @override
-  String get updateAtl => 'Cập nhật ATL';
-
-  @override
   String get alphaAiAssistant => 'Ứng dụng trợ lý AI';
 
   @override
   String get appVersion => 'Phiên bản ứng dụng';
-
-  @override
-  String get systemInformation => 'Thông tin hệ thống';
 
   @override
   String get keyboardShortcuts => 'Phím tắt';
@@ -234,9 +216,6 @@ class AppLocalizationsVi extends AppLocalizations {
   }
 
   @override
-  String get enterApiKeyFirst => 'Vui lòng nhập API key Gemini trong cài đặt.';
-
-  @override
   String modelLoadFailed(Object error) {
     return 'Không tải được danh sách model: $error';
   }
@@ -251,9 +230,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get reloadModels => 'Tải lại danh sách model';
 
   @override
-  String get selectModel => 'Chọn model';
-
-  @override
   String get auto => 'Tự động';
 
   @override
@@ -263,77 +239,8 @@ class AppLocalizationsVi extends AppLocalizations {
   String get localAi => 'Local';
 
   @override
-  String get autoDescription => 'AI tự chọn key và model phù hợp nhất.';
-
-  @override
-  String get manualDescription =>
-      'Chọn nhà cung cấp và nhập hoặc chọn mã model.';
-
-  @override
-  String get localAiDescription =>
-      'Chat trực tiếp bằng AI Local trên thiết bị.';
-
-  @override
-  String get modelTextOut => 'Văn bản';
-
-  @override
-  String get modelImage => 'Hình ảnh';
-
-  @override
-  String get modelVideo => 'Video';
-
-  @override
-  String get modelAudio => 'Âm thanh';
-
-  @override
-  String get modelEmbedding => 'Nhúng';
-
-  @override
-  String get modelOther => 'Khác';
-
-  @override
-  String get modelAvailable => 'Khả dụng';
-
-  @override
-  String get modelUnavailable => 'Không khả dụng';
-
-  @override
-  String get modelNotTested => 'Chưa kiểm tra';
-
-  @override
-  String get noModelsInCategory => 'Không có model trong nhóm này.';
-
-  @override
-  String get noTextModels =>
-      'Không có model Text-out nào đã kiểm tra và khả dụng.';
-
-  @override
-  String get selectTextModel => 'Chọn model Text-out';
-
-  @override
-  String get textOutChat => 'TEXT-OUT / CHAT';
-
-  @override
   String modelsCount(Object count) {
     return '$count model';
-  }
-
-  @override
-  String get retryModelList => 'Thử tải lại danh sách model';
-
-  @override
-  String get modelListLoading => 'Đang tải danh sách model...';
-
-  @override
-  String get aiNotInitialized => 'Chưa khởi tạo được AI.';
-
-  @override
-  String get geminiApiKeyRequired =>
-      'Chế độ tự động/thủ công cần API key Gemini.';
-
-  @override
-  String sendMessageFailed(Object error) {
-    return 'Không thể gửi tin nhắn: $error';
   }
 
   @override
@@ -345,41 +252,10 @@ class AppLocalizationsVi extends AppLocalizations {
   String get atlUpdated => 'Đã tự động cập nhật bộ quy tắc ATL mới nhất!';
 
   @override
-  String get atlUpdateNone => 'Không có bản cập nhật mới.';
-
-  @override
-  String atlUpdateFailed(Object error) {
-    return 'Cập nhật ATL thất bại: $error';
-  }
-
-  @override
-  String clearConversationFailed(Object error) {
-    return 'Không thể xóa cuộc trò chuyện: $error';
-  }
-
-  @override
-  String get conversationCreated => 'Đã tạo cuộc trò chuyện mới';
-
-  @override
   String get thinking => 'Đang suy nghĩ...';
 
   @override
   String get stopGeneration => 'Dừng tạo phản hồi';
-
-  @override
-  String get modelCooldown => 'Tất cả model AI đang trong thời gian tạm ngưng.';
-
-  @override
-  String get noModelsConfigured => 'Chưa cấu hình model AI.';
-
-  @override
-  String get localAiUnavailable => 'AI nội bộ không khả dụng.';
-
-  @override
-  String get warningFileRead => 'Cảnh báo khi đọc tệp';
-
-  @override
-  String get cannotExtractFile => 'Không thể trích xuất nội dung tệp';
 
   @override
   String get unknownSize => 'Dung lượng không rõ';
@@ -401,9 +277,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get noArchivedConversations => 'Chưa có cuộc trò chuyện được lưu trữ.';
 
   @override
-  String get atlNeverLoaded => 'Chưa tải';
-
-  @override
   String get copiedCommand => 'Đã sao chép lệnh';
 
   @override
@@ -416,9 +289,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get terminal => 'TERMINAL';
 
   @override
-  String get modeSelection => 'Chế độ sử dụng';
-
-  @override
   String get responseModel => 'Mô hình phản hồi';
 
   @override
@@ -427,10 +297,6 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get addApiKeyToLoadModels =>
       'Thêm API key Gemini trong cài đặt để tải model.';
-
-  @override
-  String get noAvailableModelsRetry =>
-      'Chưa có model khả dụng. Nhấn nút tải lại để thử lại.';
 
   @override
   String localModelReady(Object model) {
@@ -455,46 +321,12 @@ class AppLocalizationsVi extends AppLocalizations {
   String get keyboardShortcutsTitle => 'Phím tắt';
 
   @override
-  String get noAvailableApiKey =>
-      'Nhập API key ở cài đặt, sau đó bắt đầu chat.';
-
-  @override
-  String get oldConversation => 'Cuộc trò chuyện cũ';
-
-  @override
-  String get noAvailableApiKeyChat =>
-      'Nhập API key ở cài đặt, sau đó bắt đầu trò chuyện.';
-
-  @override
   String get deleteConversationPermanent =>
       'Toàn bộ tin nhắn trong cuộc trò chuyện này sẽ bị xóa vĩnh viễn.';
 
   @override
-  String generationError(Object error) {
-    return 'Lỗi: $error';
-  }
-
-  @override
-  String get localModelLoadingOrUnavailable =>
-      'Model Local đang tải hoặc chưa sẵn sàng.';
-
-  @override
-  String localModelLoadFailedDetail(Object detail) {
-    return 'Không thể tải model Local: $detail';
-  }
-
-  @override
   String get geminiApiKeyRequiredShort =>
       'Chế độ tự động/thủ công cần ít nhất một API key.';
-
-  @override
-  String get modelStatusAvailable => 'Khả dụng';
-
-  @override
-  String get modelStatusUnavailable => 'Không khả dụng';
-
-  @override
-  String get modelStatusNotTested => 'Chưa kiểm tra / lỗi tạm thời';
 
   @override
   String get modelCategoryTextOut => 'Mô hình phản hồi';
@@ -554,14 +386,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get shortcutSkills => 'Skills – Quản lý skills';
 
   @override
-  String modelCooldownRemaining(Object model, Object seconds) {
-    return '$model: còn $seconds giây';
-  }
-
-  @override
-  String get oldConversationTitle => 'Cuộc trò chuyện mới';
-
-  @override
   String get apiKeysAndProviders => 'API Keys';
 
   @override
@@ -572,9 +396,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get keyLabel => 'Tên gợi nhớ';
-
-  @override
-  String get keyLabelHint => 'Cá nhân, dự phòng #2';
 
   @override
   String get apiKey => 'API key';
@@ -635,9 +456,6 @@ class AppLocalizationsVi extends AppLocalizations {
   }
 
   @override
-  String get keyDuplicate => 'Trùng lặp';
-
-  @override
   String get editKey => 'Sửa key';
 
   @override
@@ -672,9 +490,6 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get strategyPriorityOrderDesc =>
       'Thử tuần tự theo danh sách key từ trên xuống.';
-
-  @override
-  String get tokenOptimization => 'Tối ưu token';
 
   @override
   String get conciseSystemPrompt => 'System prompt ngắn gọn';
@@ -729,11 +544,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get reasoningBadge => 'SUY LUẬN';
 
   @override
-  String keysAvailableCount(Object count) {
-    return '$count key';
-  }
-
-  @override
   String get noModelsMatchingFilter =>
       'Không có model chat nào khớp bộ lọc hiện tại.';
 
@@ -748,17 +558,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get useLocalAi => 'Dùng AI cục bộ';
-
-  @override
-  String get suggestedPromptSummarize =>
-      'Tóm tắt ngắn gọn một đoạn văn bản hoặc tài liệu';
-
-  @override
-  String get suggestedPromptCode => 'Kiểm tra và tối ưu một đoạn mã nguồn';
-
-  @override
-  String get suggestedPromptExplain =>
-      'Giải thích một khái niệm phức tạp từng bước dễ hiểu';
 
   @override
   String get scrollToBottom => 'Cuộn xuống cuối';
@@ -778,9 +577,6 @@ class AppLocalizationsVi extends AppLocalizations {
   }
 
   @override
-  String get atlTagsHelper => 'Chèn thẻ ATL';
-
-  @override
   String get composerDesktopHint => 'Enter để gửi • Shift+Enter xuống dòng';
 
   @override
@@ -791,13 +587,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get older => 'Cũ hơn';
-
-  @override
-  String get zeroTokenDiscoveryHint =>
-      'Danh sách model lọc theo metadata nhà cung cấp.';
-
-  @override
-  String get clearSelection => 'Xóa chọn';
 
   @override
   String get apiKeyAndUrlRequired =>
